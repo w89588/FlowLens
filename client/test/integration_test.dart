@@ -27,7 +27,7 @@ void main() {
         expect(status['https']['enabled'], false);
         expect(status['preferredPort'], 17891);
         expect(status['startup'], isA<bool>());
-        expect((await g.read('/procs/report'))['version'], '0.9.0');
+        expect((await g.read('/procs/report'))['version'], '0.10.0');
         expect((await g.read('/procs/app-update'))['stage'], 'idle');
         expect(
           (await g.liveEvents().first.timeout(
@@ -80,6 +80,28 @@ rules:
         });
         expect(simulation['simulation']['matched'], 3);
         expect(simulation['simulation']['chain'], ['SELECT', 'DIRECT']);
+        final preview = await g.post('/procs/config', {
+          'revision': profile['revision'],
+          'changes': {
+            'app-policies': [
+              {'process': 'demo.exe', 'target': 'REJECT', 'capture': true},
+            ],
+          },
+          'checkOnly': true,
+          'sample': {
+            'host': 'c.test',
+            'process': 'demo.exe',
+            'port': 443,
+            'trace': true,
+          },
+        });
+        expect(preview['captureApps'], ['demo.exe']);
+        expect(preview['simulation']['result'], 'REJECT');
+        expect(preview['simulation']['before']['chain'], ['SELECT', 'DIRECT']);
+        expect((await g.read('/procs/status'))['capture']['mode'], 'off');
+        final graph = await g.read('/procs/topology');
+        expect(graph['nodes'], isNotEmpty);
+        expect(graph['mode'], 'rule');
         expect(
           (await g.read('/procs/config'))['revision'],
           profile['revision'],
@@ -188,7 +210,10 @@ rules:
   test('Pair over a real ADB forward with a one-use code', () async {
     final g = await Gateway.usb(int.parse(port!), code!);
     try {
-      expect((await g.read('/procs/status'))['paired'], true);
+      final mobileStatus = await g.read('/procs/status');
+      expect(mobileStatus['paired'], true);
+      expect(mobileStatus.containsKey('libraryRevision'), false);
+      expect(mobileStatus.containsKey('subscriptionNotice'), false);
       expect(await g.list('/api/sessions'), isA<List<Json>>());
       expect(
         (await g.liveEvents().first.timeout(
@@ -206,6 +231,8 @@ rules:
         'network',
         'geo',
         'workspace',
+        'topology',
+        'network-health',
       ]) {
         await expectLater(g.read('/procs/$path'), throwsException);
       }

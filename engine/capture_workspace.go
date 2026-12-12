@@ -23,6 +23,7 @@ type captureWorkspace struct {
 	mu         sync.Mutex
 	settings   captureSettings
 	queue      chan archiveJob
+	trim       chan struct{}
 	done       chan struct{}
 	enabled    atomic.Bool
 	gate       atomic.Pointer[archiveGate]
@@ -43,8 +44,13 @@ type captureProject struct {
 	Rules     []*service.InterceptRule `json:"rules,omitempty"`
 }
 type workspaceRequest struct {
+	ctx                context.Context
 	Action, Name, Key  string
 	ID, Group, Search  string
+	Anchor, Cursor     string
+	Progressive        bool
+	GroupsOnly         bool
+	Limit              int
 	Favorites          bool
 	Policy             *archivePolicy
 	Enabled, WithRules bool
@@ -59,6 +65,7 @@ const previousProject = "切换前的自动备份"
 func (e *Engine) startCaptureWorkspace(ctx context.Context) {
 	c := &e.captureWorkspace
 	c.queue = make(chan archiveJob, 2048)
+	c.trim = make(chan struct{}, 1)
 	c.done = make(chan struct{})
 	// Only a missing policy (0.8) inherits the opt-in "all" setting.
 	// A present but invalid policy must never widen scope or run retention.
@@ -118,6 +125,7 @@ func (e *Engine) workspaceAPI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "GET / POST", 405)
 		return
 	}
+	req.ctx = r.Context()
 	data, err := e.workspaceCommand(req)
 	if len(req.Action) < 24 {
 		e.logAction("workspace/"+req.Action, err)

@@ -1,0 +1,36 @@
+package engine
+
+import (
+	"context"
+	"encoding/binary"
+	"time"
+
+	"github.com/metacubex/mihomo/dns"
+)
+
+// Android's per-app default network callback is authoritative. Do not query
+// netlink or try to acquire a VPN from the engine on this platform.
+func (e *Engine) watchLink(_ context.Context) {}
+
+// UpdateUnderlay is called by the in-process Android bridge only. No HTTP
+// endpoint can supply DNS servers. The system resolver remains separate from
+// the user's Mihomo policy, proxy and fallback nameservers.
+func (e *Engine) UpdateUnderlay(kind string, online bool, servers string, revision int32) {
+	name := map[string]string{"wifi": "Wi-Fi", "cellular": "移动网络", "ethernet": "以太网", "vpn": "其他 VPN", "other": "其他网络"}[kind]
+	if name == "" {
+		online = false
+	}
+	var addresses []string
+	if online && kind != "vpn" {
+		addresses = underlayServers(servers)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.lifecycle == nil || e.lifecycle.Err() != nil {
+		return
+	}
+	var id [32]byte
+	binary.LittleEndian.PutUint32(id[:], uint32(revision))
+	dns.UpdateSystemDNS(addresses)
+	e.observeLink(time.Now(), linkObservation{known: true, online: online, identity: id, kind: name, external: kind == "vpn"}, true)
+}

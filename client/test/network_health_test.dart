@@ -68,6 +68,14 @@ class _Local extends Gateway {
       };
     }
     return {
+      'link': {
+        'kind': 'Wi-Fi',
+        'status': '默认网络可用',
+        'changes': 2,
+        'waiting': true,
+        'attempts': 1,
+        'refreshed': 1700000000000,
+      },
       'local': {
         'entry': '已停止',
         'port': 17891,
@@ -131,6 +139,11 @@ Future<void> press(WidgetTester t, String text) async {
 }
 
 void main() {
+  testWidgets('cancel startup only cancels this retry schedule', (t) async {
+    final api = await _show(t);
+    await press(t, '取消本次自动恢复');
+    expect(api.requests.single, {'action': 'cancelStartup'});
+  });
   testWidgets('health rejects paired devices without any API call', (t) async {
     final api = await _show(t, remote: true);
     expect(api.reads, 0);
@@ -141,6 +154,8 @@ void main() {
     (t) async {
       final api = await _show(t);
       expect(find.text('端口已占用'), findsOneWidget);
+      expect(find.textContaining('Wi-Fi'), findsOneWidget);
+      expect(find.textContaining('已重试 1 / 4'), findsOneWidget);
       await press(t, '换端口并启动');
       await press(t, '取消');
       expect(api.requests, isEmpty);

@@ -117,12 +117,14 @@ func healthDomain(value string) (string, error) {
 
 // The UI can only select an existing in-process resolver role. No DNS server,
 // port, proxy endpoint, HTTP path, headers or credentials come from the request.
+// Mihomo's Invalid method is named counterintuitively. It reports true
+// when a resolver has a configured upstream, matching LookupIPWithResolver.
 func healthResolvers() []string {
 	roles := []string{"default"}
-	if r := resolver.DirectHostResolver; r != nil && !r.Invalid() {
+	if r := resolver.DirectHostResolver; r != nil && r.Invalid() {
 		roles = append(roles, "direct")
 	}
-	if r := resolver.ProxyServerHostResolver; r != nil && !r.Invalid() {
+	if r := resolver.ProxyServerHostResolver; r != nil && r.Invalid() {
 		roles = append(roles, "proxy")
 	}
 	return roles
@@ -139,7 +141,7 @@ func selectedLookup(role string) healthLookup {
 	default:
 		return nil
 	}
-	if r == nil || r.Invalid() {
+	if r == nil || !r.Invalid() {
 		return nil
 	}
 	return r.LookupIP

@@ -269,13 +269,14 @@ func (e *Engine) profileView(p Profile, raw *config.RawConfig) (map[string]any, 
 	}
 	sort.Strings(fields)
 	d := raw.DNS
+	apps, _ := applicationPolicies(p.Overrides[appPolicies])
 	name := ""
 	if item := e.library.find(e.library.Active); item != nil {
 		name = item.Name
 	}
 	return map[string]any{
-		"profileName": name,
-		localSets:     sets, "follow": p.Follow, "usage": p.Usage, "profileId": e.library.Active,
+		"profileName": name, appPolicies: apps, "captureApps": captureApplications(p),
+		localSets: sets, "follow": p.Follow, "usage": p.Usage, "profileId": e.library.Active,
 		"revision": e.editorDigest(string(data)), "subscription": p.URL != "", "auto": p.Auto, "overrides": fields,
 		"mode": raw.Mode.String(), "ipv6": raw.IPv6, "unified-delay": raw.UnifiedDelay, "tcp-concurrent": raw.TCPConcurrent,
 		"proxies": proxies, localNodes: local, "providers": providers, "proxy-groups": groups, "rules": rules,
@@ -323,6 +324,19 @@ func editOverrides(old, changes, view map[string]any, secrets map[string]string)
 	}
 	for key, value := range changes {
 		switch key {
+		case appPolicies:
+			if value == nil {
+				return nil, errors.New("应用分流应为数组")
+			}
+			rows, err := applicationPolicies(value)
+			if err != nil {
+				return nil, err
+			}
+			if len(rows) == 0 {
+				delete(result, key)
+			} else {
+				result[key] = value
+			}
 		case localSets:
 			rows, err := editSets(old[key], value)
 			if err != nil {
@@ -413,6 +427,10 @@ func editOverrides(old, changes, view map[string]any, secrets map[string]string)
 func applyOverrides(raw *config.RawConfig, edits map[string]any) error {
 	for k, v := range edits {
 		switch k {
+		case appPolicies:
+			if _, err := applicationPolicies(v); err != nil {
+				return err
+			}
 		case localSets:
 			if err := appendRuleSets(raw, v); err != nil {
 				return err

@@ -56,3 +56,14 @@ func TunSettings() (string, error) {
 	}
 	return core.TunSettings()
 }
+
+// NetworkChanged is invoked only by Android's application-scoped callback.
+// It refreshes the existing engine and cannot create the engine or a tunnel.
+func NetworkChanged(kind string, online bool, servers string, revision int32) {
+	lock.Lock()
+	c := core
+	lock.Unlock()
+	if c != nil {
+		c.UpdateUnderlay(kind, online, servers, revision)
+	}
+}

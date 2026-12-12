@@ -42,6 +42,7 @@ func (e *Engine) libraryAPI(w http.ResponseWriter, r *http.Request) {
 // override or an old version are exposed by the library API.
 func (e *Engine) libraryView(applied bool) map[string]any {
 	l := e.library
+	now := time.Now()
 	items := make([]any, 0, len(l.Entries))
 	for _, x := range l.Entries {
 		p := x.profile(e.profile)
@@ -57,7 +58,9 @@ func (e *Engine) libraryView(applied bool) map[string]any {
 		}
 		items = append(items, map[string]any{
 			"id": x.ID, "name": x.Name, "updated": x.Updated, "history": len(x.History),
-			"subscription": p.URL != "", "usage": p.Usage, "follow": p.Follow, "auto": p.Auto, "sources": sources, "linked": linked, "problem": x.problem,
+			"subscription": p.URL != "", "usage": p.Usage, "follow": p.Follow, "auto": p.Auto, "sources": sources, "linked": linked, "problem": x.Schedule.problem(),
+			"lastSuccess": p.FetchedAt, "nextRefresh": x.nextRefresh(p, now), "retrying": x.Schedule.Retry, "failures": x.Schedule.Failures,
+			"notice": subscriptionNotice(p, now),
 		})
 	}
 	return map[string]any{"revision": l.Revision, "active": l.Active, "entries": items, "applied": applied}
@@ -146,7 +149,7 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 			if err != nil {
 				return nil, err
 			}
-			p.YAML, p.Usage, p.Follow = text.YAML, text.Usage, true
+			p.YAML, p.Usage, p.Follow, p.FetchedAt = text.YAML, text.Usage, true, time.Now().UnixMilli()
 		}
 	case "refresh", "auto":
 		if p.URL == "" {
@@ -209,7 +212,10 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 		l.Entries = append(l.Entries, libraryEntry{ID: token()[:24], Name: r.Name, Updated: time.Now().UnixMilli(), Saved: &p, Sources: sources})
 	} else if reason != "" {
 		old := x.profile(active)
-		x.problem = ""
+		x.Schedule = subscriptionSchedule{}
+		if p.Auto && (r.Action == "auto" || r.Action == "rollback") {
+			x.Schedule.Next = time.Now().Add(refreshInterval).UnixMilli()
+		}
 		if !sameRouting(old, p) || !slices.Equal(x.Sources, sources) {
 			x.remember(old, reason)
 			x.Sources = sources
@@ -243,33 +249,4 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 	}
 	e.profile = active
 	return e.libraryView(!creating && reason != "" && x.ID == l.Active), nil
-}
-
-func (e *Engine) refreshLibrary(ctx context.Context, fetch fetchProfile) {
-	e.mu.Lock()
-	l := e.copyLibrary()
-	e.mu.Unlock()
-	for _, item := range l.Entries {
-		if ctx.Err() != nil {
-			return
-		}
-		e.mu.Lock()
-		x := e.library.find(item.ID)
-		if x == nil || !x.profile(e.profile).Auto || x.profile(e.profile).URL == "" {
-			e.mu.Unlock()
-			continue
-		}
-		r := libraryRequest{Action: "refresh", ID: x.ID, Revision: e.library.Revision}
-		e.mu.Unlock()
-		if _, err := e.libraryCommand(ctx, r, fetch); err != nil && !errors.Is(err, staleLibrary) && ctx.Err() == nil {
-			e.mu.Lock()
-			if current := e.library.find(item.ID); current != nil && e.library.Revision == r.Revision {
-				current.problem = err.Error()
-				if item.ID == e.library.Active {
-					e.warning = "自动更新失败，" + err.Error()
-				}
-			}
-			e.mu.Unlock()
-		}
-	}
 }

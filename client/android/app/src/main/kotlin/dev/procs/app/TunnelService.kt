@@ -10,19 +10,39 @@ import android.widget.Toast
 import mobile.Mobile
 
 class TunnelService: VpnService() {
-    companion object { const val STOP = "dev.procs.app.STOP" }
-    private var attached=false
+    companion object {
+        const val START = "dev.procs.app.START"
+        const val STOP = "dev.procs.app.STOP"
+    }
+    @Volatile private var attached=false
+
+    // Changing the network feeding the VPN does not re-establish the tunnel.
+    // Procs itself is excluded from its VPN and uses the new app default.
+    @Synchronized
+    fun updateUnderlay(network: android.net.Network?) {
+        if (attached) setUnderlyingNetworks(network?.let { arrayOf(it) })
+    }
+
+    @Synchronized
     private fun disconnect() {
         // The system stays bound while our descriptor is open. Waiting for
         // onDestroy before detaching would keep the VPN active indefinitely.
-        if (attached) Mobile.detach()
-        attached=false
+        if (attached) {
+            attached=false
+            UnderlayWatch.detach(this)
+            Mobile.detach()
+        }
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
+    @Synchronized
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
         if (intent?.action == STOP) {
             disconnect()
             stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (intent?.action != START) {
+            if (!attached) stopSelf(startId)
             return START_NOT_STICKY
         }
         val channel="procs_vpn"
@@ -47,8 +67,10 @@ class TunnelService: VpnService() {
                 val tun=builder.establish() ?: error("无法建立 VPN")
                 Mobile.attach(tun.detachFd())
                 attached=true
+                UnderlayWatch.attach(this)
             }catch(e:Exception){
-                Toast.makeText(this,"VPN 启动失败 "+e.message,Toast.LENGTH_LONG).show()
+                disconnect()
+                Toast.makeText(this,"VPN 启动失败，请检查授权和网络入口",Toast.LENGTH_LONG).show()
                 stopSelf()
             }
         }

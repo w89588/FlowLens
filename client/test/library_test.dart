@@ -47,6 +47,10 @@ class _LibraryMock extends Gateway {
           'subscription': true,
           'history': 0,
           'auto': true,
+          'notice': '订阅将在 2 天内到期',
+          'failures': 2,
+          'retrying': true,
+          'nextRefresh': 1800000000000,
         },
       ],
     };
@@ -95,6 +99,8 @@ Future<_LibraryMock> _start(WidgetTester t, double width) async {
 void main() {
   testWidgets('配置库小屏切换和校验失败', (t) async {
     final api = await _start(t, 360);
+    expect(find.text('订阅将在 2 天内到期'), findsOneWidget);
+    expect(find.textContaining('第 2 次重试'), findsOneWidget);
     await press(t, find.text('新增配置'));
     await t.enterText(find.byType(TextField).first, '新的配置');
     await t.enterText(find.byType(TextField).last, 'rules: []');

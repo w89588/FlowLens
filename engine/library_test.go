@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/metacubex/mihomo/tunnel"
 )
@@ -104,7 +105,7 @@ func TestLibraryMergeRefreshHistory(t *testing.T) {
 	}
 	assertMerged("remote1")
 	current = strings.ReplaceAll(libYAML, "remote1", "remote2")
-	e.refreshLibrary(t.Context(), fetch)
+	e.refreshLibrary(t.Context(), fetch, time.Now().Add(refreshInterval+time.Minute))
 	if !strings.Contains(e.library.find(source).Saved.YAML, "remote2") {
 		t.Fatal("inactive subscription not refreshed")
 	}

@@ -50,6 +50,7 @@ type flowCounter struct {
 }
 
 type networkHealth struct {
+	link              reconnectState // guarded by Engine.mu
 	mu                sync.Mutex
 	flows             map[string]*flowCounter
 	applications      map[string]*appCounter
@@ -281,7 +282,7 @@ func (e *Engine) healthOverview() map[string]any {
 		s.Notices = append(s.Notices, "当前配置存在异常，请返回主页面检查配置。")
 	}
 	e.entryHealth(&s)
-	return map[string]any{"local": s, "nodes": e.health.nodes(tunnel.AllProxies()), "resolvers": healthResolvers()}
+	return map[string]any{"local": s, "link": e.health.link.report(), "nodes": e.health.nodes(tunnel.AllProxies()), "resolvers": healthResolvers()}
 }
 
 func (e *Engine) networkHealthAPI(w http.ResponseWriter, r *http.Request) {

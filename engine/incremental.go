@@ -61,6 +61,7 @@ func parseUsage(headers []string, now time.Time) *SubscriptionUsage {
 
 func sameRouting(a, b Profile) bool {
 	a.Usage, b.Usage = nil, nil
+	a.FetchedAt, b.FetchedAt = 0, 0
 	return sameValue(a, b)
 }
 
@@ -101,7 +102,7 @@ func (p *Profile) updateSubscription(dl downloadedProfile) error {
 		}
 		p.Overrides = patch
 	}
-	p.YAML, p.Usage = dl.YAML, dl.Usage
+	p.YAML, p.Usage, p.FetchedAt = dl.YAML, dl.Usage, time.Now().UnixMilli()
 	return nil
 }
 

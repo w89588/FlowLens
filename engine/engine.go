@@ -60,6 +60,7 @@ type Engine struct {
 	preferredPort                int
 	home, token, addr, warning   string
 	health                       networkHealth
+	topology                     topologyState
 	profile                      Profile
 	library                      profileLibrary
 	timings                      requestTimings
@@ -153,6 +154,7 @@ func New(base string) (*Engine, error) {
 	e.startCaptureWorkspace(ctx)
 	e.watchSessions(ctx)
 	e.recoverNetwork()
+	e.startReconnect(ctx)
 	go e.http.Serve(ln)
 	go e.autoUpdate(ctx)
 	go e.autoGeo(ctx)
@@ -306,10 +308,16 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		defer e.mu.Unlock()
 		up, down := statistic.DefaultManager.Now()
 		status := map[string]any{"port": e.proxyPort.Load(), "capture": e.capture.Load(), "mode": tunnel.Mode().String(), "warning": e.warning, "upload": up, "download": down, "system": e.platform.system, "tun": e.tunActive(), "mcp": e.mcpToken.Load() != nil, "paired": e.pairing.active.Load()}
+		if c, _ := status["capture"].(*Capture); remote && c != nil && c.ProfileID != "" {
+			// Paired viewers do not have access to local profile metadata.
+			status["capture"] = Capture{Mode: c.Mode}
+		}
 		status["version"] = Version
 		status["changes"] = true
 		if !remote {
 			status["https"] = e.https
+			status["subscriptionNotice"] = e.subscriptionStatus(time.Now())
+			status["libraryRevision"] = e.library.Revision
 			status["startup"] = startupEnabled()
 			status["preferredPort"] = e.preferredPort
 			e.residentStatus(status)
@@ -338,6 +346,9 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		return
 	}
 	switch path {
+	case "/procs/topology":
+		e.topologyAPI(w, r)
+		return
 	case "/procs/network-health":
 		e.networkHealthAPI(w, r)
 		return
@@ -490,6 +501,7 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		}
 		cmd.Profile.Overrides = nil
 		cmd.Profile.Usage = nil
+		cmd.Profile.FetchedAt = 0
 		cmd.Profile.Follow = cmd.Profile.URL != ""
 		err = e.apply(cmd.Profile, true)
 		if err == nil {

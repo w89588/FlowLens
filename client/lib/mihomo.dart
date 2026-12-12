@@ -2,8 +2,9 @@ part of 'main.dart';
 
 const _miGroups = 'proxy-groups';
 const _defaultTestUrl = 'https://www.gstatic.com/generate_204';
-const _miSections = ['概览', '节点', '策略组', '规则', 'DNS', '网络'];
+const _miSections = ['概览', '节点', '策略组', '规则', 'DNS', '网络', '应用分流'];
 const _miNames = {
+  _appPolicies: '应用分流',
   'follow': '订阅更新策略',
   'local-proxies': '本地节点',
   'rule-providers': '本地规则集',
@@ -39,6 +40,8 @@ extension _MihomoView on _Desk {
     gateway: local!,
     delays: speeds,
     draft: mihomoDraft,
+    revision: status['libraryRevision'],
+    notice: status['subscriptionNotice'],
     confirm: confirm,
     notify: notify,
     mode: status['mode']?.toString().toLowerCase(),
@@ -123,6 +126,8 @@ class _MihomoDraft {
 class _Mihomo extends StatefulWidget {
   const _Mihomo({
     required this.gateway,
+    this.revision,
+    this.notice,
     required this.delays,
     required this.draft,
     required this.source,
@@ -133,6 +138,8 @@ class _Mihomo extends StatefulWidget {
     required this.onApplied,
   });
   final Gateway gateway;
+  final String? revision;
+  final Json? notice;
   final Map<String, int> delays;
   final _MihomoDraft draft;
   final String? mode;
@@ -173,6 +180,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
   );
   bool busy = false, conflict = false;
   String issue = '', filter = '';
+  String? loadedRevision;
   int? badRow, badTab;
   final search = TextEditingController();
   final listScroll = ScrollController();
@@ -200,6 +208,21 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(covariant _Mihomo oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.revision != null && loadedRevision != widget.revision && !busy) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            !busy &&
+            ModalRoute.isCurrentOf(context) != false &&
+            loadedRevision != widget.revision) {
+          unawaited(reload());
+        }
+      });
+    }
+  }
+
   void clearIssue() {
     issue = '';
     badRow = null;
@@ -217,6 +240,8 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
     final lower = message.toLowerCase();
     if (lower.contains('配置已变更')) {
       conflict = true;
+    } else if (lower.contains('应用分流')) {
+      badTab = 6;
     } else if (lower.contains('proxies[')) {
       badTab = 1;
     } else if (lower.contains('dns')) {
@@ -269,8 +294,17 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
   }
 
   Future<void> reload({bool discard = false}) => task(() async {
+    final previousRevision = loadedRevision;
+    loadedRevision = widget.revision;
     final Json latest = await widget.gateway.read('/procs/config');
     if (!mounted) return;
+    // A background refresh must not replace the list a dialog is editing.
+    if (!discard &&
+        draft.base != null &&
+        ModalRoute.isCurrentOf(context) == false) {
+      loadedRevision = previousRevision;
+      return;
+    }
     if (draft.dirty && !discard) {
       conflict = draft.base?['revision'] != latest['revision'];
       return;
@@ -320,7 +354,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
     if (!reset) draft.checked = true;
     if (preview) return;
     final reason = reset
-        ? '将清除本地覆盖和未应用的草稿，恢复配置来源中的设置。已保存的 ${_maps(draft.base?['local-proxies']).length} 个本地节点和 ${_maps(draft.base?['rule-providers']).length} 个本地规则集也将移除。'
+        ? '将清除应用分流、抓包名单、其他本地覆盖和未应用的草稿，恢复配置来源中的设置。已保存的 ${_maps(draft.base?['local-proxies']).length} 个本地节点和 ${_maps(draft.base?['rule-providers']).length} 个本地规则集也将移除。'
         : '将更新${draft.changes.keys.map(_miName).join('、')}。';
     final summary =
         '${_miModes[data['mode']] ?? data['mode']} · ${_maps(data[_miGroups]).length} 个策略组 · ${_strings(data['rules']).length} 条规则';
@@ -349,6 +383,12 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final ready = draft.base != null;
+    final notice = widget.notice;
+    final otherCount = notice?['others'] as int? ?? 0;
+    final message = [
+      if ((notice?['message'] ?? '') != '') notice!['message'],
+      if (otherCount > 0) '其他 $otherCount 份订阅需关注',
+    ].join('  ·  ');
     return LayoutBuilder(
       builder: (context, size) {
         final narrow = size.maxWidth < 650;
@@ -370,6 +410,21 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                   labelColor: mint,
                   unselectedLabelColor: muted,
                   tabs: [for (final s in _miSections) Tab(text: s, height: 46)],
+                ),
+              ),
+            if (message.isNotEmpty && ready)
+              Material(
+                color: const Color(0xff362f25),
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.notifications_active_outlined,
+                    color: Colors.orangeAccent,
+                    size: 20,
+                  ),
+                  title: Text(message, style: const TextStyle(fontSize: 13)),
+                  dense: true,
+                  trailing: const Icon(Icons.chevron_right, size: 19),
+                  onTap: busy ? null : openLibrary,
                 ),
               ),
             if (conflict || issue.isNotEmpty)
@@ -443,6 +498,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                           3 => ordered(false),
                           4 => dns(),
                           5 => network(),
+                          6 => applicationPage(),
                           _ => overview(),
                         },
                       ),
@@ -934,6 +990,18 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
         box([
           ListTile(
             contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.apps_rounded, color: mint),
+            title: const Text('按应用分流与抓包'),
+            subtitle: Text(
+              '已配置 ${appRows.length} 个应用，${appRows.where((x) => x['capture'] == true).length} 个在抓包名单内',
+              style: compact,
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => tabs.animateTo(6),
+          ),
+          divider,
+          ListTile(
+            contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.hub_outlined, color: mint),
             title: const Text('切换节点与测速'),
             subtitle: const Text('查看当前生效的策略组，在手动组中选择出口。', style: compact),
@@ -1166,6 +1234,12 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                 'proxies': [for (final a in p) a == old ? name : a],
               };
             }
+          }
+          if (appRows.any((row) => row['target'] == old)) {
+            draft.edit(_appPolicies, <Json>[
+              for (final row in appRows)
+                row['target'] == old ? {...row, 'target': name} : row,
+            ]);
           }
           final revised = rules.toList();
           var touched = false;

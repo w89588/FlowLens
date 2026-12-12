@@ -22,7 +22,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   String time(dynamic value) {
-    if (value is! int || value <= 0) return '尚未更新';
+    if (value is! int || value <= 0 || value > 253402300799000) return '尚未更新';
     final d = DateTime.fromMillisecondsSinceEpoch(value);
     String two(int i) => i.toString().padLeft(2, '0');
     return '${d.year}-${two(d.month)}-${two(d.day)}  ${two(d.hour)}:${two(d.minute)}:${two(d.second)}';
@@ -554,6 +554,14 @@ class _LibraryPageState extends State<LibraryPage> {
           Text('$kind  ·  ${time(item['updated'])}', style: compact),
           if (sub && item['usage'] is Json)
             _SubscriptionUsage(data: item['usage']),
+          if (sub && (item['notice'] ?? '') != '')
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                item['notice'],
+                style: compact.copyWith(color: Colors.orangeAccent),
+              ),
+            ),
           if (sources.isNotEmpty) Text(sources.join('  +  '), style: compact),
           if (sub)
             Row(
@@ -565,6 +573,15 @@ class _LibraryPageState extends State<LibraryPage> {
                 gap,
                 const Expanded(child: Text('每 6 小时自动更新', style: compact)),
               ],
+            ),
+          if (sub && (item['lastSuccess'] ?? 0) > 0)
+            Text('上次更新成功  ·  ${time(item['lastSuccess'])}', style: compact),
+          if (sub && item['auto'] == true && (item['nextRefresh'] ?? 0) > 0)
+            Text(
+              '${item['retrying'] == true ? '第 ${item['failures']} 次重试' : '下次自动更新'}  ·  ${time(item['nextRefresh'])}',
+              style: compact.copyWith(
+                color: item['retrying'] == true ? Colors.orangeAccent : muted,
+              ),
             ),
           if ((item['problem'] ?? '') != '')
             Text(item['problem'], style: const TextStyle(color: red)),

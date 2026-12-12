@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -50,7 +51,15 @@ func TestLocalCaptureSoak(t *testing.T) {
 		t.Logf("ok=%d failed=%d heapMiB=%.1f goroutines=%d capture=%v", ok.Load(), failed.Load(), float64(m.HeapAlloc)/(1<<20), runtime.NumGoroutine(), e.captureWorkspace.archiveStatus())
 	}
 	report()
-	const workers, rounds = 8, 300
+	const workers = 8
+	rounds := 300
+	if value := os.Getenv("PROCS_SOAK_ROUNDS"); value != "" {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 50 || n > 144000 {
+			t.Fatal("PROCS_SOAK_ROUNDS must be between 50 and 144000")
+		}
+		rounds = n
+	}
 	var wg sync.WaitGroup
 	for id := range workers {
 		wg.Go(func() {
@@ -77,13 +86,33 @@ func TestLocalCaptureSoak(t *testing.T) {
 			}
 		})
 	}
-	for range 5 {
-		time.Sleep(10 * time.Second)
-		report()
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	sample := time.NewTicker(2 * time.Second)
+	defer sample.Stop()
+	lastGraph := ""
+	ticks := 0
+traffic:
+	for {
+		select {
+		case <-done:
+			break traffic
+		case <-sample.C:
+			lastGraph = e.topologyView(lastGraph).Revision
+			if lastGraph == "" {
+				t.Error("empty topology revision")
+			}
+			if _, err := e.workspaceCommand(workspaceRequest{Action: "list", Progressive: true, Limit: 30}); err != nil {
+				t.Error(err)
+			}
+			ticks++
+			if ticks%5 == 0 {
+				report()
+			}
+		}
 	}
-	wg.Wait()
 	deadline := time.Now().Add(8 * time.Second)
-	for e.captureWorkspace.stats.written.Load() < workers*rounds/2 && time.Now().Before(deadline) {
+	for (e.captureWorkspace.stats.written.Load() < uint64(workers*rounds/2) || e.captureWorkspace.stats.filtered.Load() < uint64(workers*rounds/2)) && time.Now().Before(deadline) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	report()
@@ -100,7 +129,16 @@ func TestLocalCaptureSoak(t *testing.T) {
 			t.Errorf("archive count for %s is %v, expected %d", term, count, want)
 		}
 	}
-	if failed.Load() != 0 || ok.Load() != workers*rounds || e.captureWorkspace.stats.failed.Load() != 0 {
+	stats := &e.captureWorkspace.stats
+	if stats.filtered.Load() != uint64(workers*rounds/2) || stats.written.Load() != uint64(workers*rounds/2) || stats.missed.Load() != 0 || stats.overflow.Load() != 0 {
+		t.Error("unexpected archive filtering or queue totals")
+	}
+	e.app.Service.ClearSessions()
+	e.history.clear()
+	e.timings.clear()
+	t.Log("after clearing live history, encrypted archive retained")
+	report()
+	if failed.Load() != 0 || ok.Load() != int64(workers*rounds) || e.captureWorkspace.stats.failed.Load() != 0 {
 		t.Fatal("loopback traffic or archive failed")
 	}
 }

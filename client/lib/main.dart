@@ -28,6 +28,8 @@ part 'route_details.dart';
 part 'maintenance.dart';
 part 'node_tests.dart';
 part 'network_health.dart';
+part 'topology.dart';
+part 'application_policies.dart';
 part 'mihomo_market.dart';
 part 'mihomo_board.dart';
 part 'resident.dart';
@@ -150,6 +152,7 @@ const pages = [
   '设置',
   'HTTPS 调试',
   '网络诊断',
+  '策略拓扑',
 ];
 const icons = [
   Icons.insights_rounded,
@@ -162,6 +165,7 @@ const icons = [
   Icons.settings_outlined,
   Icons.https_outlined,
   Icons.monitor_heart_outlined,
+  Icons.account_tree_outlined,
 ];
 const views = ['连接', 'HTTP', 'WebSocket', '流式', '已标记'];
 const paths = [
@@ -299,6 +303,14 @@ class _Desk extends State<Workbench> {
     generation++;
   }
 
+  Future<void> openTopology() async {
+    if (remote || local == null) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => TopologyPage(gateway: local!)),
+    );
+  }
+
   Future<void> openNetworkHealth({String? host, String? node}) async {
     if (remote || local == null) return;
     await Navigator.push<void>(
@@ -320,6 +332,10 @@ class _Desk extends State<Workbench> {
     }
     if (remote && ![0, 3, 4, 6].contains(i)) {
       notify('请先切回本机');
+      return;
+    }
+    if (i == 10) {
+      openTopology();
       return;
     }
     if (i == 9) {
@@ -489,6 +505,7 @@ class _Desk extends State<Workbench> {
                   for (final i in [
                     2,
                     1,
+                    if (!remote) 10,
                     if (!remote) 9,
                     0,
                     httpsPage,
@@ -544,6 +561,14 @@ class _Desk extends State<Workbench> {
                                     ),
                                   ),
                                 ),
+                                if (i == 2 &&
+                                    !remote &&
+                                    status['subscriptionNotice'] != null)
+                                  const Icon(
+                                    Icons.notifications_active_outlined,
+                                    size: 14,
+                                    color: Colors.orangeAccent,
+                                  ),
                                 if (i == 0)
                                   const Icon(
                                     Icons.open_in_new,

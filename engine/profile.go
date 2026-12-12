@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -22,6 +21,7 @@ import (
 const DefaultProfile = "mode: rule\nproxies: []\nproxy-groups: []\nrules:\n  - MATCH,DIRECT\n"
 
 type Profile struct {
+	FetchedAt  int64             `json:"fetchedAt,omitempty"`
 	YAML       string            `json:"yaml"`
 	URL        string            `json:"url"`
 	Auto       bool              `json:"auto"`
@@ -115,6 +115,9 @@ func compileProfile(p Profile) (_ *config.Config, err error) {
 		return nil, profileParseError(err)
 	}
 	cfg.General.Mode = mode
+	if err = prependApplicationRules(cfg, raw, p); err != nil {
+		return nil, err
+	}
 	return cfg, nil
 }
 func (e *Engine) apply(p Profile, persist bool) error {
@@ -142,6 +145,7 @@ func (e *Engine) applyLibrary(p Profile, persist bool, library *profileLibrary) 
 	executor.ApplyConfig(cfg, true)
 	e.warning = ""
 	e.profile = p
+	e.reconcileAppScope()
 	for k, v := range p.Selections {
 		_ = choose(k, v)
 	}
@@ -150,6 +154,9 @@ func (e *Engine) applyLibrary(p Profile, persist bool, library *profileLibrary) 
 func (e *Engine) save(p Profile) error {
 	l := e.copyLibrary()
 	entry := l.find(l.Active)
+	if p.URL != e.profile.URL || p.Auto != e.profile.Auto || p.FetchedAt != e.profile.FetchedAt {
+		entry.Schedule = subscriptionSchedule{}
+	}
 	if !sameRouting(e.profile, p) {
 		reason := "修改配置"
 		if e.profile.URL != "" && p.URL == e.profile.URL && p.YAML != e.profile.YAML {
@@ -220,15 +227,15 @@ func (e *Engine) fetchSubscription(ctx context.Context, endpoint string) (downlo
 	}}
 	resp, err := client.Do(req)
 	if err != nil {
-		return downloadedProfile{}, errors.New("订阅下载失败，请检查网络和证书")
+		return downloadedProfile{}, subscriptionError{}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return downloadedProfile{}, fmt.Errorf("订阅返回 HTTP %d", resp.StatusCode)
+		return downloadedProfile{}, subscriptionError{code: resp.StatusCode, after: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 12<<20+1))
 	if err != nil {
-		return downloadedProfile{}, errors.New("订阅内容读取失败")
+		return downloadedProfile{}, subscriptionError{}
 	}
 	if len(b) > 12<<20 {
 		return downloadedProfile{}, errors.New("订阅内容超过 12 MiB")
@@ -280,16 +287,4 @@ func speed(ctx context.Context, name string) (uint16, error) {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	return p.URLTest(ctx, "https://www.gstatic.com/generate_204", nil)
-}
-func (e *Engine) autoUpdate(ctx context.Context) {
-	tick := time.NewTicker(6 * time.Hour)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			e.refreshLibrary(ctx, e.fetchSubscription)
-		}
-	}
 }

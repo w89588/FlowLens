@@ -316,7 +316,9 @@ class _SimulationDialogState extends State<_SimulationDialog> {
 
 String _traceChain(Json data) {
   final path = _strings(data['chain']);
-  return path.isEmpty ? '${data['result'] ?? '未知'}' : path.join(' → ');
+  return path.isEmpty
+      ? _nodeDisplayName('${data['result'] ?? '未知'}')
+      : path.map(_nodeDisplayName).join(' → ');
 }
 
 class _TraceResult extends StatelessWidget {
@@ -326,6 +328,7 @@ class _TraceResult extends StatelessWidget {
   Widget build(BuildContext context) {
     final before = data['before'] as Json?;
     final steps = _maps(data['steps']);
+    final prefix = data['applicationCount'] as int? ?? 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -356,7 +359,7 @@ class _TraceResult extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          '${s['row']}  ·  ${s['kind']}',
+                          "${s['row'] <= prefix ? '应用' : '规则'} ${s['row'] <= prefix ? s['row'] : s['row'] - prefix}  ·  ${s['kind']}",
                           style: mono,
                         ),
                       ),

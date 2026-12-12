@@ -117,7 +117,7 @@ extension _Controls on _Desk {
     final https = status['https']?['enabled'] == true
         ? '已开启 HTTPS 解密，开始抓包后按已授权的范围解密。'
         : 'HTTPS 将保持加密。可在「HTTPS 调试」里单独开启。';
-    String mode = capture;
+    String mode = cur['profileId'] != null ? 'apps' : capture;
     final result = await showDialog<String>(
       context: context,
       builder: (c) => SimpleDialog(
@@ -125,6 +125,7 @@ extension _Controls on _Desk {
         children: [
           for (final opt in [
             ('off', '关闭抓包', '只记录连接和分流结果'),
+            ('apps', '按应用名单抓包', '只采集当前配置已勾选的应用'),
             ('scope', '指定抓包', '按进程名、应用包名或域名筛选'),
             ('all', '全局抓包', '记录接入的可解析流量'),
           ])
@@ -150,6 +151,36 @@ extension _Controls on _Desk {
       ),
     );
     if (result == null || !mounted || remote) return;
+    if (result == 'apps') {
+      final source = api;
+      try {
+        final Json cfg = await source.read('/procs/config');
+        if (!mounted || remote || source != api) return;
+        final apps = _strings(cfg['captureApps']);
+        if (apps.isEmpty || cfg['profileId'] == null) {
+          notify('请先在主窗口的 Mihomo 配置 → 应用分流中勾选抓包名单并应用。');
+          return;
+        }
+        if (!await confirm(
+          '只抓取以下 ${apps.length} 个应用？',
+          '${apps.join('、')}\n\n会替换当前抓包范围。切换配置或修改名单后自动停止。仅用于已授权的应用。$https',
+          '开始抓包',
+        )) {
+          return;
+        }
+        if (!mounted || remote || source != api) return;
+        await command('/procs/capture', {
+          'capture': {
+            'mode': 'scope',
+            'profileId': cfg['profileId'],
+            'apps': apps,
+          },
+        });
+      } catch (e) {
+        if (mounted) notify('$e');
+      }
+      return;
+    }
     if (result == 'https') {
       if (page != httpsPage) selectPage(httpsPage);
       return;
@@ -266,6 +297,18 @@ extension _Controls on _Desk {
         children: [
           heading('代理组'),
           const Spacer(),
+          if (mobile)
+            IconButton(
+              onPressed: openTopology,
+              icon: const Icon(Icons.account_tree_outlined),
+              tooltip: '策略拓扑',
+            )
+          else
+            TextButton.icon(
+              onPressed: openTopology,
+              icon: const Icon(Icons.account_tree_outlined),
+              label: const Text('策略拓扑'),
+            ),
           TextButton.icon(
             onPressed: () => selectPage(2),
             icon: const Icon(Icons.cloud_download_outlined),

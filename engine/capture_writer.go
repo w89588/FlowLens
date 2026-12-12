@@ -74,9 +74,10 @@ func (e *Engine) changeArchive(settings captureSettings) error {
 		if !previous.Archive || previous.Policy.Mode != p.Mode || !sameValue(previous.Policy.Filter, p.Filter) {
 			gate.since = time.Now()
 			c.gate.Store(gate)
-			clear(idx.deleted)
+			idx.deleted = nil
 			idx.trimmedThrough = ""
 			clear(idx.processed)
+			clear(idx.previous)
 		}
 		c.enabled.Store(true)
 	}
@@ -103,21 +104,32 @@ func (e *Engine) archiveFlow(id string) {
 func (e *Engine) startArchiveWorkers(ctx context.Context) {
 	c := &e.captureWorkspace
 	c.files.limits = c.settings.Policy
-	if c.settings.Archive || c.settings.Policy.Days > 0 || c.settings.Policy.MaxMiB > 0 {
-		c.files.mu.Lock()
-		if err := e.loadArchiveIndexLocked(); err != nil {
-			c.problem = err.Error()
-			c.settings.Archive = false
-			c.enabled.Store(false)
-			c.gate.Store(nil)
-		} else if err = e.trimArchiveLocked(time.Now()); err != nil {
-			c.problem = err.Error()
-		}
-		c.files.mu.Unlock()
-	}
 	var workers sync.WaitGroup
+	ready := make(chan struct{})
+	if c.settings.Archive || c.settings.Policy.Days > 0 || c.settings.Policy.MaxMiB > 0 {
+		// Enumerating an old archive must not delay startup of the proxy.
+		// Keep new events in the bounded queue while the index is prepared.
+		workers.Go(func() {
+			defer close(ready)
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.files.mu.Lock()
+			defer c.files.mu.Unlock()
+			if err := e.loadArchiveIndexLocked(); err != nil {
+				c.problem = err.Error()
+				c.settings.Archive = false
+				c.enabled.Store(false)
+				c.gate.Store(nil)
+			} else if err = e.trimArchiveLocked(time.Now()); err != nil {
+				c.problem = err.Error()
+			}
+		})
+	} else {
+		close(ready)
+	}
 	for range min(4, max(2, runtime.GOMAXPROCS(0))) {
 		workers.Go(func() {
+			<-ready
 			for {
 				select {
 				case <-ctx.Done():
@@ -139,6 +151,13 @@ func (e *Engine) startArchiveWorkers(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				return
+			case <-c.trim:
+				idx := &c.files
+				idx.mu.Lock()
+				if idx.ready && e.trimArchiveLocked(time.Now()) != nil {
+					c.stats.failed.Add(1)
+				}
+				idx.mu.Unlock()
 			case <-expiry.C:
 				idx := &c.files
 				idx.mu.Lock()
@@ -168,7 +187,7 @@ func (e *Engine) recoverArchive() {
 		}
 		idx := &c.files
 		idx.mu.Lock()
-		done := idx.processed[id]
+		done := idx.processed[id] || idx.previous[id]
 		idx.mu.Unlock()
 		if done {
 			continue
@@ -180,6 +199,17 @@ func (e *Engine) recoverArchive() {
 		}
 	}
 }
+
+// Keep two generations so a rollover never forgets the latest 2048 sessions
+// checked by recovery. Clearing all IDs at once counted filtered records twice.
+func (idx *archiveIndex) remember(id string) {
+	if len(idx.processed) >= 4096 {
+		clear(idx.previous)
+		idx.previous, idx.processed = idx.processed, idx.previous
+	}
+	idx.processed[id] = true
+}
+
 func (e *Engine) consumeArchive(job archiveJob) {
 	c := &e.captureWorkspace
 	gate := job.gate
@@ -197,19 +227,17 @@ func (e *Engine) consumeArchive(job archiveJob) {
 	key := archiveKey(meta.RequestAt.UnixMilli(), job.id)
 	idx := &c.files
 	idx.mu.Lock()
-	if gate != c.gate.Load() || idx.processed[job.id] || idx.removed(key) || idx.known(key) {
+	if gate != c.gate.Load() || idx.processed[job.id] || idx.previous[job.id] || idx.removed(key) || idx.known(key) {
 		idx.mu.Unlock()
 		return
 	}
-	if len(idx.processed) >= 8192 {
-		clear(idx.processed)
-	}
-	idx.processed[job.id] = true
+	idx.remember(job.id)
 	idx.mu.Unlock()
 	failed := func() {
 		idx.mu.Lock()
 		if c.gate.Load() == gate {
 			delete(idx.processed, job.id)
+			delete(idx.previous, job.id)
 		}
 		idx.mu.Unlock()
 	}

@@ -220,29 +220,50 @@ extension _RouteDetails on _Desk {
         throw const FormatException('名称中有逗号或换行，请到分流规则页手动编辑');
       }
       final rule = '${domain ? "DOMAIN" : "PROCESS-NAME"},$value,$target';
+      final byApp = !domain && config[_appPolicies] is List;
+      final apps = _maps(config[_appPolicies]);
+      bool sameApp(Json x) =>
+          x['process'].toString().toLowerCase() == process.toLowerCase();
       final changes = {
-        'rules': [
-          rule,
-          for (final r in config['rules'])
-            if (r != rule) r,
-        ],
+        if (byApp)
+          _appPolicies: <Json>[
+            {
+              'process': process,
+              'target': target,
+              'capture': apps.any((x) => sameApp(x) && x['capture'] == true),
+            },
+            for (final x in apps)
+              if (!sameApp(x)) x,
+          ]
+        else
+          'rules': [
+            rule,
+            for (final r in config['rules'])
+              if (r != rule) r,
+          ],
       };
       final body = {'revision': config['revision'], 'changes': changes};
       final Json check = await source.post('/procs/config', {
         ...body,
         'checkOnly': true,
-        'sample': {'id': route['id'], 'flow': route['flow'] ?? ''},
+        'sample': {
+          'id': route['id'],
+          'flow': route['flow'] ?? '',
+          if (byApp) 'application': true,
+        },
       });
       if (!mounted || api != source) return;
       final Json sim = check['simulation'];
       final before = chain(route);
-      final mergeNote = config['subscription'] != true
+      final mergeNote = byApp
+          ? '保留原抓包名单。'
+          : config['subscription'] != true
           ? ''
           : config['follow'] == true
           ? '更新订阅时合并新规则。'
           : '此配置使用固定的本地规则列表。';
       final preview =
-          '新增首条规则\n$rule\n\n记录中的出口　${before.isEmpty ? route['policy'] ?? '未知' : before}\n${sim['before'] == null ? '' : '当前配置　${_traceChain(sim['before'])}\n'}应用后预计　${_traceChain(sim)}\n${sim['note']}\n\n只影响后续新连接。$mergeNote';
+          '${byApp ? '设置应用分流' : '新增首条规则'}\n$rule\n\n记录中的出口　${before.isEmpty ? route['policy'] ?? '未知' : before}\n${sim['before'] == null ? '' : '当前配置　${_traceChain(sim['before'])}\n'}应用后预计　${_traceChain(sim)}\n${sim['note']}\n\n只影响后续新连接。$mergeNote';
       if (!await confirm('分流模拟', preview, '应用规则') ||
           !mounted ||
           api != source) {

@@ -215,8 +215,9 @@ extension _WindowControls on _Desk {
   }
 
   Widget header() {
-    final cap =
-        {'off': '未抓包', 'all': '全局抓包', 'scope': '指定抓包'}[capture] ?? '未抓包';
+    final cap = status['capture']?['profileId'] != null
+        ? '应用抓包'
+        : {'off': '未抓包', 'all': '全局抓包', 'scope': '指定抓包'}[capture] ?? '未抓包';
     final entry = status['tun'] == true
         ? 'TUN'
         : status['system'] == true

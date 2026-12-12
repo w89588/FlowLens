@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:procs/gateway.dart';
@@ -13,6 +15,7 @@ class _WorkspaceGateway extends Gateway {
   int overflow = 0;
   final reads = <String>[];
   Json request = {}, response = {}, image = {};
+  Future<Json> Function(Json)? onQuery, onClean;
   Json message(String id) => {
     'id': id,
     'seq': id == 'one' ? 2 : 1,
@@ -93,7 +96,9 @@ class _WorkspaceGateway extends Gateway {
           };
         }
         if (r?['action'] == 'processes') return ['browser.exe'];
+        if (r?['action'] == 'clean' && onClean != null) return onClean!(r!);
         if (r?['action'] == 'list') {
+          if (onQuery != null) return onQuery!(r!);
           return <String, dynamic>{
             'rows': <Json>[
               {
@@ -388,6 +393,91 @@ void main() {
       t.widget<Image>(find.byType(Image)).image,
       isNot(isA<NetworkImage>()),
     );
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('稀疏查找按游标拼页，滚动写入不影响前后翻页基准', (t) async {
+    final api = await _open(t, 1300);
+    await _press(t, '本地历史');
+    api.onQuery = (q) async {
+      expect(q['progressive'], true);
+      final cursor = q['cursor'];
+      if (cursor != '') expect(q['anchor'], 'top');
+      if (cursor == 'early') expect(q['limit'], 29);
+      final ids = switch (cursor) {
+        '' => ['hit-0'],
+        'early' => [for (int i = 1; i < 30; i++) 'hit-$i'],
+        _ => ['last'],
+      };
+      return <String, dynamic>{
+        'anchor': 'top',
+        'cursor': cursor == ''
+            ? 'early'
+            : cursor == 'early'
+            ? 'older'
+            : 'done',
+        'total': 300,
+        'remaining': cursor == 'older' ? 0 : 80,
+        'more': cursor != 'older',
+        'size': 30,
+        'estimate': true,
+        'rows': <Json>[
+          for (final id in ids)
+            {...api.message(id), 'key': id, 'at': 1700000000000},
+        ],
+      };
+    };
+    await t.enterText(find.byType(TextField).last, 'hit');
+    await _tap(t, find.byTooltip('搜索存档'));
+    expect(find.text('https://hit-0.test/status'), findsOneWidget);
+    expect(find.textContaining('已匹配 30 条'), findsOneWidget);
+    await _tap(t, find.byTooltip('下一页'));
+    expect(find.text('https://last.test/status'), findsOneWidget);
+    expect(find.textContaining('共 31 条'), findsOneWidget);
+    await _tap(t, find.byTooltip('上一页'));
+    expect(find.text('https://hit-0.test/status'), findsOneWidget);
+    expect(api.commands.last['anchor'], 'top');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('手机端可停止检索与分批清理，不继续请求下一批', (t) async {
+    final api = await _open(t, 360);
+    await _press(t, '本地历史');
+    final query = Completer<Json>();
+    api.onQuery = (q) => query.future;
+    await t.enterText(find.byType(TextField).last, 'rare');
+    await t.tap(find.byTooltip('搜索存档'));
+    await t.pump();
+    await t.tap(find.text('停止搜索'));
+    await t.pump();
+    query.complete({
+      'more': true,
+      'cursor': 'a',
+      'anchor': 'c',
+      'rows': <Json>[],
+    });
+    await t.pumpAndSettle();
+    expect(find.textContaining('已停止检索'), findsOneWidget);
+    expect(api.commands.where((q) => q['search'] == 'rare').length, 1);
+    api.onQuery = null;
+    await _tap(t, find.byTooltip('清除搜索'));
+    final clean = Completer<Json>();
+    api.onClean = (q) => clean.future;
+    await _press(t, '清理所选日期');
+    await t.tap(find.text('清理'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('停止清理'));
+    await t.pump();
+    clean.complete({
+      'total': 24,
+      'remaining': 300,
+      'more': true,
+      'anchor': 'stamp',
+    });
+    await t.pumpAndSettle();
+    expect(api.commands.where((q) => q['action'] == 'clean').length, 1);
+    expect(find.textContaining('已停止清理'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 }

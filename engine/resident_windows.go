@@ -10,9 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/metacubex/mihomo/component/iface"
-	"github.com/metacubex/mihomo/component/resolver"
 )
 
 const residentFile = "resident.json"
@@ -29,7 +26,6 @@ type residentState struct {
 	prefs                                                 residentPrefs
 	recovery, displaced, stopPending, retry, portConflict bool
 	message, recoveryError, systemFingerprint             string
-	lastWake                                              time.Time
 }
 
 func (e *Engine) loadResident() {
@@ -63,6 +59,7 @@ func (e *Engine) networkPrefs(p residentPrefs) residentPrefs {
 			p.Fingerprint = e.resident.systemFingerprint
 		} else if e.tunActive() {
 			p.Entry = "tun"
+			p.Fingerprint, _ = e.proxyFingerprint()
 		}
 	}
 	return p
@@ -75,6 +72,7 @@ func (e *Engine) trackResident(path string, err error) error {
 	default:
 		return err
 	}
+	e.health.link.timer.cancel()
 	if err != nil {
 		if path == "/procs/stop" {
 			r.stopPending = true
@@ -119,6 +117,20 @@ func (e *Engine) recoverNetwork() {
 	if !r.prefs.Remember || !r.prefs.Running || e.warning != "" {
 		return
 	}
+	if r.prefs.Entry == "system" || r.prefs.Entry == "tun" {
+		now := time.Now()
+		observed := readLink(false)
+		e.observeLink(now, observed, false)
+		if err := e.checkResumeLink(observed); err != nil {
+			r.recordError(err)
+			if errors.Is(err, errLinkUnavailable) && e.canAutoResume() {
+				e.health.link.timer.arm(now)
+				r.retry = true
+				r.message = "等待默认网络恢复，最多自动重试 4 次。"
+			}
+			return
+		}
+	}
 	if err := e.resumeRemembered(); err != nil {
 		r.recordError(err)
 		r.retry = !r.displaced
@@ -130,6 +142,14 @@ func (e *Engine) resumeRemembered() error {
 	if !p.Remember || !p.Running {
 		return nil
 	}
+	if p.Entry == "system" || p.Entry == "tun" {
+		if e.platform.system || e.tunActive() {
+			return errors.New("网络入口已变化，请手动选择入口")
+		}
+		if err := e.verifySystemResume(p); err != nil {
+			return err
+		}
+	}
 	if e.listener == nil {
 		if err := e.start(e.preferredPort, false); err != nil {
 			return err
@@ -138,20 +158,15 @@ func (e *Engine) resumeRemembered() error {
 	if p.Entry == "" || p.Entry == "manual" {
 		return nil
 	}
-	if p.Entry == "system" {
-		if err := e.verifySystemResume(p); err != nil {
-			return err
-		}
-	}
 	return e.switchEntry(p.Entry)
 }
 
 func (e *Engine) verifySystemResume(p residentPrefs) error {
 	fingerprint, err := e.proxyFingerprint()
 	if err != nil {
-		return errors.New("无法核对系统代理，已保留手动入口，请稍后重试")
+		return errors.New("无法核对系统代理，未自动接管，请稍后重试")
 	}
-	if !e.resident.displaced && fingerprint == p.Fingerprint {
+	if !e.resident.displaced && fingerprint == p.Fingerprint && p.Fingerprint != "" {
 		return nil
 	}
 	e.resident.displaced = true
@@ -197,27 +212,12 @@ func (e *Engine) residentStatus(status map[string]any) {
 }
 
 func (e *Engine) resumeNetwork() error {
-	r := &e.resident
-	if time.Since(r.lastWake) < 3*time.Second {
-		return nil
-	}
-	r.lastWake = time.Now()
-	iface.FlushCache()
-	resolver.ClearCache()
-	resolver.ResetConnection()
-	e.reconcileSystem()
-	if r.recovery || r.stopPending {
-		return nil
-	}
-	// sing-tun monitors adapter changes and updates its auto-route; do not cycle a
-	// healthy TUN interface or forcibly take over a new third-party proxy here.
-	if r.retry && !r.portConflict && !r.displaced {
-		return e.retryResident()
-	}
+	e.pollNetwork(time.Now(), true)
 	return nil
 }
 
 func (e *Engine) retryResident() error {
+	e.health.link.timer.cancel()
 	r := &e.resident
 	if r.stopPending {
 		return e.trackResident("/procs/stop", e.stopNetwork())
@@ -229,6 +229,12 @@ func (e *Engine) retryResident() error {
 		return e.trackResident("/procs/entry", nil)
 	}
 	if r.retry {
+		if r.prefs.Entry == "system" || r.prefs.Entry == "tun" {
+			if err := e.checkResumeLink(readLink(e.tunActive())); err != nil {
+				r.recordError(err)
+				return err
+			}
+		}
 		if err := e.resumeRemembered(); err != nil {
 			r.recordError(err)
 			r.retry = !r.displaced
@@ -289,8 +295,18 @@ func (e *Engine) residentAPI(w http.ResponseWriter, r *http.Request) {
 			p = e.networkPrefs(p)
 		}
 		err = e.storeResident(p)
-		if err == nil && !p.Remember {
+		if err == nil && req.Remember != nil {
+			e.health.link.timer.cancel()
+			if !p.Remember && e.resident.retry {
+				e.resident.message = ""
+			}
 			e.resident.retry = false
+		}
+	case "cancelStartup":
+		if e.health.link.timer.armed() {
+			e.health.link.timer.cancel()
+			e.resident.retry = false
+			e.resident.message = ""
 		}
 	case "retry":
 		err = e.retryResident()
@@ -303,10 +319,12 @@ func (e *Engine) residentAPI(w http.ResponseWriter, r *http.Request) {
 			err = e.freePort()
 		}
 	case "quit":
+		e.health.link.timer.cancel()
 		// Deliberately skip trackResident: a normal exit must not forget the last
 		// user-selected state, while an explicit Stop must.
 		err = e.stopNetwork()
 	case "dismiss":
+		e.health.link.timer.cancel()
 		if !e.resident.recovery {
 			e.resident.message = ""
 			e.resident.retry = false

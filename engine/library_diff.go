@@ -27,6 +27,7 @@ func libraryDiff(current, old Profile) map[string]any {
 		on := map[bool]string{true: "跟随订阅", false: "固定列表"}
 		add("更新策略", on[current.Follow], on[old.Follow])
 	}
+	compare("应用分流与抓包名单", current.Overrides[appPolicies], old.Overrides[appPolicies])
 	compare("已选出口", current.Selections, old.Selections)
 	a, ea := rawProfile(current)
 	b, eb := rawProfile(old)

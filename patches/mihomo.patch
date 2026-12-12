@@ -402,3 +402,54 @@ index 24ab67f..9588f7f 100644
  	if err != nil {
  		return nil, err
  	}
+diff --git a/dns/patch_android.go b/dns/patch_android.go
+index 138e95d..430b1b4 100644
+--- a/dns/patch_android.go
++++ b/dns/patch_android.go
+@@ -3,10 +3,13 @@
+ package dns
+ 
+ import (
++	"sync"
++
+ 	"github.com/metacubex/mihomo/component/resolver"
+ )
+ 
+ var systemResolver []dnsClient
++var systemResolverMu sync.RWMutex
+ 
+ func FlushCacheWithDefaultResolver() {
+ 	resolver.ClearCache()
+@@ -14,24 +17,26 @@ func FlushCacheWithDefaultResolver() {
+ }
+ 
+ func UpdateSystemDNS(addr []string) {
+-	if len(addr) == 0 {
+-		systemResolver = nil
+-	}
+-
+ 	ns := make([]NameServer, 0, len(addr))
+ 	for _, d := range addr {
+ 		ns = append(ns, NameServer{Addr: d})
+ 	}
+ 
+-	systemResolver = transform(ns, nil)
++	clients := transform(ns, nil)
++	systemResolverMu.Lock()
++	systemResolver = clients
++	systemResolverMu.Unlock()
+ }
+ 
+ func (c *systemClient) getDnsClients() ([]dnsClient, error) {
++	systemResolverMu.RLock()
++	defer systemResolverMu.RUnlock()
+ 	return systemResolver, nil
+ }
+ 
+ func (c *systemClient) ResetConnection() {
+-	for _, r := range systemResolver {
++	clients, _ := c.getDnsClients()
++	for _, r := range clients {
+ 		r.ResetConnection()
+ 	}
+ }

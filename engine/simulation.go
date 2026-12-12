@@ -22,7 +22,8 @@ type routeSample struct {
 	Port                             uint16
 	// Older clients only replayed an inserted first rule. Keep that guard
 	// for edits. Trace permits arbitrary non-mutating queries.
-	Trace bool
+	Trace       bool
+	Application bool
 }
 
 func (e *Engine) sampleMetadata(s routeSample) (*C.Metadata, error) {
@@ -227,6 +228,14 @@ func (e *Engine) simulate(cfg *config.Config, s routeSample, raw, active *config
 	complete := true
 	policy := "DIRECT"
 	matched, tried := 0, 0
+	prefix := len(cfg.Rules) - len(raw.Rule)
+	if prefix < 0 {
+		return nil, errors.New("内核规则与草稿不一致，请重新加载")
+	}
+	expected := prefix + 1
+	if s.Application {
+		expected = 1
+	}
 	if cfg.General.Mode != tunnel.Rule && s.Trace {
 		warn("当前模式跳过规则列表。")
 	} else {
@@ -247,12 +256,16 @@ func (e *Engine) simulate(cfg *config.Config, s routeSample, raw, active *config
 		}
 		for i, rule := range cfg.Rules {
 			tried = i + 1
-			if !s.Trace && (i != 0 || rule.RuleType() != C.Domain && rule.RuleType() != C.ProcessName) {
+			if !s.Trace && (i >= expected || rule.RuleType() != C.Domain && rule.RuleType() != C.ProcessName) {
 				break
 			}
 			state := "未命中"
 			guard.missing = ""
-			condition, err := guard.wrap(rule, raw.Rule[i])
+			line := ""
+			if i >= prefix {
+				line = raw.Rule[i-prefix]
+			}
+			condition, err := guard.wrap(rule, line)
 			if err != nil {
 				return nil, err
 			}
@@ -302,11 +315,14 @@ func (e *Engine) simulate(cfg *config.Config, s routeSample, raw, active *config
 			if len(steps) < 40 || stop {
 				steps = append(steps, map[string]any{"row": i + 1, "kind": rule.RuleType().String(), "state": state})
 			}
-			if stop || !s.Trace {
+			if stop || (!s.Trace && tried >= expected) {
 				break
 			}
 		}
-		if !s.Trace && matched != 1 {
+		if !s.Trace && matched > 0 && matched < expected {
+			return nil, errors.New("此进程已有优先的应用分流，请先在应用分流页改为跟随规则")
+		}
+		if !s.Trace && matched != expected {
 			return nil, errors.New("首条规则未命中记录中的应用或目标，请检查地址改写")
 		}
 		if matched == 0 && policy == "DIRECT" {
@@ -337,7 +353,11 @@ func (e *Engine) simulate(cfg *config.Config, s routeSample, raw, active *config
 		warn("自动策略组会根据连接时的状态选择节点。")
 	}
 	if matched > 0 && cfg.General.Mode == tunnel.Rule {
-		note = append([]string{fmt.Sprintf("第 %d 条规则命中。", matched)}, note...)
+		if matched <= prefix {
+			note = append([]string{"优先命中应用分流。"}, note...)
+		} else {
+			note = append([]string{fmt.Sprintf("第 %d 条规则命中。", matched-prefix)}, note...)
+		}
 	}
-	return map[string]any{"result": policy, "chain": chain, "matched": matched, "evaluated": tried, "steps": steps, "complete": complete, "note": strings.Join(note, " ")}, nil
+	return map[string]any{"result": policy, "chain": chain, "matched": matched, "evaluated": tried, "applicationCount": prefix, "steps": steps, "complete": complete, "note": strings.Join(note, " ")}, nil
 }

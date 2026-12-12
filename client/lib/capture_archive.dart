@@ -339,50 +339,170 @@ class _ArchivePageState extends State<_ArchivePage> {
     }
   }
 
-  Future<void> reload([Json? action]) async {
-    if (!mounted || busy) return;
-    revision++;
-    setState(() {
-      busy = true;
-      issue = '';
-    });
-    try {
-      if (action != null) await call(action);
-      final latest = CaptureFilter.fromJson(
-        await widget.gateway.read('/procs/filters'),
-      );
-      final pins = await call({'action': 'favorites'});
-      final names =
-          (pins['groups'] as Map?)?.keys.cast<String>().toList() ?? <String>[];
-      names.sort();
-      if (group.isNotEmpty && !names.contains(group)) {
-        group = '';
-        page = 1;
-      }
-      final prefs = await call();
-      Future<Json> list() => call({
+  String anchor = '', progress = '';
+  final cursors = <String>[''];
+  bool stopRequested = false,
+      cleaning = false,
+      approximate = false,
+      more = false;
+  double? ratio;
+
+  // Each request commits only one short prefix of the confirmed range.
+  // Closing the page or stopping prevents another batch from being issued.
+  Future<void> clean(Json action) async {
+    String end = action['anchor'] ?? '';
+    var removed = 0;
+    while (mounted && !stopRequested) {
+      final data = await call({...action, 'progressive': true, 'anchor': end});
+      if (!mounted) return;
+      final done = data['total'] as int;
+      removed += done;
+      if (data['more'] != true) break;
+      end = data['anchor'];
+      if (done <= 0 || end.isEmpty) throw const FormatException('清理进度异常，已停止');
+      final left = data['remaining'] as int;
+      setState(() {
+        ratio = removed / (removed + left);
+        progress = '已清理 $removed 条，剩余 $left 条';
+      });
+      await Future<void>.delayed(Duration.zero);
+    }
+    if (mounted && stopRequested) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('已停止清理，已删除 $removed 条')));
+    }
+    stopRequested = false;
+  }
+
+  Future<Json?> loadPage() async {
+    final pageRows = <Json>[];
+    var before = cursors[page - 1];
+    while (mounted && !stopRequested) {
+      final data = await call({
         'action': 'list',
         ...range,
         'page': page,
         'search': query,
         'favorites': widget.favorites,
         'group': group,
+        'progressive': true,
+        'anchor': anchor,
+        'cursor': before,
+        'limit': size - pageRows.length,
       });
-      var data = await list();
-      if (page > 1 && data['rows'].isEmpty) {
+      if (!mounted || stopRequested) return null;
+      if (data['more'] == null) {
+        if (cursors.length == page) cursors.add('');
+        return data;
+      }
+      anchor = data['anchor'];
+      pageRows.addAll((data['rows'] as List).cast<Json>());
+      final cursor = data['cursor'] as String;
+      if (data['more'] == true && (cursor.isEmpty || cursor == before)) {
+        throw const FormatException('存档检索未取得进展，请刷新重试');
+      }
+      before = cursor;
+      if (data['more'] != true || pageRows.length >= size) {
+        cursors.length = page;
+        if (data['more'] == true) cursors.add(before);
+        return {...data, 'rows': pageRows};
+      }
+      final n = data['total'] as int;
+      final scanned = n - (data['remaining'] as int);
+      setState(() {
+        ratio = n == 0 ? null : scanned / n;
+        progress = '已检索 $scanned / $n 条，本页匹配 ${pageRows.length} 条';
+      });
+      await Future<void>.delayed(Duration.zero);
+    }
+    return null;
+  }
+
+  Future<void> reload([Json? action, bool turning = false]) async {
+    if (!mounted || busy) return;
+    revision++;
+    setState(() {
+      if (!turning) {
         page = 1;
-        data = await list();
+        anchor = '';
+        cursors.length = 1;
+      }
+      busy = true;
+      issue = '';
+      stopRequested = false;
+      ratio = null;
+      cleaning = action?['action'] == 'clean';
+      progress = cleaning ? '准备清理所选日期…' : '';
+    });
+    try {
+      if (cleaning) {
+        await clean(action!);
+        if (!mounted) return;
+        setState(() {
+          cleaning = false;
+          progress = '';
+          ratio = null;
+        });
+      } else if (action != null) {
+        await call(action);
       }
       if (!mounted) return;
-      setState(() {
-        groups = names;
+      // Pagination uses the current snapshot and needs no second full
+      // favorites transfer. Reload names only after navigation or edits.
+      if (!turning) {
+        final pins = await call({'action': 'favorites', 'groupsOnly': true});
+        groups =
+            (pins['groups'] as Map?)?.keys.cast<String>().toList() ??
+            <String>[];
+        groups.sort();
+        if (group.isNotEmpty && !groups.contains(group)) group = '';
+        final prefs = await call();
         rules = prefs['policy'] ?? {};
         storage = prefs['storage'] ?? {};
         enabled = prefs['enabled'] == true;
         issue = prefs['warning'] ?? '';
-        total = data['total'];
-        size = data['size'];
+      }
+      if (!mounted) return;
+      if (query.isNotEmpty || widget.favorites) {
+        setState(() => progress = '检索匹配记录…');
+      }
+      final data = await loadPage();
+      if (!mounted) return;
+      if (data == null) {
+        setState(() {
+          page = 1;
+          total = 0;
+          rows = [];
+          more = false;
+          approximate = false;
+          issue = '已停止检索，刷新可重试';
+        });
+        return;
+      }
+      // A display filter can change while a rare term is being searched.
+      final latest = CaptureFilter.fromJson(
+        await widget.gateway.read('/procs/filters'),
+      );
+      if (!mounted) return;
+      setState(() {
         policy = latest;
+        if (page > 1 && data['rows'].isEmpty && data['more'] == false) {
+          page--;
+          more = false;
+          approximate = false;
+          total = (page - 1) * size + lastPageCount;
+          rows = rows
+              .where((v) => v['unavailable'] == true || policy.matches(v))
+              .toList();
+          return;
+        }
+        size = data['size'];
+        lastPageCount = (data['rows'] as List).length;
+        more = data['more'] ?? page * size < data['total'];
+        approximate = data['estimate'] == true && more;
+        total = data['estimate'] == true
+            ? (page - 1) * size + lastPageCount
+            : data['total'];
         rows = (data['rows'] as List)
             .cast<Json>()
             .where((r) => r['unavailable'] == true || policy.matches(r))
@@ -393,12 +513,24 @@ class _ArchivePageState extends State<_ArchivePage> {
         setState(() {
           issue = '$e';
           rows = [];
+          page = 1;
+          total = 0;
+          more = false;
+          approximate = false;
         });
       }
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() {
+          busy = false;
+          progress = '';
+          ratio = null;
+        });
+      }
     }
   }
+
+  int lastPageCount = 0;
 
   Future<bool> confirm(String title, String description, String verb) async =>
       await showDialog<bool>(
@@ -716,13 +848,14 @@ class _ArchivePageState extends State<_ArchivePage> {
                         : () async {
                             final request = <String, dynamic>{
                               'action': 'clean',
+                              'anchor': anchor,
                               'until':
                                   DateTime.now().millisecondsSinceEpoch + 1,
                               ...range,
                             };
                             if (!await confirm(
                               '永久清理记录？',
-                              '将删除$label内全部存档（当前 $total 条），包括收藏和显示过滤隐藏的记录，无法恢复。',
+                              '将分批删除$label内全部存档（当前 $total 条），包括收藏和显示过滤隐藏的记录。中途可停止，已删除的记录无法恢复。',
                               '清理',
                             )) {
                               return;
@@ -739,7 +872,28 @@ class _ArchivePageState extends State<_ArchivePage> {
                 padding: const EdgeInsets.all(8),
                 child: Text(issue, style: const TextStyle(color: red)),
               ),
-            if (busy) const LinearProgressIndicator(minHeight: 2),
+            if (busy && progress.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(progress, style: compact)),
+                    TextButton(
+                      onPressed: stopRequested
+                          ? null
+                          : () => setState(() => stopRequested = true),
+                      child: Text(
+                        stopRequested
+                            ? '正在停止'
+                            : cleaning
+                            ? '停止清理'
+                            : '停止搜索',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (busy) LinearProgressIndicator(value: ratio, minHeight: 2),
             divider,
             Expanded(
               child: rows.isEmpty
@@ -808,7 +962,7 @@ class _ArchivePageState extends State<_ArchivePage> {
                               ),
                             ],
                           ),
-                          onTap: () => detail(r),
+                          onTap: busy ? null : () => detail(r),
                         );
                       },
                     ),
@@ -822,23 +976,25 @@ class _ArchivePageState extends State<_ArchivePage> {
                       ? null
                       : () {
                           page--;
-                          reload();
+                          reload(null, true);
                         },
                   icon: const Icon(Icons.chevron_left),
                   tooltip: '上一页',
                 ),
                 Flexible(
                   child: Text(
-                    '$page / $pages 页 · 共 $total 条 · 本页显示 ${rows.length} 条',
+                    approximate
+                        ? '第 $page 页 · 已匹配 $total 条 · 本页显示 ${rows.length} 条'
+                        : '$page / $pages 页 · 共 $total 条 · 本页显示 ${rows.length} 条',
                     style: compact,
                   ),
                 ),
                 IconButton(
-                  onPressed: page >= pages || busy
+                  onPressed: !more || busy
                       ? null
                       : () {
                           page++;
-                          reload();
+                          reload(null, true);
                         },
                   icon: const Icon(Icons.chevron_right),
                   tooltip: '下一页',

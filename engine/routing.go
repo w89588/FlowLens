@@ -17,10 +17,11 @@ import (
 )
 
 type Capture struct {
-	Mode    string   `json:"mode"`
-	Apps    []string `json:"apps"`
-	Hosts   []string `json:"hosts"`
-	Decrypt []string `json:"decrypt,omitempty"` // v0.1 clients only
+	ProfileID string   `json:"profileId,omitempty"`
+	Mode      string   `json:"mode"`
+	Apps      []string `json:"apps"`
+	Hosts     []string `json:"hosts"`
+	Decrypt   []string `json:"decrypt,omitempty"` // v0.1 clients only
 }
 
 func hostMatch(name string, filters []string) bool {
@@ -263,6 +264,9 @@ func (e *Engine) routedDial(ctx context.Context, network, address string, report
 }
 
 func (e *Engine) setCapture(c Capture) error {
+	if err := e.checkAppScope(c); err != nil {
+		return err
+	}
 	if c.Mode != "off" && c.Mode != "scope" && c.Mode != "all" {
 		return errors.New("无效抓包模式")
 	}

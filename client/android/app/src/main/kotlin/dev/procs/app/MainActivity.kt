@@ -26,7 +26,7 @@ class MainActivity : FlutterActivity() {
                 "start" -> {
                     val app = applicationContext
                     Thread {
-                        runCatching { Mobile.start(app.filesDir.absolutePath, Owners(app)) }
+                        runCatching { Mobile.start(app.filesDir.absolutePath, Owners(app)).also { UnderlayWatch.install(app) } }
                             .onSuccess { runOnUiThread { result.success(it) } }
                             .onFailure { runOnUiThread { result.error("core",it.message,null) } }
                     }.start()
@@ -40,6 +40,8 @@ class MainActivity : FlutterActivity() {
                 }
                 "vpn" -> {
                     if (call.arguments==false) {
+                        waiting?.success(false)
+                        waiting=null
                         startService(Intent(this,TunnelService::class.java).setAction(TunnelService.STOP))
                         result.success(false)
                     } else if(waiting!=null) result.error("vpn","正在等待授权",null)
@@ -89,9 +91,13 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
+    override fun onResume() {
+        super.onResume()
+        UnderlayWatch.resume()
+    }
     private fun begin(r:MethodChannel.Result) {
         try {
-            startForegroundService(Intent(this,TunnelService::class.java))
+            startForegroundService(Intent(this,TunnelService::class.java).setAction(TunnelService.START))
             r.success(true)
         } catch(e:Exception) {r.error("vpn",e.message,null)}
     }

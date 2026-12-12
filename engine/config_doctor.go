@@ -31,6 +31,8 @@ func inspectProfile(p Profile, raw *config.RawConfig, validation error) map[stri
 		msg := validation.Error()
 		tab := 3
 		switch {
+		case strings.Contains(msg, "应用分流"):
+			tab = 6
 		case strings.Contains(msg, "dns"):
 			tab = 4
 		case strings.Contains(msg, "proxy-groups") || strings.Contains(msg, "代理组"):
@@ -69,10 +71,20 @@ func inspectProfile(p Profile, raw *config.RawConfig, validation error) map[stri
 			add("warning", 2, i, "上次选择的节点已不在本组，请到代理节点重新选择。")
 		}
 	}
+	appTargets := map[string]string{}
+	apps, _ := applicationPolicies(p.Overrides[appPolicies])
+	for _, x := range apps {
+		if x.Target != "" {
+			appTargets[strings.ToLower(x.Process)] = x.Target
+		}
+	}
 	seen := map[string]int{}
 	last := -1
 	for i, line := range raw.Rule {
 		kind, payload, target, _ := RC.ParseRulePayload(line, true)
+		if kind == "PROCESS-NAME" && appTargets[strings.ToLower(payload)] != "" {
+			add("info", 3, i, "同一进程已设置应用分流，应用分流优先于此规则。")
+		}
 		if last >= 0 {
 			add("warning", 3, i, fmt.Sprintf("第 %d 条 MATCH 在前，后续 %d 条规则可能无法生效。请将兜底规则移至末尾。", last+1, len(raw.Rule)-i))
 			break

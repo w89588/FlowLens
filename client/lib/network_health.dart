@@ -34,7 +34,7 @@ class _HealthState extends State<NetworkHealthPage>
   final nodeSearch = TextEditingController();
   final appSearch = TextEditingController();
   final selectedNodes = <String>{};
-  Json local = {}, apps = {};
+  Json local = {}, apps = {}, link = {};
   Json? report;
   List<Json> nodes = [];
   List<String> resolvers = ['default'];
@@ -89,6 +89,7 @@ class _HealthState extends State<NetworkHealthPage>
       if (!mounted) return;
       setState(() {
         local = value['local'] as Json;
+        link = value['link'] as Json? ?? {};
         nodes = (value['nodes'] as List).cast<Json>();
         resolvers = (value['resolvers'] as List).cast<String>();
         if (!resolvers.contains(dns)) dns = 'default';
@@ -171,6 +172,24 @@ class _HealthState extends State<NetworkHealthPage>
       if (mounted) await fetch();
     } catch (_) {
       if (mounted) setState(() => issue = '重试未完成。请检查当前用户权限和网络入口占用后刷新。');
+    } finally {
+      if (mounted) setState(() => working = false);
+    }
+  }
+
+  Future<void> cancelRestore() async {
+    if (working || widget.gateway.remote) return;
+    setState(() {
+      working = true;
+      issue = '';
+    });
+    try {
+      await widget.gateway.post('/procs/resident', {'action': 'cancelStartup'});
+      if (mounted) await fetch();
+    } catch (_) {
+      if (mounted) {
+        setState(() => issue = '无法取消，请刷新网络状态。');
+      }
     } finally {
       if (mounted) setState(() => working = false);
     }
@@ -415,6 +434,41 @@ class _HealthState extends State<NetworkHealthPage>
           ],
         ),
       ]),
+      if (link.isNotEmpty)
+        box([
+          const Text('底层网络', style: TextStyle(fontWeight: FontWeight.w600)),
+          space,
+          datum(
+            '默认链路',
+            [
+              if ((link['kind'] ?? '') != '') link['kind'],
+              link['status'],
+            ].join('  ·  '),
+          ),
+          datum('链路变化', '${link['changes']} 次'),
+          if (link['refreshed'] != null)
+            datum(
+              'DNS 刷新',
+              DateTime.fromMillisecondsSinceEpoch(link['refreshed'])
+                  .toString()
+                  .split('.')
+                  .first,
+            ),
+          if (link['waiting'] == true) ...[
+            datum('等待恢复', '已重试 ${link['attempts']} / 4 次', color: cyan),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: working ? null : cancelRestore,
+                child: const Text('取消本次自动恢复'),
+              ),
+            ),
+          ],
+          const Text(
+            '链路状态来自系统。网络切换会刷新 DNS 和新连接使用的网卡信息，已有连接由应用自行恢复。',
+            style: compact,
+          ),
+        ]),
       box([
         const Text('TUN 网卡与路由', style: TextStyle(fontWeight: FontWeight.w600)),
         space,

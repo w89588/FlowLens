@@ -30,13 +30,13 @@ type profileLibrary struct {
 }
 
 type libraryEntry struct {
-	ID      string            `json:"id"`
-	Name    string            `json:"name"`
-	Updated int64             `json:"updated"`
-	Saved   *Profile          `json:"saved,omitempty"`
-	Sources []string          `json:"sources,omitempty"`
-	History []librarySnapshot `json:"history,omitempty"`
-	problem string
+	ID       string               `json:"id"`
+	Name     string               `json:"name"`
+	Updated  int64                `json:"updated"`
+	Saved    *Profile             `json:"saved,omitempty"`
+	Sources  []string             `json:"sources,omitempty"`
+	History  []librarySnapshot    `json:"history,omitempty"`
+	Schedule subscriptionSchedule `json:"schedule,omitzero"`
 }
 
 type librarySnapshot struct {

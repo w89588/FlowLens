@@ -158,5 +158,6 @@ rules:
 	t.Run("quick-config", func(t *testing.T) { testQuickConfig(t, e) })
 	t.Run("library", func(t *testing.T) { testLibrarySwitch(t, e) })
 	t.Run("capture-workspace", func(t *testing.T) { testCaptureWorkspace(t, e) })
+	t.Run("application-capture", func(t *testing.T) { testAppCaptureScope(t, e) })
 	t.Run("offline-profile-and-preferences", func(t *testing.T) { testPreferences(t, e, apiCall) })
 }

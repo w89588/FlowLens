@@ -1,10 +1,12 @@
 package engine
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -23,6 +25,7 @@ import (
 
 const captureDir = "http-history"
 const capturePins = "capture-favorites.dat"
+const archiveCleanBatch = 24
 
 var captureKey = regexp.MustCompile(`^[0-9]{13}-[0-9a-f]{32}\.dat$`)
 
@@ -35,13 +38,17 @@ func archiveKey(at int64, id string) string {
 // once, then use binary search for ranges. Summaries are bounded in memory and
 // are never persisted as a second unencrypted index.
 type archiveIndex struct {
-	mu                 sync.Mutex
-	ready              bool
-	files              []archiveFile
-	bytes              int64
-	processed, deleted map[string]bool
-	trimmedThrough     string
-	summaries          map[string]map[string]any
+	mu             sync.Mutex
+	ready          bool
+	files          []archiveFile
+	bytes          int64
+	processed      map[string]bool
+	previous       map[string]bool
+	deleted        []archiveDeletedRange
+	trimmedThrough string
+	summaries      map[string]map[string]any
+	summaryKeys    [512]string
+	nextSummary    int
 	// Bounded, in-memory search keys avoid decrypting an entire large archive
 	// again when moving to the next page of a keyword query.
 	terms     map[string]string
@@ -53,6 +60,7 @@ type archivePin struct {
 	ID    string `json:"id"`
 	Group string `json:"group"`
 }
+type archiveDeletedRange struct{ from, through string }
 type archiveFile struct {
 	key      string
 	at, size int64
@@ -70,7 +78,15 @@ func (idx *archiveIndex) known(key string) bool {
 	return i < len(idx.files) && idx.files[i].key == key
 }
 func (idx *archiveIndex) removed(key string) bool {
-	return key <= idx.trimmedThrough || idx.deleted[key]
+	if key <= idx.trimmedThrough {
+		return true
+	}
+	for _, r := range idx.deleted {
+		if key >= r.from && key <= r.through {
+			return true
+		}
+	}
+	return false
 }
 func (idx *archiveIndex) insert(f archiveFile) {
 	i := idx.position(f.key)
@@ -78,13 +94,23 @@ func (idx *archiveIndex) insert(f archiveFile) {
 	idx.bytes += f.size
 }
 func (idx *archiveIndex) cache(key string, row map[string]any) {
-	if len(idx.summaries) >= 4096 {
-		clear(idx.summaries)
+	req, _ := row["request"].(map[string]any)
+	// A single URL can be arbitrarily long. Keep at most 512 short summaries,
+	// regardless of the number or size of records in the archive.
+	budget := len(str(req["url"])) + len(str(req["method"])) + len(str(req["host"])) + len(str(req["path"])) +
+		len(str(row["id"])) + len(str(row["processName"])) + len(str(row["status"]))
+	if budget > 8192 {
+		return
+	}
+	if _, exists := idx.summaries[key]; !exists {
+		delete(idx.summaries, idx.summaryKeys[idx.nextSummary])
+		idx.summaryKeys[idx.nextSummary] = key
+		idx.nextSummary = (idx.nextSummary + 1) % len(idx.summaryKeys)
 	}
 	idx.summaries[key] = row
 	if _, exists := idx.terms[key]; !exists && len(idx.terms) < 65536 && idx.termBytes < 16<<20 {
 		term := archiveSearchKey(row)
-		if len(term) <= 4096 {
+		if len(term) <= 4096 && idx.termBytes+len(term) <= 16<<20 {
 			idx.terms[key] = term
 			idx.termBytes += len(term)
 		}
@@ -114,37 +140,81 @@ func (e *Engine) loadArchiveIndexLocked() error {
 	if idx.ready {
 		return nil
 	}
-	files, err := os.ReadDir(filepath.Join(e.home, captureDir))
+	dir := filepath.Join(e.home, captureDir)
+	files, err := os.Open(dir)
 	if err != nil && !os.IsNotExist(err) {
 		return errors.New("无法读取存档目录")
 	}
 	idx.files = nil
 	idx.bytes = 0
 	idx.summaries = map[string]map[string]any{}
+	clear(idx.summaryKeys[:])
+	idx.nextSummary = 0
 	idx.terms = map[string]string{}
 	idx.termBytes = 0
 	idx.processed = map[string]bool{}
-	idx.deleted = map[string]bool{}
+	idx.previous = map[string]bool{}
+	idx.deleted = nil
 	idx.pins = map[string]archivePin{}
-	for _, entry := range files {
-		if !entry.Type().IsRegular() || !captureKey.MatchString(entry.Name()) {
-			continue
+	if files != nil {
+		defer files.Close()
+		for {
+			if e.lifecycle != nil && e.lifecycle.Err() != nil {
+				return e.lifecycle.Err()
+			}
+			batch, err := files.ReadDir(512)
+			if err != nil && err != io.EOF {
+				return errors.New("无法枚举存档目录")
+			}
+			for _, entry := range batch {
+				if !entry.Type().IsRegular() {
+					continue
+				}
+				name := entry.Name()
+				// Only the atomic rename commits an archive. Never promote an
+				// interrupted write on restart or touch unrelated user files.
+				if stem, ok := strings.CutSuffix(name, ".new"); ok && captureKey.MatchString(stem) {
+					if os.Remove(filepath.Join(dir, name)) != nil {
+						e.captureWorkspace.stats.failed.Add(1)
+					}
+					continue
+				}
+				if !captureKey.MatchString(name) {
+					continue
+				}
+				info, err := entry.Info()
+				if os.IsNotExist(err) {
+					continue
+				}
+				if err != nil {
+					return errors.New("无法读取存档大小")
+				}
+				idx.files = append(idx.files, newArchiveFile(name, info.Size()))
+				idx.bytes += info.Size()
+			}
+			if err == io.EOF {
+				break
+			}
 		}
-		info, err := entry.Info()
-		if err != nil {
-			return errors.New("无法读取存档大小")
-		}
-		idx.files = append(idx.files, newArchiveFile(entry.Name(), info.Size()))
-		idx.bytes += info.Size()
+		slices.SortFunc(idx.files, func(a, b archiveFile) int { return strings.Compare(a.key, b.key) })
 	}
 	if b, err := os.ReadFile(filepath.Join(e.home, capturePins)); err == nil {
 		raw, err := e.openSettings(b)
 		if err != nil || json.Unmarshal(raw, &idx.pins) != nil || idx.pins == nil {
 			return errors.New("收藏分组无法解密或损坏")
 		}
+		defer clear(raw)
+		count := len(idx.pins)
 		for k := range idx.pins {
 			if !idx.known(k) {
 				delete(idx.pins, k)
+			}
+		}
+		if len(idx.pins) != count {
+			// A crash between deleting a record and updating the encrypted
+			// favorites file must not recreate a dangling pin.
+			if err := e.savePinsLocked(idx.pins); err != nil {
+				return err
 			}
 		}
 	} else if !os.IsNotExist(err) {
@@ -164,14 +234,15 @@ func (e *Engine) savePinsLocked(pins map[string]archivePin) error {
 	e.captureWorkspace.files.pins = pins
 	return nil
 }
-func (e *Engine) deleteArchiveLocked(remove []archiveFile, retention bool) (int, error) {
+func (e *Engine) deleteArchiveLocked(remove []archiveFile, retention bool) (int, string, error) {
 	if len(remove) == 0 {
-		return 0, nil
+		return 0, "", nil
 	}
 	c := &e.captureWorkspace
 	idx := &c.files
 	start := idx.position(remove[0].key)
 	count := 0
+	var last string
 	pinsChanged := false
 	var err error
 	for _, f := range remove {
@@ -179,14 +250,10 @@ func (e *Engine) deleteArchiveLocked(remove []archiveFile, retention bool) (int,
 			err = errors.New("部分存档无法删除，请检查目录权限")
 			break
 		}
-		if gate := c.gate.Load(); gate != nil && f.at >= gate.since.UnixMilli() {
+		if gate := c.gate.Load(); retention && gate != nil && f.at >= gate.since.UnixMilli() {
 			// Automatic cleanup always removes a prefix. Keep a high-water
 			// mark instead of one tombstone per flow for long-running captures.
-			if retention {
-				idx.trimmedThrough = f.key
-			} else {
-				idx.deleted[f.key] = true
-			}
+			idx.trimmedThrough = f.key
 		}
 		if _, pinned := idx.pins[f.key]; pinned {
 			delete(idx.pins, f.key)
@@ -196,6 +263,7 @@ func (e *Engine) deleteArchiveLocked(remove []archiveFile, retention bool) (int,
 		idx.termBytes -= len(idx.terms[f.key])
 		delete(idx.terms, f.key)
 		idx.bytes -= f.size
+		last = f.key
 		count++
 	}
 	if start == 0 {
@@ -204,12 +272,15 @@ func (e *Engine) deleteArchiveLocked(remove []archiveFile, retention bool) (int,
 	} else {
 		idx.files = slices.Delete(idx.files, start, start+count)
 	}
+	if len(idx.files) == 0 {
+		idx.files = nil
+	}
 	if pinsChanged {
 		if saveErr := e.savePinsLocked(idx.pins); saveErr != nil {
-			return count, saveErr
+			return count, last, saveErr
 		}
 	}
-	return count, err
+	return count, last, err
 }
 func (e *Engine) trimArchiveLocked(now time.Time) error {
 	idx := &e.captureWorkspace.files
@@ -217,35 +288,65 @@ func (e *Engine) trimArchiveLocked(now time.Time) error {
 	cutoff := idx.cutoff(now)
 	remaining := idx.bytes
 	end := 0
+	more := false
 	for _, f := range idx.files {
 		if f.at >= cutoff && (limit == 0 || remaining <= limit) {
+			break
+		}
+		if end >= archiveCleanBatch && e.captureWorkspace.trim != nil {
+			more = true
 			break
 		}
 		remaining -= f.size
 		end++
 	}
-	removed, err := e.deleteArchiveLocked(idx.files[:end], true)
+	removed, _, err := e.deleteArchiveLocked(idx.files[:end], true)
+	if more && err == nil {
+		select {
+		case e.captureWorkspace.trim <- struct{}{}:
+		default:
+		}
+	}
 	e.captureWorkspace.stats.expired.Add(uint64(removed))
 	return err
 }
 
-func (e *Engine) readArchivedSession(key string) (service.HTTPSessionDTO, error) {
-	var row service.HTTPSessionDTO
+func (e *Engine) archivePayload(key string) ([]byte, error) {
 	invalid := errors.New("记录已删除、损坏或无法解密")
 	if !captureKey.MatchString(key) {
-		return row, invalid
+		return nil, invalid
 	}
-	data, err := os.ReadFile(filepath.Join(e.home, captureDir, key))
+	file, err := os.Open(filepath.Join(e.home, captureDir, key))
 	if err != nil {
-		return row, invalid
+		return nil, invalid
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	// Normal archives contain at most two 1 MiB text previews plus headers.
+	// A corrupt or replaced file must not allocate memory based on arbitrary
+	// disk contents, especially when several cold reads are in flight.
+	if err != nil || !info.Mode().IsRegular() || info.Size() < int64(len(localHeader)) || info.Size() > 32<<20 {
+		return nil, invalid
+	}
+	data := make([]byte, int(info.Size()))
+	if _, err = io.ReadFull(file, data); err != nil || !bytes.HasPrefix(data, []byte(localHeader)) {
+		return nil, invalid
 	}
 	data, err = e.openSettings(data)
 	if err != nil {
-		return row, invalid
+		return nil, invalid
+	}
+	return data, nil
+}
+func (e *Engine) readArchivedSession(key string) (service.HTTPSessionDTO, error) {
+	var row service.HTTPSessionDTO
+	data, err := e.archivePayload(key)
+	if err != nil {
+		return row, err
 	}
 	defer clear(data)
-	if json.Unmarshal(data, &row) != nil {
-		return row, invalid
+	if json.Unmarshal(data, &row) != nil || archiveKey(newArchiveFile(key, 0).at, row.ID) != key {
+		return service.HTTPSessionDTO{}, errors.New("存档内容与索引不一致")
 	}
 	return row, nil
 }
@@ -259,6 +360,13 @@ func archiveSummary(key string, at int64, item service.HTTPSessionDTO) map[strin
 	return summary
 }
 
+type archiveListRow struct {
+	ID, ProcessName, Status string
+	Duration                int64
+	Request                 struct{ Method, URL, Host, Path string }
+	Response                *struct{ Status int }
+}
+
 func (e *Engine) archiveRow(f archiveFile) map[string]any {
 	idx := &e.captureWorkspace.files
 	idx.mu.Lock()
@@ -267,9 +375,17 @@ func (e *Engine) archiveRow(f archiveFile) map[string]any {
 	if cached != nil {
 		return cached
 	}
-	item, err := e.readArchivedSession(f.key)
-	if err != nil {
+	data, err := e.archivePayload(f.key)
+	defer clear(data)
+	// Skip bodies, auth headers and cookies when building list rows.
+	var row archiveListRow
+	if err != nil || json.Unmarshal(data, &row) != nil || archiveKey(f.at, row.ID) != f.key {
 		return map[string]any{"key": f.key, "at": f.at, "unavailable": true}
+	}
+	item := service.HTTPSessionDTO{ID: row.ID, ProcessName: row.ProcessName, Status: row.Status, Duration: row.Duration,
+		Request: service.HTTPRequestDTO{Method: row.Request.Method, URL: row.Request.URL, Host: row.Request.Host, Path: row.Request.Path}}
+	if row.Response != nil {
+		item.Response = &service.HTTPResponseDTO{Status: row.Response.Status}
 	}
 	summary := archiveSummary(f.key, f.at, item)
 	idx.mu.Lock()
@@ -315,7 +431,9 @@ func (e *Engine) archiveFavoritesLocked(q workspaceRequest) (any, error) {
 	ids := map[string]string{}
 	groups := map[string]int{}
 	for _, pin := range idx.pins {
-		ids[pin.ID] = pin.Group
+		if !q.GroupsOnly {
+			ids[pin.ID] = pin.Group
+		}
 		groups[pin.Group]++
 	}
 	return map[string]any{"pins": ids, "groups": groups}, nil
@@ -346,70 +464,38 @@ func (e *Engine) captureArchive(q workspaceRequest) (any, error) {
 		if q.Until <= 0 {
 			return nil, errors.New("清理时必须指定截止日期")
 		}
-		count, err := e.deleteArchiveLocked(idx.between(q.From, q.Until), false)
-		return map[string]any{"total": count}, err
-	}
-	const size = 30
-	page := max(1, q.Page)
-	selected := idx.between(q.From, q.Until)
-	count := len(selected)
-	search := strings.ToLower(strings.TrimSpace(q.Search))
-	// The ordinary unfiltered list fetches only a single page, regardless of
-	// directory size. Slow cold-start text queries never hold the writer lock.
-	if !q.Favorites && search == "" {
-		end := max(0, count-(page-1)*size)
-		selected = selected[max(0, end-size):end]
-	}
-	selected = slices.Clone(selected)
-	var pins map[string]archivePin
-	if len(idx.pins) <= len(selected) {
-		pins = maps.Clone(idx.pins)
-	} else {
-		pins = make(map[string]archivePin, len(selected))
-		for _, f := range selected {
-			if pin, ok := idx.pins[f.key]; ok {
-				pins[f.key] = pin
+		if q.Anchor != "" && !captureKey.MatchString(q.Anchor) {
+			return nil, errors.New("无效的清理范围")
+		}
+		files, _ := idx.archiveRange(q, "")
+		if len(files) == 0 {
+			return map[string]any{"total": 0, "more": false}, nil
+		}
+		if q.Anchor == "" {
+			q.Anchor = files[len(files)-1].key
+		}
+		limit := len(files)
+		if q.Progressive {
+			limit = min(limit, archiveCleanBatch)
+		}
+		count, last, err := e.deleteArchiveLocked(files[:limit], false)
+		if gate := e.captureWorkspace.gate.Load(); gate != nil && count > 0 {
+			// Bound recovery tombstones by date ranges rather than by count of
+			// deleted sessions. Merge adjacent slices of one progressive clean.
+			from := fmt.Sprintf("%013d-", q.From)
+			if q.From == 0 {
+				from = ""
+			}
+			record := archiveDeletedRange{from: from, through: last}
+			n := len(idx.deleted)
+			if n > 0 && idx.deleted[n-1].from == from {
+				idx.deleted[n-1].through = max(idx.deleted[n-1].through, last)
+			} else {
+				idx.deleted = append(idx.deleted, record)
 			}
 		}
+		return map[string]any{"total": count, "remaining": len(files) - count, "more": count < len(files), "anchor": q.Anchor}, err
 	}
 	idx.mu.Unlock()
-	rows := make([]any, 0, size)
-	if q.Favorites || search != "" {
-		count = 0
-	}
-	for i := len(selected) - 1; i >= 0; i-- {
-		f := selected[i]
-		pin, pinned := pins[f.key]
-		if q.Favorites && (!pinned || q.Group != "" && pin.Group != q.Group) {
-			continue
-		}
-		var summary map[string]any
-		if search != "" {
-			idx.mu.Lock()
-			term, ok := idx.terms[f.key]
-			idx.mu.Unlock()
-			if !ok {
-				summary = e.archiveRow(f)
-				term = archiveSearchKey(summary)
-			}
-			if !strings.Contains(term, search) {
-				continue
-			}
-		}
-		if q.Favorites || search != "" {
-			count++
-			if count <= (page-1)*size || count > page*size {
-				continue
-			}
-		}
-		if summary == nil {
-			summary = e.archiveRow(f)
-		}
-		if pinned {
-			summary = maps.Clone(summary)
-			summary["group"] = pin.Group
-		}
-		rows = append(rows, summary)
-	}
-	return map[string]any{"rows": rows, "total": count, "size": size, "page": page}, nil
+	return e.queryArchive(q)
 }
