@@ -1,0 +1,238 @@
+part of 'main.dart';
+
+class _FilterTag extends StatelessWidget {
+  const _FilterTag(this.label, this.tint);
+  final String label;
+  final Color tint;
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(maxWidth: 260),
+    margin: const EdgeInsets.only(right: 7),
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+    decoration: BoxDecoration(
+      color: tint.withValues(alpha: .09),
+      borderRadius: BorderRadius.circular(7),
+    ),
+    child: Text(
+      label,
+      style: compact.copyWith(color: tint),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    ),
+  );
+}
+
+class _CapturePolicyEditor extends StatefulWidget {
+  const _CapturePolicyEditor({
+    required this.policy,
+    required this.preview,
+    required this.total,
+  });
+  final CaptureFilter policy;
+  final int Function(CaptureFilter) preview;
+  final int total;
+
+  @override
+  State<_CapturePolicyEditor> createState() => _CapturePolicyEditorState();
+}
+
+class _CapturePolicyEditorState extends State<_CapturePolicyEditor> {
+  static const hints = {
+    'apps': ('chrome.exe, com.example.app', 'helper.exe'),
+    'hosts': ('*.example.com, localhost', 'static.example.com'),
+    'methods': ('GET, POST', 'OPTIONS'),
+    'statuses': ('2xx, 400-499', '404'),
+    'paths': ('/api/, /login', '/health, /assets/'),
+  };
+  late final Map<String, TextEditingController> inputs = {
+    for (final entry in widget.policy.toJson().entries)
+      entry.key: TextEditingController(text: entry.value.join(', ')),
+  };
+
+  @override
+  void dispose() {
+    for (final c in inputs.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Widget input(String name, bool deny, bool stacked) {
+    final key = deny ? CaptureFilter.exclude(name) : name;
+    final example = hints[name]!;
+    final label = deny ? '排除' : '包含';
+    return TextField(
+      key: ValueKey('capture-filter-$key'),
+      controller: inputs[key],
+      style: const TextStyle(fontSize: 13),
+      minLines: 1,
+      maxLines: 3,
+      autocorrect: false,
+      enableSuggestions: false,
+      onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(
+        hintStyle: const TextStyle(color: muted, fontSize: 12),
+        hintText: deny ? example.$2 : example.$1,
+        labelText: stacked ? '$label · ${CaptureFilter.labels[name]}' : null,
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    CaptureFilter? next;
+    String? error;
+    try {
+      next = CaptureFilter.fromInputs(
+        inputs.map((k, v) => MapEntry(k, v.text)),
+      );
+    } on FormatException catch (e) {
+      error = e.message;
+    }
+    final selected = next == null ? 0 : widget.preview(next);
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+      backgroundColor: panel,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 810),
+        child: LayoutBuilder(
+          builder: (context, size) {
+            final stacked = size.maxWidth < 635;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 9, 6, 6),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.tune, size: 21, color: mint),
+                      gap,
+                      const Expanded(
+                        child: Text(
+                          '过滤策略',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '取消',
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close, size: 20),
+                      ),
+                    ],
+                  ),
+                ),
+                divider,
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          '同一栏匹配任一值，各行需同时满足。排除优先，缺少所需字段的记录会隐藏。',
+                          style: TextStyle(height: 1.5, fontSize: 13),
+                        ),
+                        const SizedBox(height: 5),
+                        const Text(
+                          '多个值用逗号或换行分隔。*.example.com 包括主域和各级子域。路径不含查询参数。策略自动保存，仅影响抓包窗口显示。',
+                          style: compact,
+                        ),
+                        space,
+                        if (!stacked) ...[
+                          const Row(
+                            children: [
+                              SizedBox(width: 109),
+                              Expanded(
+                                child: Text(
+                                  '包含',
+                                  style: TextStyle(fontSize: 13, color: mint),
+                                ),
+                              ),
+                              gap,
+                              Expanded(
+                                child: Text(
+                                  '排除',
+                                  style: TextStyle(fontSize: 13, color: red),
+                                ),
+                              ),
+                            ],
+                          ),
+                          space,
+                        ],
+                        for (final entry in CaptureFilter.labels.entries)
+                          if (stacked) ...[
+                            input(entry.key, false, true),
+                            space,
+                            input(entry.key, true, true),
+                            space,
+                          ] else ...[
+                            Row(
+                              children: [
+                                SizedBox(
+                                  width: 109,
+                                  child: Text(
+                                    entry.value,
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                ),
+                                Expanded(child: input(entry.key, false, false)),
+                                gap,
+                                Expanded(child: input(entry.key, true, false)),
+                              ],
+                            ),
+                            space,
+                          ],
+                      ],
+                    ),
+                  ),
+                ),
+                divider,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (error != null)
+                        Text(
+                          error,
+                          style: const TextStyle(color: red, fontSize: 12),
+                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '匹配 $selected / ${widget.total}',
+                              style: compact,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => setState(() {
+                              for (final input in inputs.values) {
+                                input.clear();
+                              }
+                            }),
+                            child: const Text('清空'),
+                          ),
+                          FilledButton(
+                            onPressed: next == null
+                                ? null
+                                : () => Navigator.pop(context, next),
+                            child: const Text('应用过滤'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}

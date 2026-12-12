@@ -1,0 +1,310 @@
+diff --git a/hub/executor/executor.go b/hub/executor/executor.go
+index dc7c66b..bb8a0b4 100644
+--- a/hub/executor/executor.go
++++ b/hub/executor/executor.go
+@@ -387,6 +387,13 @@ func updateUpdater(cfg *config.Config) {
+ //go:linkname temporaryUpdateGeneral github.com/metacubex/mihomo/config.temporaryUpdateGeneral
+ func temporaryUpdateGeneral(general *config.General) func() {
+ 	oldGeneral := GetGeneral()
++	// Procs previews and validates profiles while the active tunnel is live.
++	// Parsing only needs the candidate's offline geodata settings. Do not
++	// switch routes, TCP behavior, IPv6 or interface caches even transiently.
++	if tunnel.Inspect != nil {
++		updateGeoSettings(general)
++		return func() { updateGeoSettings(oldGeneral) }
++	}
+ 	updateGeneral(general, false)
+ 	return func() {
+ 		updateGeneral(oldGeneral, false)
+@@ -420,6 +427,12 @@ func updateGeneral(general *config.General, logging bool) {
+ 
+ 	iface.FlushCache()
+ 
++	updateGeoSettings(general)
++	mihomoHttp.SetUA(general.GlobalUA)
++	resource.SetETag(general.ETagSupport)
++}
++
++func updateGeoSettings(general *config.General) {
+ 	geodata.SetGeodataMode(general.GeodataMode)
+ 	geodata.SetLoader(general.GeodataLoader)
+ 	geodata.SetSiteMatcher(general.GeositeMatcher)
+@@ -427,8 +440,6 @@ func updateGeneral(general *config.General, logging bool) {
+ 	geodata.SetGeoSiteUrl(general.GeoXUrl.GeoSite)
+ 	geodata.SetMmdbUrl(general.GeoXUrl.Mmdb)
+ 	geodata.SetASNUrl(general.GeoXUrl.ASN)
+-	mihomoHttp.SetUA(general.GlobalUA)
+-	resource.SetETag(general.ETagSupport)
+ }
+ 
+ func updateUsers(users []auth.AuthUser) {
+diff --git a/listener/socks/udp.go b/listener/socks/udp.go
+index 1963163..6806123 100644
+--- a/listener/socks/udp.go
++++ b/listener/socks/udp.go
+@@ -3,6 +3,7 @@ package socks
+ import (
+ 	"context"
+ 	"net"
++	"sync/atomic"
+ 
+ 	"github.com/metacubex/mihomo/adapter/inbound"
+ 	N "github.com/metacubex/mihomo/common/net"
+@@ -16,7 +17,7 @@ import (
+ type UDPListener struct {
+ 	packetConn net.PacketConn
+ 	addr       string
+-	closed     bool
++	closed     atomic.Bool
+ }
+ 
+ // RawAddress implements C.Listener
+@@ -31,7 +32,7 @@ func (l *UDPListener) Address() string {
+ 
+ // Close implements C.Listener
+ func (l *UDPListener) Close() error {
+-	l.closed = true
++	l.closed.Store(true)
+ 	return l.packetConn.Close()
+ }
+ 
+@@ -67,11 +68,18 @@ func NewUDPWithConfig(config LC.AuthServer, lc C.InboundListenConfig, tunnel C.T
+ 				if put != nil {
+ 					put()
+ 				}
+-				if sl.closed {
++				if sl.closed.Load() {
+ 					break
+ 				}
+ 				continue
+ 			}
++			// Modified by Procs to apply the same client allowlist as the mixed TCP listener.
++			if !inbound.IsRemoteAddrDisAllowed(remoteAddr) {
++				if put != nil {
++					put()
++				}
++				continue
++			}
+ 			handleSocksUDP(l, tunnel, data, put, remoteAddr, additions...)
+ 		}
+ 	}()
+diff --git a/rules/common/geoip.go b/rules/common/geoip.go
+index 4eacfd7..b22b330 100644
+--- a/rules/common/geoip.go
++++ b/rules/common/geoip.go
+@@ -21,6 +21,8 @@ type GEOIP struct {
+ 	adapter     string
+ 	noResolveIP bool
+ 	isSourceIP  bool
++	// Keep active rules on their own IP database while parsing another profile.
++	geodataMode bool
+ }
+ 
+ var _ C.Rule = (*GEOIP)(nil)
+@@ -49,7 +51,7 @@ func (g *GEOIP) Match(metadata *C.Metadata, helper C.RuleMatchHelper) (bool, str
+ 		return g.isLan(ip), g.adapter
+ 	}
+ 
+-	if geodata.GeodataMode() {
++	if g.geodataMode {
+ 		if g.isSourceIP {
+ 			if slices.Contains(metadata.SrcGeoIP, g.country) {
+ 				return true, g.adapter
+@@ -105,7 +107,7 @@ func (g *GEOIP) MatchIp(ip netip.Addr) bool {
+ 		return g.isLan(ip)
+ 	}
+ 
+-	if geodata.GeodataMode() {
++	if g.geodataMode {
+ 		matcher, err := g.getIPMatcher()
+ 		if err != nil {
+ 			return false
+@@ -131,7 +133,7 @@ func (g dnsFallbackFilter) MatchIp(ip netip.Addr) bool {
+ 		return !g.isLan(ip)
+ 	}
+ 
+-	if geodata.GeodataMode() {
++	if g.geodataMode {
+ 		matcher, err := g.getIPMatcher()
+ 		if err != nil {
+ 			return false
+@@ -172,7 +174,7 @@ func (g *GEOIP) GetCountry() string {
+ }
+ 
+ func (g *GEOIP) GetIPMatcher() (router.IPMatcher, error) {
+-	if geodata.GeodataMode() {
++	if g.geodataMode {
+ 		return g.getIPMatcher()
+ 	}
+ 	return nil, errors.New("not geodata mode")
+@@ -208,6 +210,7 @@ func NewGEOIP(country string, adapter string, isSrc, noResolveIP bool) (*GEOIP,
+ 		adapter:     adapter,
+ 		noResolveIP: noResolveIP,
+ 		isSourceIP:  isSrc,
++		geodataMode: geodata.GeodataMode(),
+ 	}
+ 
+ 	if country == "lan" {
+@@ -219,7 +222,7 @@ func NewGEOIP(country string, adapter string, isSrc, noResolveIP bool) (*GEOIP,
+ 		return nil, err
+ 	}
+ 
+-	if geodata.GeodataMode() {
++	if geoip.geodataMode {
+ 		geoIPMatcher, err := geoip.getIPMatcher() // test load
+ 		if err != nil {
+ 			return nil, err
+diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
+index 831e195..b67cbd2 100644
+--- a/tunnel/tunnel.go
++++ b/tunnel/tunnel.go
+@@ -1,3 +1,4 @@
++// Modified by Procs for local traffic routing.
+ package tunnel
+ 
+ import (
+@@ -479,6 +480,9 @@ func handleUDPConn(packet C.PacketAdapter) {
+ 			logMetadata(metadata, rule, rawPc)
+ 
+ 			pc := statistic.NewUDPTracker(rawPc, statistic.DefaultManager, metadata, rule, 0, 0, true)
++			if OnProcsRoute != nil && metadata.Type != C.INNER {
++				OnProcsRoute(metadata, rule, rawPc)
++			}
+ 
+ 			sender.AddMapping(originMetadata, dialMetadata)
+ 			oAddrPort := dialMetadata.AddrPort()
+@@ -542,6 +546,16 @@ func handleTCPConn(connCtx C.ConnContext) {
+ 		return
+ 	}
+ 
++	proxy, rule, err := resolveMetadata(metadata)
++	if err != nil {
++		log.Warnln("[Metadata] parse failed: %s", err.Error())
++		return
++	}
++
++	// Procs: hand off before peek starts a competing reader.
++	if Inspect != nil && metadata.Type != C.INNER && Inspect(conn, metadata, proxy, rule) {
++		return
++	}
+ 	peekMutex := sync.Mutex{}
+ 	if !conn.Peeked() {
+ 		peekMutex.Lock()
+@@ -553,12 +567,6 @@ func handleTCPConn(connCtx C.ConnContext) {
+ 		}()
+ 	}
+ 
+-	proxy, rule, err := resolveMetadata(metadata)
+-	if err != nil {
+-		log.Warnln("[Metadata] parse failed: %s", err.Error())
+-		return
+-	}
+-
+ 	dialMetadata := metadata
+ 	if len(metadata.Host) > 0 {
+ 		if node, ok := resolver.DefaultHosts.Search(metadata.Host, false); ok {
+@@ -614,6 +622,9 @@ func handleTCPConn(connCtx C.ConnContext) {
+ 		return
+ 	}
+ 	logMetadata(metadata, rule, remoteConn)
++	if OnProcsRoute != nil && metadata.Type != C.INNER {
++		OnProcsRoute(metadata, rule, remoteConn)
++	}
+ 
+ 	remoteConn = statistic.NewTCPTracker(remoteConn, statistic.DefaultManager, metadata, rule, int64(peekLen), 0, true)
+ 	defer func(remoteConn C.Conn) {
+@@ -761,3 +772,46 @@ func retry[T any](ctx context.Context, ft func(context.Context) (T, error), fe f
+ 	}
+ 	return
+ }
++
++// Procs: installed once before opening the inbound listeners.
++var Inspect func(net.Conn, *C.Metadata, C.Proxy, C.Rule) bool
++
++func ProcsDial(ctx context.Context, md *C.Metadata) (C.Conn, C.Rule, error) {
++	if !isHandle(md.Type) {
++		return nil, nil, errors.New("routing unavailable")
++	}
++	fixMetadata(md)
++	if err := preHandleMetadata(md); err != nil {
++		return nil, nil, err
++	}
++	p, r, err := resolveMetadata(md)
++	if err != nil {
++		return nil, r, err
++	}
++	if p.Type() == C.Reject || p.Type() == C.RejectDrop {
++		return nil, r, errors.New("REJECT")
++	}
++	dst := md
++	if md.Host != "" {
++		if n, ok := resolver.DefaultHosts.Search(md.Host, false); ok {
++			if ip, err := n.RandIP(); err == nil && !resolver.IsFakeIP(ip) {
++				md.DstIP = ip
++				md.DNSMode = C.DNSHosts
++				dst = md.Pure()
++			}
++		}
++	}
++	c, err := p.DialContext(ctx, dst)
++	if err != nil {
++		return nil, r, err
++	}
++	for _, node := range c.Chains() {
++		if node == "REJECT" || node == "REJECT-DROP" {
++			c.Close()
++			return nil, r, errors.New("REJECT")
++		}
++	}
++	return statistic.NewTCPTracker(c, statistic.DefaultManager, md, r, 0, 0, true), r, nil
++}
++
++var OnProcsRoute func(*C.Metadata, C.Rule, C.Connection)
+diff --git a/hub/executor/procs_test.go b/hub/executor/procs_test.go
+new file mode 100644
+index 0000000..244348e
+--- /dev/null
++++ b/hub/executor/procs_test.go
+@@ -0,0 +1,42 @@
++package executor
++
++import (
++	"net"
++	"testing"
++
++	C "github.com/metacubex/mihomo/constant"
++	"github.com/metacubex/mihomo/tunnel"
++)
++
++func TestProcsPreflightSettings(t *testing.T) {
++	previous := tunnel.Inspect
++	tunnel.Inspect = func(net.Conn, *C.Metadata, C.Proxy, C.Rule) bool { return false }
++	defer func() { tunnel.Inspect = previous }()
++	active := GetGeneral()
++	defer updateGeneral(active, false)
++	candidate := *active
++	candidate.GeodataMode = !active.GeodataMode
++	candidate.IPv6 = !active.IPv6
++	candidate.Mode = tunnel.Global
++	if active.Mode == candidate.Mode {
++		candidate.Mode = tunnel.Direct
++	}
++	candidate.UnifiedDelay = !active.UnifiedDelay
++	candidate.TCPConcurrent = !active.TCPConcurrent
++	rollback := temporaryUpdateGeneral(&candidate)
++	during := GetGeneral()
++	rollback()
++	if during.GeodataMode != candidate.GeodataMode || GetGeneral().GeodataMode != active.GeodataMode {
++		t.Fatal("Geo settings not scoped to parsing")
++	}
++	if during.IPv6 != active.IPv6 || during.Mode != active.Mode || during.UnifiedDelay != active.UnifiedDelay || during.TCPConcurrent != active.TCPConcurrent {
++		t.Fatal("preview changed the active tunnel")
++	}
++	// ApplyConfig commits these settings through updateGeneral after the policy
++	// has been accepted. Verify that this path still updates all four values.
++	updateGeneral(&candidate, true)
++	committed := GetGeneral()
++	if committed.IPv6 != candidate.IPv6 || committed.Mode != candidate.Mode || committed.UnifiedDelay != candidate.UnifiedDelay || committed.TCPConcurrent != candidate.TCPConcurrent {
++		t.Fatal("commit did not install chosen settings")
++	}
++}

@@ -1,0 +1,10 @@
+* text=auto
+*.patch text eol=lf
+*.go text eol=lf
+*.dart text eol=lf
+*.kt text eol=lf
+*.ps1 text eol=lf
+*.bat text eol=crlf
+*.ico binary
+*.png binary
+*.jar binary

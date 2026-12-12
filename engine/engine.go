@@ -1,0 +1,467 @@
+package engine
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/metacubex/mihomo/adapter/inbound"
+	"github.com/metacubex/mihomo/component/profile/cachefile"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/hub/executor"
+	"github.com/metacubex/mihomo/listener/mixed"
+	"github.com/metacubex/mihomo/listener/socks"
+	"github.com/metacubex/mihomo/tunnel"
+	"github.com/metacubex/mihomo/tunnel/statistic"
+	"github.com/mintfog/sniffy/capture/types"
+	"github.com/mintfog/sniffy/internal/api"
+	"github.com/mintfog/sniffy/internal/app"
+	"github.com/mintfog/sniffy/internal/mcp"
+	"github.com/mintfog/sniffy/internal/platform"
+)
+
+type Config struct{}
+
+func (Config) GetAddress() string             { return "127.0.0.1" }
+func (Config) GetPort() int                   { return 17891 }
+func (Config) GetBufferSize() int             { return 4096 }
+func (Config) GetReadTimeout() time.Duration  { return 30 * time.Second }
+func (Config) GetWriteTimeout() time.Duration { return 30 * time.Second }
+func (Config) IsLoggingEnabled() bool         { return false }
+func (Config) GetThreads() int                { return 5 }
+
+type Engine struct {
+	udp                          *socks.UDPListener
+	mu                           sync.Mutex
+	liveMu                       sync.Mutex
+	live                         map[uint64]net.Conn
+	history                      history
+	diagnostics                  tlsDiagnostics
+	https                        HTTPSSettings
+	capture                      atomic.Pointer[Capture]
+	proxyPort, apiPort, pairPort atomic.Int32
+	preferredPort                int
+	home, token, addr, warning   string
+	profile                      Profile
+	app                          *app.App
+	api                          *api.Server
+	handler                      http.Handler
+	http                         *http.Server
+	listener                     *mixed.Listener
+	cancel                       context.CancelFunc
+	platform                     platformState
+	pairing                      pairing
+	mcpToken                     atomic.Pointer[string]
+}
+
+func token() string { var b [32]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
+func (e *Engine) Endpoint() string {
+	b, _ := json.Marshal(map[string]string{"base": "http://" + e.addr, "token": e.token})
+	return string(b)
+}
+func New(base string) (*Engine, error) {
+	platform.ProcsHome = base
+	home, err := platform.ConfigDir()
+	if err != nil {
+		return nil, err
+	}
+	C.SetHomeDir(home)
+	if err = prepareGeodata(); err != nil {
+		return nil, err
+	}
+	inbound.SetAllowedIPs([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128"), netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.168.0.0/16"), netip.MustParsePrefix("172.16.0.0/12")})
+	e := &Engine{home: home, token: token(), live: make(map[uint64]net.Conn)}
+	e.preferredPort = readPreferredPort(home)
+	p := Profile{YAML: DefaultProfile}
+	if b, err := os.ReadFile(filepath.Join(home, "routing.json")); err == nil {
+		if err = json.Unmarshal(b, &p); err != nil {
+			return nil, err
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	tunnel.Inspect = e.inspect
+	tunnel.OnProcsRoute = func(m *C.Metadata, r C.Rule, conn C.Connection) {
+		row := record(e.history.next.Add(1), m, r)
+		row.Chain = append([]string(nil), conn.Chains()...)
+		e.history.add(row)
+	}
+	types.ProcsDial = e.dial
+	e.app, err = app.Build(Config{}, false)
+	if err != nil {
+		return nil, err
+	}
+	e.app.Engine.SetCaptureScope(nil)
+	// Register Sniffy's bypass-list adapter. This does not start a TUN device.
+	e.app.EnableTun(nil)
+	e.initDiagnostics()
+	e.https, err = readHTTPS(home)
+	if err != nil {
+		e.warning = httpsReadWarning
+	}
+	e.app.Service.StartRecording()
+	if err = e.setCapture(Capture{Mode: "off"}); err != nil {
+		return nil, err
+	}
+	if err = e.apply(p, false); err != nil {
+		e.warning = "已保存配置不可用，网络入口保持关闭。" + err.Error()
+		e.profile = p
+	}
+	if err = e.setSystem(false); err != nil {
+		e.warning = "上次的系统代理恢复失败，" + err.Error()
+	}
+	a := e.app
+	e.api = api.New(a.Service, a.Pipeline, a.Plugins, a, "", e.token)
+	e.api.SetRequestSender(a)
+	e.api.SetWebSocketComposer(a)
+	e.api.SetMCPHandler(a.NewMCP(mcp.Access{}).HTTPHandler())
+	e.handler = e.api.LocalHandler()
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	e.addr = ln.Addr().String()
+	e.apiPort.Store(int32(ln.Addr().(*net.TCPAddr).Port))
+	e.http = &http.Server{Handler: http.HandlerFunc(e.serve), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
+	ctx, cancel := context.WithCancel(context.Background())
+	e.cancel = cancel
+	go e.http.Serve(ln)
+	go e.autoUpdate(ctx)
+	return e, nil
+}
+func (e *Engine) Close() {
+	e.cancel()
+	e.closePairing()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = e.http.Shutdown(ctx)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.stopNetwork()
+	e.api.StopHub(ctx)
+	_ = e.app.Stop()
+	app.CloseFileLog()
+	executor.Shutdown()
+	if c := cachefile.Cache(); c != nil && c.DB != nil {
+		_ = c.Close()
+	}
+}
+func (e *Engine) start(port int, lan bool) error {
+	if e.listener != nil {
+		return errors.New("请先关闭当前代理")
+	}
+	if port < 0 || port > 65535 {
+		return errors.New("端口无效")
+	}
+	if e.warning != "" && tunnel.Status() != tunnel.Running {
+		return errors.New(e.warning)
+	}
+	ip := "127.0.0.1"
+	if lan {
+		ip = "0.0.0.0"
+	}
+	// A free ephemeral TCP port can still be reserved for UDP on Windows.
+	// Retry only when the caller explicitly asked for an automatic port.
+	var l *mixed.Listener
+	var u *socks.UDPListener
+	var err error
+	for attempt := 0; ; attempt++ {
+		candidate := port
+		if candidate == 0 {
+			// Windows assigns consecutive TCP ports that can fall in a long
+			// block reserved for UDP by virtual network adapters.
+			var b [2]byte
+			rand.Read(b[:])
+			candidate = 20000 + int(binary.BigEndian.Uint16(b[:]))%28000
+		}
+		l, err = mixed.New(net.JoinHostPort(ip, strconv.Itoa(candidate)), tunnel.Tunnel)
+		if err != nil {
+			if port == 0 && attempt < 15 {
+				continue
+			}
+			return fmt.Errorf("TCP 端口 %d 无法监听，请检查端口占用或在设置中更换端口。%w", candidate, err)
+		}
+		_, udpPort, _ := net.SplitHostPort(l.Address())
+		u, err = socks.NewUDP(net.JoinHostPort(ip, udpPort), tunnel.Tunnel)
+		if err == nil {
+			break
+		}
+		l.Close()
+		if port != 0 || attempt >= 15 {
+			return fmt.Errorf("UDP 端口 %s 无法监听，请检查端口占用或在设置中更换端口。%w", udpPort, err)
+		}
+	}
+	e.udp = u
+	e.listener = l
+	_, p, _ := net.SplitHostPort(l.Address())
+	n, _ := strconv.Atoi(p)
+	e.proxyPort.Store(int32(n))
+	return nil
+}
+func (e *Engine) stopNetwork() {
+	_ = e.setCapture(Capture{Mode: "off"})
+	if err := e.setSystem(false); err != nil {
+		e.warning = err.Error()
+	}
+	if err := e.setTun(false); err != nil {
+		e.warning = err.Error()
+	}
+	if e.listener != nil {
+		e.listener.Close()
+		e.listener = nil
+	}
+	if e.udp != nil {
+		e.udp.Close()
+		e.udp = nil
+	}
+	e.proxyPort.Store(0)
+	statistic.DefaultManager.Range(func(t statistic.Tracker) bool { _ = t.Close(); return true })
+}
+func send(w http.ResponseWriter, v any, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		w.WriteHeader(400)
+		v = map[string]any{"message": err.Error(), "success": false}
+	} else {
+		v = map[string]any{"data": v, "success": true}
+	}
+	_ = json.NewEncoder(w).Encode(v)
+}
+func eq(a, b string) bool { return b != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Header.Get("Origin") != "" || r.Host != e.addr {
+		http.Error(w, "origin denied", 403)
+		return
+	}
+	auth := r.Header.Get("Authorization")
+	if r.URL.Path == "/mcp" {
+		t := e.mcpToken.Load()
+		if t == nil || !eq(auth, "Bearer "+*t) {
+			http.Error(w, "disabled", 403)
+			return
+		}
+		e.handler.ServeHTTP(w, r)
+		return
+	}
+	if !eq(auth, "Bearer "+e.token) {
+		http.Error(w, "unauthorized", 401)
+		return
+	}
+	e.dispatch(w, r, false)
+}
+func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, 20<<20)
+	path := r.URL.Path
+	if strings.HasPrefix(path, "/api/") {
+		if !allowed(path, r.Method, remote) {
+			http.Error(w, "not exposed", 403)
+			return
+		}
+		if path == "/api/server-certs" && r.Method == http.MethodPost {
+			e.importServerCert(w, r)
+			return
+		}
+		e.handler.ServeHTTP(w, r)
+		return
+	}
+	if path == "/procs/status" && r.Method == "GET" {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		up, down := statistic.DefaultManager.Now()
+		status := map[string]any{"port": e.proxyPort.Load(), "capture": e.capture.Load(), "mode": tunnel.Mode().String(), "warning": e.warning, "upload": up, "download": down, "system": e.platform.system, "tun": e.tunActive(), "mcp": e.mcpToken.Load() != nil, "paired": e.pairing.active.Load()}
+		if !remote {
+			status["https"] = e.https
+			status["startup"] = startupEnabled()
+			status["preferredPort"] = e.preferredPort
+		}
+		send(w, status, nil)
+		return
+	}
+	if path == "/procs/history" && r.Method == "GET" {
+		rows := e.history.list(500)
+		if !remote {
+			rows = e.annotateTLS(rows)
+		}
+		send(w, rows, nil)
+		return
+	}
+	if remote {
+		http.Error(w, "device permission required", 403)
+		return
+	}
+	switch path {
+	case "/procs/config":
+		e.configEditor(w, r)
+		return
+	case "/procs/filters":
+		e.captureFilters(w, r)
+		return
+	}
+	if r.Method == "GET" {
+		if path == "/procs/ca" {
+			v, err := e.caStatus()
+			send(w, v, err)
+			return
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		switch path {
+		case "/procs/https":
+			send(w, e.https, nil)
+		case "/procs/https/diagnostics":
+			send(w, e.diagnosticsList(), nil)
+		case "/procs/claim":
+			send(w, e.pairing.pending.Swap(nil), nil)
+		case "/procs/profile":
+			send(w, e.profile, nil)
+		case "/procs/nodes":
+			send(w, nodes(), nil)
+		case "/procs/connections":
+			send(w, statistic.DefaultManager.Snapshot(), nil)
+		default:
+			http.NotFound(w, r)
+		}
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "POST required", 405)
+		return
+	}
+	if path == "/procs/https" {
+		e.updateHTTPS(w, r)
+		return
+	}
+	var cmd struct {
+		Port              int
+		SHA256            string
+		LAN, Enabled      bool
+		Mode, Name, Group string
+		Profile           Profile
+		Capture           Capture
+		Host              string
+	}
+	if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil && err != io.EOF {
+		send(w, nil, err)
+		return
+	}
+	if path == "/procs/refresh" {
+		send(w, nil, e.refresh(r.Context(), cmd.Profile))
+		return
+	}
+	if path == "/procs/ca/install" {
+		send(w, nil, e.installCA(cmd.SHA256))
+		return
+	}
+	if path == "/procs/speed" {
+		delay, err := speed(r.Context(), cmd.Name)
+		send(w, delay, err)
+		return
+	}
+	if path == "/procs/pair" {
+		v, err := e.pair(cmd.Enabled, cmd.LAN, cmd.Host, cmd.Mode == "invite")
+		send(w, v, err)
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var err error
+	var result any
+	switch path {
+	case "/procs/start":
+		err = e.start(cmd.Port, cmd.LAN)
+	case "/procs/stop":
+		e.stopNetwork()
+	case "/procs/system":
+		if cmd.Enabled {
+			err = e.switchEntry("system")
+		} else {
+			err = e.setSystem(false)
+		}
+	case "/procs/tun":
+		if cmd.Enabled {
+			err = e.switchEntry("tun")
+		} else {
+			err = e.setTun(false)
+		}
+	case "/procs/entry":
+		err = e.switchEntry(cmd.Mode)
+	case "/procs/startup":
+		err = setStartup(cmd.Enabled)
+	case "/procs/port":
+		err = e.setPort(cmd.Port)
+	case "/procs/profile":
+		err = e.apply(cmd.Profile, true)
+		if err == nil {
+			e.warning = ""
+		}
+	case "/procs/capture":
+		err = e.setCapture(cmd.Capture)
+	case "/procs/clear":
+		e.history.clear()
+		e.clearDiagnostics()
+		e.app.Service.ClearSessions()
+	case "/procs/mode":
+		err = e.setProfileMode(cmd.Mode)
+	case "/procs/select":
+		if err = choose(cmd.Group, cmd.Name); err == nil {
+			if e.profile.Selections == nil {
+				e.profile.Selections = map[string]string{}
+			}
+			e.profile.Selections[cmd.Group] = cmd.Name
+			err = e.save(e.profile)
+		}
+	case "/procs/mcp":
+		if cmd.Enabled {
+			v := token()
+			e.mcpToken.Store(&v)
+			result = map[string]string{"url": "http://" + e.addr + "/mcp", "token": v}
+		} else {
+			e.mcpToken.Store(nil)
+		}
+	default:
+		err = fmt.Errorf("未知操作 %s", path)
+	}
+	send(w, result, err)
+}
+func allowed(path, method string, remote bool) bool {
+	if strings.Contains(path, "..") || strings.Contains(path, "//") {
+		return false
+	}
+	if !remote {
+		switch path {
+		case "/api/server-certs":
+			return method == http.MethodGet || method == http.MethodPost || method == http.MethodDelete
+		case "/api/tun/decrypt-bypass":
+			return method == http.MethodGet || method == http.MethodDelete
+		}
+		if host, ok := strings.CutPrefix(path, "/api/tun/decrypt-bypass/"); ok {
+			return method == http.MethodDelete && host != "" && !strings.Contains(host, "/")
+		}
+	}
+	for _, p := range []string{"/api/sessions", "/api/stream-sessions", "/api/websocket-sessions", "/api/statistics", "/api/breakpoints", "/api/compose", "/api/intercept/rules", "/api/import", "/api/export", "/api/plugins", "/api/certificate/ca", "/api/ws"} {
+		if path == p || strings.HasPrefix(path, p+"/") {
+			if remote && (p == "/api/import" || path == "/api/sessions/clear" || p == "/api/plugins" || p == "/api/certificate/ca" || p == "/api/export" || method == "DELETE" && p == "/api/sessions") {
+				return false
+			}
+			return true
+		}
+	}
+	return false
+}

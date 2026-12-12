@@ -1,0 +1,262 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/metacubex/mihomo/component/process"
+	"github.com/metacubex/mihomo/config"
+	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/hub/executor"
+	"github.com/metacubex/mihomo/log"
+	"github.com/metacubex/mihomo/tunnel"
+	"go.yaml.in/yaml/v3"
+)
+
+const DefaultProfile = "mode: rule\nproxies: []\nproxy-groups: []\nrules:\n  - MATCH,DIRECT\n"
+
+type Profile struct {
+	YAML       string            `json:"yaml"`
+	URL        string            `json:"url"`
+	Auto       bool              `json:"auto"`
+	Selections map[string]string `json:"selections,omitempty"`
+	// Keep the imported subscription byte-for-byte; visual edits are applied
+	// separately to each download of the same subscription.
+	Overrides map[string]any `json:"overrides,omitempty"`
+}
+
+func parseProfile(text string) (*config.Config, error) {
+	return compileProfile(Profile{YAML: text})
+}
+
+func rawProfile(p Profile) (*config.RawConfig, error) {
+	text := p.YAML
+	if len(text) > 12<<20 || strings.TrimSpace(text) == "" {
+		return nil, errors.New("配置为空或超过 12 MiB")
+	}
+	// Decode just the supported fields, directly into Mihomo's native types.
+	// Round-tripping through a map would sort DNS policies and lose precedence.
+	raw := config.DefaultRawConfig()
+	var input struct {
+		Mode          tunnel.TunnelMode         `yaml:"mode"`
+		IPv6          bool                      `yaml:"ipv6"`
+		GeodataMode   bool                      `yaml:"geodata-mode"`
+		UnifiedDelay  bool                      `yaml:"unified-delay"`
+		TCPConcurrent bool                      `yaml:"tcp-concurrent"`
+		ProxyProvider map[string]map[string]any `yaml:"proxy-providers"`
+		RuleProvider  map[string]map[string]any `yaml:"rule-providers"`
+		Proxy         []map[string]any          `yaml:"proxies"`
+		ProxyGroup    []map[string]any          `yaml:"proxy-groups"`
+		Rule          []string                  `yaml:"rules"`
+		SubRules      map[string][]string       `yaml:"sub-rules"`
+		Hosts         map[string]any            `yaml:"hosts"`
+		DNS           config.RawDNS             `yaml:"dns"`
+	}
+	input.Mode, input.IPv6, input.DNS = raw.Mode, raw.IPv6, raw.DNS
+	if err := yaml.Unmarshal([]byte(text), &input); err != nil {
+		return nil, errors.New("YAML 格式或字段类型错误，请检查分流模式、缩进及重复字段")
+	}
+	if input.Proxy == nil && input.ProxyProvider == nil && input.Rule == nil {
+		return nil, errors.New("需要 Clash YAML，缺少节点或规则")
+	}
+	raw.Mode, raw.IPv6, raw.DNS = input.Mode, input.IPv6, input.DNS
+	raw.GeodataMode, raw.UnifiedDelay, raw.TCPConcurrent = input.GeodataMode, input.UnifiedDelay, input.TCPConcurrent
+	raw.Proxy, raw.ProxyGroup, raw.ProxyProvider = input.Proxy, input.ProxyGroup, input.ProxyProvider
+	raw.Rule, raw.SubRules, raw.RuleProvider, raw.Hosts = input.Rule, input.SubRules, input.RuleProvider, input.Hosts
+	raw.DNS.Listen, raw.DNS.ListenRoutingMark = "", 0
+	raw.FindProcessMode, raw.LogLevel = process.FindProcessAlways, log.WARNING
+	raw.Sniffer.Enable, raw.Sniffer.ParsePureIp, raw.Sniffer.OverrideDest = true, true, false
+	raw.Sniffer.Sniff = map[string]config.RawSniffingConfig{
+		"HTTP": {Ports: []string{"80", "8080-8880"}}, "TLS": {Ports: []string{"443", "8443"}},
+	}
+	// Missing or damaged datasets must never trigger an implicit remote download
+	// from a profile validation request. Procs provisions the packaged files.
+	raw.GeoXUrl = config.RawGeoXUrl{}
+	if err := applyOverrides(raw, p.Overrides); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+func compileProfile(p Profile) (_ *config.Config, err error) {
+	// Mihomo's parser also updates the UI name list on the way to validating
+	// rules. Keep the active list intact until the whole profile is accepted.
+	prev := config.GetProxyNameList()
+	defer func() {
+		if recover() != nil {
+			err = errors.New("内核无法解析配置，请检查代理组及正则表达式")
+		}
+		if err != nil {
+			config.SetProxyNameList(prev)
+		}
+	}()
+	raw, err := rawProfile(p)
+	if err != nil {
+		return nil, err
+	}
+	compilePrivateRules(raw.Rule)
+	for _, rules := range raw.SubRules {
+		compilePrivateRules(rules)
+	}
+	// ParseRawConfig temporarily applies General settings globally. Preserve
+	// the live routing mode even while an uncommitted candidate is checked.
+	mode := raw.Mode
+	raw.Mode = tunnel.Mode()
+	cfg, err := config.ParseRawConfig(raw)
+	if err != nil {
+		return nil, profileParseError(err)
+	}
+	cfg.General.Mode = mode
+	return cfg, nil
+}
+func (e *Engine) apply(p Profile, persist bool) error {
+	previous := config.GetProxyNameList()
+	cfg, err := compileProfile(p)
+	if err != nil {
+		return err
+	}
+	if persist {
+		if err := e.save(p); err != nil {
+			config.SetProxyNameList(previous)
+			return errors.New("无法保存分流配置，请检查磁盘空间与目录权限")
+		}
+	}
+	executor.ApplyConfig(cfg, true)
+	e.warning = ""
+	e.profile = p
+	for k, v := range p.Selections {
+		_ = choose(k, v)
+	}
+	return nil
+}
+func (e *Engine) save(p Profile) error {
+	path := filepath.Join(e.home, "routing.json")
+	data, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	if err = os.WriteFile(path+".new", data, 0600); err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path)
+}
+func (e *Engine) refresh(ctx context.Context, p Profile) error {
+	e.mu.Lock()
+	startURL, startYAML := e.profile.URL, e.profile.YAML
+	e.mu.Unlock()
+	u, err := url.Parse(p.URL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return errors.New("只接受 HTTPS 订阅地址")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", p.URL, nil)
+	if err != nil {
+		return errors.New("订阅地址无效")
+	}
+	req.Header.Set("User-Agent", "Clash.Meta/Procs")
+	t := &http.Transport{DialContext: e.dial}
+	defer t.CloseIdleConnections()
+	client := &http.Client{Transport: t, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if len(via) >= 5 || r.URL.Scheme != "https" {
+			return errors.New("不安全的跳转")
+		}
+		return nil
+	}}
+	resp, err := client.Do(req)
+	if err != nil {
+		return errors.New("订阅下载失败，请检查网络和证书")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("订阅返回 HTTP %d", resp.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 12<<20+1))
+	if err != nil {
+		return err
+	}
+	p.YAML = string(b)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.profile.URL != startURL || e.profile.YAML != startYAML {
+		return errors.New("下载期间配置已更换，请重新刷新")
+	}
+	p.Overrides = nil
+	if p.URL == e.profile.URL {
+		p.Overrides = e.profile.Overrides
+		p.Selections = maps.Clone(e.profile.Selections)
+	}
+	return e.apply(p, true)
+}
+
+func choose(group, name string) error {
+	p, ok := tunnel.AllProxies()[group]
+	if !ok {
+		return errors.New("代理组不存在")
+	}
+	sel, ok := p.Adapter().(interface{ Set(string) error })
+	if !ok {
+		return errors.New("该组由自动策略选择")
+	}
+	return sel.Set(name)
+}
+func nodes() map[string]any {
+	out := map[string]any{}
+	for n, p := range tunnel.AllProxies() {
+		item := map[string]any{"type": p.Type().String()}
+		if g, ok := p.Adapter().(interface {
+			Now() string
+			Proxies() []C.Proxy
+		}); ok {
+			all := []string{}
+			for _, a := range g.Proxies() {
+				all = append(all, a.Name())
+			}
+			item["all"] = all
+			item["now"] = g.Now()
+		}
+		out[n] = item
+	}
+	return out
+}
+func speed(ctx context.Context, name string) (uint16, error) {
+	p, ok := tunnel.AllProxies()[name]
+	if !ok {
+		return 0, errors.New("节点不存在")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	return p.URLTest(ctx, "https://www.gstatic.com/generate_204", nil)
+}
+func (e *Engine) autoUpdate(ctx context.Context) {
+	tick := time.NewTicker(6 * time.Hour)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			e.mu.Lock()
+			p := e.profile
+			p.Selections = maps.Clone(p.Selections)
+			e.mu.Unlock()
+			if p.Auto && p.URL != "" {
+				if err := e.refresh(ctx, p); err != nil {
+					e.mu.Lock()
+					e.warning = err.Error()
+					e.mu.Unlock()
+				}
+			}
+		}
+	}
+}

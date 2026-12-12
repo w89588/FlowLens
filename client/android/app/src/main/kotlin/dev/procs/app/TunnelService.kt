@@ -1,0 +1,53 @@
+package dev.procs.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.net.VpnService
+import android.widget.Toast
+import mobile.Mobile
+
+class TunnelService: VpnService() {
+    companion object { const val STOP = "dev.procs.app.STOP" }
+    private var attached=false
+    private fun disconnect() {
+        // The system stays bound while our descriptor is open. Waiting for
+        // onDestroy before detaching would keep the VPN active indefinitely.
+        if (attached) Mobile.detach()
+        attached=false
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+    override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
+        if (intent?.action == STOP) {
+            disconnect()
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val channel="procs_vpn"
+        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(channel,"本地 VPN",NotificationManager.IMPORTANCE_LOW))
+        val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
+        startForeground(1701, Notification.Builder(this,channel)
+            .setSmallIcon(android.R.drawable.ic_lock_lock).setContentTitle("Procs · 本地 VPN")
+            .setContentText("点击管理分流和调试").setContentIntent(open).setOngoing(true).build())
+        if (!attached) {
+            try {
+                val tun=Builder().setSession("Procs").setMtu(1500)
+                    .addAddress("172.22.44.1",30).addAddress("fd42:7072::1",126)
+                    .addRoute("0.0.0.0",0).addRoute("::",0)
+                    .setBlocking(false).setMetered(false)
+                    .addDisallowedApplication(packageName)
+                    .establish() ?: error("无法建立 VPN")
+                Mobile.attach(tun.detachFd())
+                attached=true
+            }catch(e:Exception){
+                Toast.makeText(this,"VPN 启动失败 "+e.message,Toast.LENGTH_LONG).show()
+                stopSelf()
+            }
+        }
+        return START_NOT_STICKY
+    }
+    override fun onRevoke(){disconnect();stopSelf()}
+    override fun onDestroy(){disconnect();super.onDestroy()}
+}

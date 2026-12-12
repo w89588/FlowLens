@@ -1,0 +1,232 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:procs/gateway.dart';
+import 'package:procs/main.dart';
+
+class _CaptureGateway extends Gateway {
+  _CaptureGateway() : super(Uri.parse('http://127.0.0.1:1'), 'test');
+  Json rules = {};
+  bool failRead = false;
+  List<String>? exported;
+  int writes = 0;
+  List<String> opened = [];
+  Completer<Json>? delayed;
+  Json record(String name) => {
+    'id': name,
+    'seq': name == 'api' ? 2 : 1,
+    'request': {
+      'url': 'https://$name.test/feed',
+      'method': 'GET',
+      'headers': {'test': 'private-$name'},
+    },
+    'response': {'status': name == 'api' ? 200 : 404},
+  };
+
+  @override
+  Future<String> save({required bool har, List<String>? sessionIds}) async {
+    exported = sessionIds;
+    return 'test.har';
+  }
+
+  @override
+  Future<dynamic> read(
+    String path, {
+    String method = 'GET',
+    Object? body,
+  }) async {
+    const hosts = ['api', 'other'];
+    switch (Uri.parse(path).path) {
+      case '/procs/status':
+        return {
+          'port': 17891,
+          'mode': 'Rule',
+          'capture': {'mode': 'all'},
+        };
+      case '/procs/filters':
+        if (method == 'POST') {
+          writes++;
+          rules = body as Json;
+          failRead = false;
+        }
+        if (failRead) throw const FormatException('策略不可读取');
+        return rules;
+      case '/procs/history':
+        return <Json>[
+          for (final name in hosts)
+            {
+              'id': name == 'api' ? 1 : 2,
+              'target': '$name.test:443',
+              'process': '$name.exe',
+              'flow': name,
+              'chain': ['DIRECT'],
+            },
+        ];
+      case '/api/sessions':
+        return <Json>[for (final name in hosts) record(name)];
+      case '/api/websocket-sessions':
+        return <Json>[
+          for (final name in hosts)
+            {'id': name, 'url': 'wss://$name.test/feed', 'status': 'open'},
+        ];
+      case '/api/stream-sessions':
+        return <Json>[
+          for (final name in hosts)
+            {
+              'id': name,
+              'url': 'https://$name.test/stream',
+              'method': 'POST',
+              'statusCode': 200,
+              'kind': 'grpc',
+            },
+        ];
+      case '/api/sessions/api':
+      case '/api/sessions/other':
+        final id = path.split('/').last;
+        opened.add(id);
+        if (delayed != null) return delayed!.future;
+        return record(id);
+      default:
+        return <Json>[];
+    }
+  }
+}
+
+Future<_CaptureGateway> _open(WidgetTester t, double width) async {
+  t.view.physicalSize = Size(width, 820);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.resetDevicePixelRatio);
+  addTearDown(t.view.resetPhysicalSize);
+  final g = _CaptureGateway();
+  addTearDown(g.close);
+  await t.pumpWidget(ProcsApp(gateway: g, captureOnly: true));
+  await t.pumpAndSettle();
+  return g;
+}
+
+Future<void> tap(WidgetTester t, String s) async {
+  final target = find.text(s).first;
+  await t.ensureVisible(target);
+  await t.pumpAndSettle();
+  await t.tap(target);
+  await t.pumpAndSettle();
+}
+
+Future<void> refresh(WidgetTester t) async {
+  await t.pump(const Duration(milliseconds: 1600));
+  await t.pumpAndSettle();
+}
+
+void main() {
+  for (final width in [360.0, 780.0, 1440.0]) {
+    testWidgets('filter, reopen and clear $width', (t) async {
+      final g = await _open(t, width);
+      expect(find.text('other.test:443'), findsOneWidget);
+      await tap(t, '过滤');
+      final field = find.byKey(const ValueKey('capture-filter-hosts'));
+      await t.ensureVisible(field);
+      await t.enterText(field, 'api.test');
+      await tap(t, '应用过滤');
+      expect(g.writes, 1);
+      expect(g.rules['hosts'], ['api.test']);
+      expect(find.text('api.test:443'), findsOneWidget);
+      expect(find.text('other.test:443'), findsNothing);
+      expect(find.text('other.exe'), findsNothing);
+      await tap(t, 'HTTP');
+      expect(find.text('https://api.test/feed'), findsOneWidget);
+      expect(find.text('https://other.test/feed'), findsNothing);
+      await tap(t, 'WebSocket');
+      expect(find.text('wss://api.test/feed'), findsOneWidget);
+      expect(find.text('wss://other.test/feed'), findsNothing);
+      await tap(t, '流式');
+      expect(find.text('https://api.test/stream'), findsOneWidget);
+      expect(find.text('https://other.test/stream'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(ProcsApp(gateway: g, captureOnly: true));
+      await t.pumpAndSettle();
+      expect(find.text('other.test:443'), findsNothing);
+      await tap(t, '清空过滤');
+      expect(g.writes, 2);
+      expect(find.text('other.test:443'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final width in [360.0, 1440.0]) {
+    testWidgets('policy change removes selected details and stars $width', (
+      t,
+    ) async {
+      final g = await _open(t, width);
+      await tap(t, 'HTTP');
+      await tap(t, 'https://api.test/feed');
+      expect(
+        find.textContaining('private-api', findRichText: true),
+        findsWidgets,
+      );
+      await t.tap(find.byTooltip('标记'));
+      await t.pumpAndSettle();
+      g.rules = {
+        'excludeHosts': ['api.test'],
+      };
+      await refresh(t);
+      expect(
+        find.textContaining('private-api', findRichText: true),
+        findsNothing,
+      );
+      expect(find.text('https://api.test/feed'), findsNothing);
+      await tap(t, '已标记');
+      expect(find.text('https://api.test/feed'), findsNothing);
+      expect(find.text('https://other.test/feed'), findsNothing);
+      await tap(t, '清空过滤');
+      expect(find.text('https://api.test/feed'), findsOneWidget);
+      await tap(t, 'https://api.test/feed');
+      await t.tap(find.byTooltip('标记'));
+      await t.pumpAndSettle();
+      expect(
+        find.textContaining('private-api', findRichText: true),
+        findsNothing,
+      );
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets(
+    'misses never bypass through linked flows, search, stale details or export',
+    (t) async {
+      final g = await _open(t, 1440);
+      g.rules = {
+        'hosts': ['api.test'],
+      };
+      await refresh(t);
+      await tap(t, 'api.test:443');
+      g.rules = {
+        'hosts': ['other.test'],
+      };
+      await tap(t, '查看关联请求');
+      expect(g.opened, isEmpty);
+      expect(find.text('https://api.test/feed'), findsNothing);
+      final delayed = g.delayed = Completer<Json>();
+      await tap(t, 'https://other.test/feed');
+      await t.enterText(find.byType(TextField), 'missing');
+      delayed.complete(g.record('other'));
+      await t.pumpAndSettle();
+      expect(
+        find.textContaining('private-other', findRichText: true),
+        findsNothing,
+      );
+      await t.tap(find.byTooltip('清除搜索'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('HAR 文件'));
+      await t.pumpAndSettle();
+      await tap(t, '导出匹配的 HTTP 会话');
+      await tap(t, '导出');
+      expect(g.exported, ['other']);
+      g.failRead = true;
+      await refresh(t);
+      expect(find.text('https://other.test/feed'), findsNothing);
+      expect(find.text('过滤策略未加载'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+}

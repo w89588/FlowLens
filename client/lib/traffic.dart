@@ -1,0 +1,902 @@
+part of 'main.dart';
+
+extension _Traffic on _Desk {
+  String keyFor(Json r) =>
+      view == 0 ? '${r['id']}:${r['flow'] ?? ''}' : '${r['id']}';
+  String processName(Json r) {
+    final name = view == 0 ? r['process'] : routeByFlow[r['id']]?['process'];
+    return name is String && name.isNotEmpty ? name : r['processName'] ?? '';
+  }
+
+  String destination(Json r) =>
+      r['target'] ?? r['request']?['url'] ?? r['url'] ?? '';
+  String chain(Json r) => ((r['chain'] as List?) ?? []).reversed.join(' → ');
+
+  /// Keep the quick filters when switching protocols, including linked flows.
+  Future<void> pickView(int index, {String? linked}) async {
+    final query = filter.value;
+    final process = app;
+    update(() {
+      view = index;
+      resetView();
+      filter.value = query;
+      search = query.text;
+      app = process;
+    });
+    final key = generation;
+    await refresh(force: true);
+    if (linked == null || !mounted || generation != key || view != index) {
+      return;
+    }
+    final row = _visibleRow(linked);
+    if (row == null) {
+      notify('关联请求不在当前结果中');
+    } else {
+      await pickRow(row);
+    }
+  }
+
+  Iterable<Json> _sourceRows() sync* {
+    final seen = <int>{};
+    for (final row in rows) {
+      if (view == 0 && !seen.add(row['id'])) continue;
+      if (view == 4 && !stars.contains(row['id'])) continue;
+      yield row;
+    }
+  }
+
+  bool _matchesRow(Json r, {bool checkApp = true}) {
+    final name = processName(r);
+    if (policy?.matches(r, process: name) != true ||
+        view == 4 && !stars.contains(r['id']) ||
+        checkApp && app.isNotEmpty && app != name) {
+      return false;
+    }
+    if (search.isEmpty) return true;
+    final text = [
+      name,
+      destination(r),
+      r['request']?['method'],
+      r['method'],
+      r['response']?['status'],
+      r['statusCode'],
+      r['status'],
+      r['kind'],
+      r['rule'],
+      r['error'],
+      r['tls'],
+      chain(r),
+    ].whereType<Object>().join(' ');
+    return text.toLowerCase().contains(search.toLowerCase());
+  }
+
+  Json? _visibleRow(String key) {
+    for (final row in _sourceRows()) {
+      if (keyFor(row) == key && _matchesRow(row)) return row;
+    }
+    return null;
+  }
+
+  void _dropDetail() {
+    if (viewID.isEmpty && detail.isEmpty) return;
+    viewID = '';
+    detail = {};
+    requestTab = 0;
+    detailsVersion.value++;
+  }
+
+  // Called inside setState after every refresh. An unreadable policy locks
+  // the window instead of briefly falling back to an unfiltered list.
+  void syncFilter(CaptureFilter? next) {
+    final changed = next?.signature != policy?.signature;
+    policy = next;
+    if (changed ||
+        next == null ||
+        viewID.isNotEmpty &&
+            (_visibleRow(viewID) == null ||
+                detail.isNotEmpty &&
+                    (keyFor(detail) != viewID || !_matchesRow(detail)))) {
+      _dropDetail();
+    }
+  }
+
+  void _selectApp(String name) => update(() {
+    app = name;
+    _dropDetail();
+  });
+
+  void _search(String text) => update(() {
+    search = text;
+    _dropDetail();
+  });
+
+  Future<void> _applyPolicy(CaptureFilter next) async {
+    await perform(() async {
+      await local!.post('/procs/filters', next.toJson());
+      if (!mounted) return;
+      update(() {
+        syncFilter(next);
+        _dropDetail();
+      });
+    });
+  }
+
+  Future<void> _editPolicy() async {
+    final current = policy ?? CaptureFilter.fromJson(const {});
+    final source = _sourceRows().toList();
+    final next = await showDialog<CaptureFilter>(
+      context: context,
+      builder: (c) => _CapturePolicyEditor(
+        policy: current,
+        total: source.length,
+        preview: (draft) => source
+            .where((r) => draft.matches(r, process: processName(r)))
+            .length,
+      ),
+    );
+    if (next != null && mounted) await _applyPolicy(next);
+  }
+
+  Future<void> _clearFilters() async {
+    if (policy?.active == true) {
+      await _applyPolicy(CaptureFilter.fromJson(const {}));
+      if (!mounted || policy?.active != false) return;
+    }
+    update(() {
+      app = '';
+      filter.clear();
+      search = '';
+      _dropDetail();
+    });
+  }
+
+  Future<void> _exportResults() async {
+    if (policy == null) return;
+    final narrow =
+        policy!.active || app.isNotEmpty || search.isNotEmpty || view == 4;
+    if (narrow && view != 1 && view != 4) {
+      notify('请切换到 HTTP 或已标记，导出当前匹配的会话');
+      return;
+    }
+    final ids = narrow
+        ? _sourceRows()
+              .where((r) => _matchesRow(r))
+              .map((r) => r['id'])
+              .whereType<String>()
+              .toList()
+        : null;
+    if (ids != null && ids.isEmpty) {
+      notify('没有符合过滤条件的会话');
+      return;
+    }
+    await save(true, sessionIds: ids);
+  }
+
+  Widget traffic() {
+    final counts = <String, int>{};
+    final data = <Json>[];
+    final active =
+        policy?.active == true || app.isNotEmpty || search.isNotEmpty;
+    var total = 0;
+    var available = 0;
+    for (final r in _sourceRows()) {
+      total++;
+      if (!_matchesRow(r, checkApp: false)) continue;
+      available++;
+      final name = processName(r);
+      if (name.isNotEmpty) counts[name] = (counts[name] ?? 0) + 1;
+      if (app.isNotEmpty && app != name) continue;
+      data.add(r);
+    }
+    final names = counts.keys.toList()
+      ..sort((a, b) => counts[b]!.compareTo(counts[a]!));
+    Widget processRow(String name, int total) {
+      final on = app == name;
+      return ListTile(
+        dense: true,
+        selected: on,
+        selectedColor: mint,
+        selectedTileColor: selected,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 13),
+        minLeadingWidth: 12,
+        horizontalTitleGap: 8,
+        leading: Icon(
+          name.isEmpty ? Icons.apps : Icons.terminal_rounded,
+          size: 17,
+        ),
+        title: Text(
+          name.isEmpty ? '所有应用' : name,
+          style: const TextStyle(fontSize: 12),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: Text('$total', style: compact),
+        onTap: () => _selectApp(name),
+      );
+    }
+
+    Future<void> action(String v) async {
+      if (v == 'compose') return compose();
+      if (v == 'save') return _exportResults();
+      if (v == 'clear') {
+        if (await confirm(
+          '清空会话',
+          '清除本次记录的所有请求、连接历史和标记，包括未显示的记录。保留过滤策略。',
+          '清空',
+        )) {
+          update(() {
+            stars.clear();
+            _dropDetail();
+            rows = [];
+            generation++;
+          });
+          await command('/procs/clear');
+        }
+        return;
+      }
+      if (!await confirm(
+        '导入 HAR',
+        '将文件内容添加到本机会话，不会发送网络请求。最多 20 MiB，只选择可信来源的文件。',
+        '选择文件',
+      )) {
+        return;
+      }
+      await perform(() async {
+        final result = await api.importArchive();
+        if (result == null || !mounted) return;
+        await pickView(1);
+        notify('已导入 ${result["imported"]} 条会话');
+      });
+    }
+
+    final rules = policy;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: filter,
+                  onChanged: _search,
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    hintText: mobile ? '搜索流量' : '搜索应用、域名、路径、状态码或节点',
+                    hintStyle: const TextStyle(fontSize: 13, color: muted),
+                    suffixIcon: search.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: '清除搜索',
+                            onPressed: () {
+                              filter.clear();
+                              _search('');
+                            },
+                            icon: const Icon(Icons.clear, size: 17),
+                          ),
+                  ),
+                ),
+              ),
+              gap,
+              TextButton.icon(
+                onPressed: working ? null : _editPolicy,
+                icon: const Icon(Icons.tune, size: 19),
+                label: Text(
+                  rules?.active == true ? '过滤 · ${rules!.count}' : '过滤',
+                ),
+                style: TextButton.styleFrom(
+                  foregroundColor: rules?.active == true ? mint : white,
+                  backgroundColor: rules?.active == true ? selected : panel,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
+                ),
+              ),
+              if (!mobile)
+                IconButton(
+                  tooltip: '构造请求',
+                  onPressed: () => compose(),
+                  icon: const Icon(Icons.add_circle_outline, color: mint),
+                ),
+              if (mobile || !remote)
+                PopupMenuButton<String>(
+                  tooltip: mobile ? '更多操作' : 'HAR 文件',
+                  icon: Icon(
+                    mobile ? Icons.more_vert : Icons.import_export_rounded,
+                    size: 22,
+                  ),
+                  onSelected: action,
+                  itemBuilder: (_) => [
+                    if (mobile)
+                      const PopupMenuItem(
+                        value: 'compose',
+                        child: Text('构造请求'),
+                      ),
+                    if (!remote) ...[
+                      PopupMenuItem(
+                        value: 'save',
+                        enabled: rules != null,
+                        child: Text(
+                          active || view == 4 ? '导出匹配的 HTTP 会话' : '导出脱敏 HAR',
+                        ),
+                      ),
+                      const PopupMenuItem(value: 'load', child: Text('导入 HAR')),
+                      if (mobile)
+                        const PopupMenuItem(
+                          value: 'clear',
+                          child: Text('清空会话'),
+                        ),
+                    ],
+                  ],
+                ),
+              if (!remote && !mobile)
+                IconButton(
+                  tooltip: '清空会话',
+                  onPressed: () => action('clear'),
+                  icon: const Icon(Icons.delete_sweep_outlined, size: 22),
+                ),
+            ],
+          ),
+        ),
+        if (active && rules != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        if (app.isNotEmpty) _FilterTag('应用 · $app', cyan),
+                        if (search.isNotEmpty) const _FilterTag('搜索中', cyan),
+                        for (final pair in CaptureFilter.labels.entries) ...[
+                          if (rules.values(pair.key).isNotEmpty)
+                            _FilterTag(
+                              '${pair.value} · ${rules.values(pair.key).join('、')}',
+                              mint,
+                            ),
+                          if (rules
+                              .values(CaptureFilter.exclude(pair.key))
+                              .isNotEmpty)
+                            _FilterTag(
+                              '排除${pair.value} · ${rules.values(CaptureFilter.exclude(pair.key)).join('、')}',
+                              red,
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: working ? null : _clearFilters,
+                  child: const Text('清空过滤'),
+                ),
+              ],
+            ),
+          ),
+        Row(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < views.length; i++)
+                      InkWell(
+                        onTap: () => pickView(i),
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 11),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(
+                                color: i == view ? mint : Colors.transparent,
+                                width: 2,
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            views[i],
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: i == view ? mint : muted,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (!wide)
+              PopupMenuButton<String>(
+                icon: Icon(
+                  Icons.filter_alt_outlined,
+                  color: app.isEmpty ? muted : mint,
+                ),
+                onSelected: _selectApp,
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: '', child: Text('所有应用')),
+                  for (final n in names)
+                    PopupMenuItem(value: n, child: Text(n)),
+                ],
+              ),
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: Text(
+                rules == null
+                    ? '暂未加载'
+                    : active
+                    ? '${data.length} / $total 条'
+                    : '${data.length} 条',
+                style: compact,
+              ),
+            ),
+          ],
+        ),
+        divider,
+        Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (wide) ...[
+                SizedBox(
+                  width: 185,
+                  child: Material(
+                    color: side,
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              const Text('应用', style: compact),
+                              const Spacer(),
+                              Text('${names.length}', style: compact),
+                            ],
+                          ),
+                        ),
+                        processRow('', available),
+                        Expanded(
+                          child: ListView.builder(
+                            itemCount: names.length,
+                            itemBuilder: (_, i) =>
+                                processRow(names[i], counts[names[i]]!),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                edge,
+              ],
+              Expanded(
+                child: Column(
+                  children: [
+                    Container(
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      color: panel,
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 73,
+                            child: Text(
+                              view == 0 ? '分流' : '方法',
+                              style: compact,
+                            ),
+                          ),
+                          const Expanded(child: Text('目标地址', style: compact)),
+                          Text(view == 0 ? '进程' : '结果', style: compact),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: rules == null
+                          ? empty(
+                              Icons.filter_alt_off_outlined,
+                              '过滤策略未加载',
+                              '为避免显示未筛选的记录，已暂停展示。请重试或重新设置过滤策略。',
+                              action: TextButton(
+                                onPressed: () => refresh(force: true),
+                                child: const Text('重新加载'),
+                              ),
+                            )
+                          : data.isEmpty && active
+                          ? empty(
+                              Icons.filter_alt_outlined,
+                              '没有匹配的流量',
+                              '不同条件需要同时满足。缺少所需字段的记录会隐藏，例如没有 HTTP 状态码的连接。',
+                              action: TextButton(
+                                onPressed: _editPolicy,
+                                child: const Text('调整过滤策略'),
+                              ),
+                            )
+                          : data.isEmpty
+                          ? empty(
+                              Icons.graphic_eq_rounded,
+                              !running
+                                  ? '开始一次网络调试'
+                                  : view == 4
+                                  ? '还没有标记'
+                                  : '等待请求',
+                              !running
+                                  ? '启动本机代理后，将测试应用指向代理端口。'
+                                  : capture == 'off'
+                                  ? '当前只记录连接。选择抓包范围后，重新发起请求。'
+                                  : view == 4
+                                  ? '在 HTTP 请求详情里点击星标。'
+                                  : '新建立的连接会在这里显示。',
+                              action: remote || running && capture != 'off'
+                                  ? null
+                                  : TextButton.icon(
+                                      onPressed: !running
+                                          ? () => command('/procs/start', {
+                                              'port': port,
+                                              'lan': lan,
+                                            })
+                                          : captureMode,
+                                      icon: Icon(
+                                        running
+                                            ? Icons.filter_alt_outlined
+                                            : Icons.play_arrow,
+                                      ),
+                                      label: Text(
+                                        running ? '设置抓包范围' : '启动本机代理',
+                                      ),
+                                    ),
+                            )
+                          : ListView.builder(
+                              itemCount: data.length,
+                              itemExtent: 68,
+                              itemBuilder: (_, i) => trafficRow(data[i]),
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              if (wide) ...[
+                edge,
+                SizedBox(
+                  width: (MediaQuery.sizeOf(context).width * .305)
+                      .clamp(330, 610)
+                      .toDouble(),
+                  child: Material(color: side, child: detailPane()),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget trafficRow(Json r) {
+    final String target = destination(r);
+    final String method = view == 0
+        ? (r['error'] != null
+              ? '拒绝'
+              : chain(r) == 'DIRECT'
+              ? '直连'
+              : '代理')
+        : r['request']?['method'] ?? r['method'] ?? r['kind'] ?? 'WS';
+    final String code = view == 0
+        ? processName(r)
+        : '${r['response']?['status'] ?? r['statusCode'] ?? r['status'] ?? ''}';
+    final String sub = view == 0
+        ? [
+            r['tls'],
+            r['protocol']?.toString().toUpperCase(),
+            chain(r),
+          ].whereType<String>().join('  ·  ')
+        : '${r['duration'] ?? 0} ms  ·  ${processName(r)}  ${r['messageCount'] ?? ''}';
+    final bad =
+        method == '拒绝' ||
+        (int.tryParse(code) ?? 0) >= 400 ||
+        r['error'] != null;
+    final color = bad
+        ? red
+        : method == 'GET' || method == '直连'
+        ? mint
+        : cyan;
+    return Material(
+      color: keyFor(r) == viewID ? selected : ink,
+      child: InkWell(
+        onTap: () => pickRow(r),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: line)),
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 73,
+                child: Text(
+                  method.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      target,
+                      style: const TextStyle(fontSize: 13, color: white),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      sub,
+                      style: compact,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              if (stars.contains(r['id']))
+                const Icon(Icons.star, size: 15, color: Colors.amber),
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: mobile ? 65 : 110),
+                child: Text(
+                  code,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: compact.copyWith(color: bad ? red : muted),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> pickRow(Json r) async {
+    final id = keyFor(r), key = generation;
+    if (_visibleRow(id) == null) return;
+    update(() {
+      viewID = id;
+      detail = {};
+      requestTab = 0;
+    });
+    try {
+      final Json item = view == 0
+          ? r
+          : await api.read('${paths[view]}/${r['id']}');
+      if (!mounted || generation != key || viewID != id) return;
+      if (keyFor(item) != id || _visibleRow(id) == null || !_matchesRow(item)) {
+        update(_dropDetail);
+        return;
+      }
+      update(() => detail = item);
+      if (!wide) {
+        await showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (c) => SafeArea(
+            top: false,
+            child: FractionallySizedBox(
+              heightFactor: .9,
+              child: ValueListenableBuilder<int>(
+                valueListenable: detailsVersion,
+                builder: (c, _, _) {
+                  if (viewID != id || detail.isEmpty) {
+                    final route = ModalRoute.of(c);
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (route?.isActive == true) {
+                        route!.navigator?.removeRoute(route);
+                      }
+                    });
+                    return const SizedBox.shrink();
+                  }
+                  return StatefulBuilder(
+                    builder: (c, change) => detailPane(rebuildSheet: change),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        if (mounted && !wide && generation == key && viewID == id) {
+          update(() {
+            detail = {};
+            viewID = '';
+          });
+        }
+      }
+    } catch (e) {
+      notify('$e');
+    }
+  }
+
+  Widget detailPane({StateSetter? rebuildSheet}) {
+    if (detail.isEmpty || _visibleRow(viewID) == null || !_matchesRow(detail)) {
+      return empty(Icons.subject_rounded, '查看详情', '选择一条连接或请求，查看分流结果与报文。');
+    }
+    final r = detail;
+    final isHttp = r['request'] != null;
+    final linked = isHttp ? routeByFlow[r['id']] : null;
+    final Json? route = view == 0
+        ? r
+        : linked != null && policy?.matches(linked) == true
+        ? linked
+        : null;
+    final id = r['id'];
+    final tabs = isHttp ? ['请求', '响应', '分流'] : ['详情'];
+    dynamic content = r;
+    if (isHttp) {
+      content = requestTab == 0
+          ? r['request']
+          : requestTab == 1
+          ? r['response']
+          : route;
+    }
+    String payload(dynamic v) {
+      if (v is! Map) return v == null ? '暂无数据' : pretty.convert(v);
+      final copy = Map.of(v);
+      final body = copy.remove('body');
+      String result = pretty.convert(copy);
+      if (body != null) {
+        String value = body.toString();
+        try {
+          value = pretty.convert(jsonDecode(value));
+        } catch (_) {}
+        result += '\n\n$value';
+      }
+      return result;
+    }
+
+    final text = payload(content);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 10, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  destination(r),
+                  style: mono.copyWith(color: white),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (isHttp)
+                IconButton(
+                  tooltip: '标记',
+                  onPressed: () {
+                    update(() {
+                      if (!stars.remove(id)) stars.add(id);
+                      if (view == 4 && !stars.contains(id)) _dropDetail();
+                    });
+                    rebuildSheet?.call(() {});
+                  },
+                  icon: Icon(
+                    stars.contains(id) ? Icons.star : Icons.star_border,
+                    color: Colors.amber,
+                    size: 20,
+                  ),
+                ),
+              IconButton(
+                tooltip: '复制',
+                onPressed: () => copyText(text),
+                icon: const Icon(Icons.copy, size: 18),
+              ),
+            ],
+          ),
+        ),
+        if (route != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              '${route['rule']}  ·  ${chain(route)}',
+              style: compact.copyWith(color: mint),
+            ),
+          ),
+        if (route?['tls'] != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Text(
+              'TLS · ${route!['tls']}',
+              style: compact.copyWith(color: cyan),
+            ),
+          ),
+        if (r['error'] != null)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(r['error'], style: const TextStyle(color: red)),
+          ),
+        if (isHttp)
+          Wrap(
+            children: [
+              for (int i = 0; i < tabs.length; i++)
+                TextButton(
+                  onPressed: () {
+                    update(() => requestTab = i);
+                    rebuildSheet?.call(() {});
+                  },
+                  child: Text(
+                    tabs[i],
+                    style: TextStyle(color: requestTab == i ? mint : muted),
+                  ),
+                ),
+            ],
+          ),
+        divider,
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: SelectableText(text, style: mono.copyWith(color: cyan)),
+          ),
+        ),
+        divider,
+        if (isHttp)
+          Wrap(
+            children: [
+              TextButton.icon(
+                onPressed: () => compose(id),
+                icon: const Icon(Icons.replay, size: 18),
+                label: const Text('编辑重发'),
+              ),
+              TextButton(
+                onPressed: () => copyCurl(id),
+                child: const Text('复制 cURL'),
+              ),
+              TextButton(
+                onPressed: () => breakRule(destination(r)),
+                child: const Text('设断点'),
+              ),
+            ],
+          )
+        else if (r['flow'] != null)
+          TextButton(
+            onPressed: () async {
+              if (!wide) Navigator.pop(context);
+              await pickView(1, linked: r['flow']);
+            },
+            child: const Text('查看关联请求'),
+          ),
+      ],
+    );
+  }
+
+  void copyText(String s) {
+    Clipboard.setData(ClipboardData(text: s));
+    notify('已复制');
+  }
+
+  Future<void> copyCurl(String id) async {
+    if (!await confirm('复制 cURL', '命令可能包含当前会话的请求头和正文，请妥善保管。', '复制')) return;
+    if (viewID != id || _visibleRow(id) == null) return;
+    await perform(() async {
+      final seed = await api.read('/api/sessions/$id/compose');
+      if (viewID != id || _visibleRow(id) == null) return;
+      String quote(dynamic v) => "'${v.toString().replaceAll("'", "'\\''")}'";
+      final cmd = [
+        'curl',
+        '-X',
+        quote(seed['method']),
+        quote(seed['url']),
+        for (final h in seed['headers'] ?? [])
+          '-H ${quote('${h[0]}: ${h[1]}')}',
+        if (seed['body'] != null) '--data-raw ${quote(seed['body'])}',
+      ];
+      copyText(cmd.join(' '));
+    });
+  }
+}

@@ -1,0 +1,444 @@
+part of 'main.dart';
+
+extension _Controls on _Desk {
+  Future<Json?> form(
+    String title,
+    Json fields, {
+    String action = '保存',
+    String? hint,
+    Set<String> long = const {},
+    Set<String> secret = const {},
+  }) async {
+    final values = Json.of(fields);
+    return showDialog<Json>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, change) => AlertDialog(
+          insetPadding: const EdgeInsets.all(16),
+          title: Text(
+            title,
+            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+          ),
+          content: SizedBox(
+            width: long.isEmpty ? 440 : 730,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (hint != null) ...[
+                    Text(
+                      hint,
+                      style: const TextStyle(color: muted, height: 1.65),
+                    ),
+                    space,
+                  ],
+                  for (final entry in fields.entries) ...[
+                    if (entry.value is bool)
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(entry.key),
+                        value: values[entry.key],
+                        onChanged: (b) => change(() => values[entry.key] = b),
+                      )
+                    else ...[
+                      Text(entry.key, style: compact),
+                      const SizedBox(height: 5),
+                      TextFormField(
+                        initialValue: entry.value.toString(),
+                        style: long.contains(entry.key)
+                            ? mono
+                            : const TextStyle(fontSize: 14),
+                        obscureText: secret.contains(entry.key),
+                        minLines: long.contains(entry.key) ? 7 : 1,
+                        maxLines: long.contains(entry.key) ? 17 : 1,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        onChanged: (s) => values[entry.key] = s,
+                      ),
+                    ],
+                    space,
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, values),
+              child: Text(action),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> captureMode() async {
+    if (!widget.captureOnly) {
+      await openCapture();
+      return;
+    }
+    if (remote) return;
+    final Json cur = status['capture'] ?? {};
+    final https = status['https']?['enabled'] == true
+        ? '已开启 HTTPS 解密，开始抓包后按已授权的范围解密。'
+        : 'HTTPS 将保持加密。可在「HTTPS 调试」里单独开启。';
+    String mode = capture;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (c) => SimpleDialog(
+        title: const Text('抓包范围'),
+        children: [
+          for (final opt in [
+            ('off', '关闭抓包', '只记录连接和分流结果'),
+            ('scope', '指定抓包', '按进程名、应用包名或域名筛选'),
+            ('all', '全局抓包', '记录接入的可解析流量'),
+          ])
+            ListTile(
+              leading: Icon(
+                mode == opt.$1
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_off,
+                color: mint,
+              ),
+              title: Text(opt.$2),
+              subtitle: Text(opt.$3),
+              onTap: () => Navigator.pop(c, opt.$1),
+            ),
+          divider,
+          ListTile(
+            leading: const Icon(Icons.https_outlined, color: mint),
+            title: const Text('HTTPS 调试'),
+            subtitle: Text(https, style: compact),
+            onTap: () => Navigator.pop(c, 'https'),
+          ),
+        ],
+      ),
+    );
+    if (result == null || !mounted || remote) return;
+    if (result == 'https') {
+      if (page != httpsPage) selectPage(httpsPage);
+      return;
+    }
+    mode = result;
+    if (mode == 'off') {
+      await command('/procs/capture', {
+        'capture': {'mode': mode},
+      });
+      return;
+    }
+    String initial(String key) => (cur[key] as List? ?? []).join(', ');
+    final values = await form(
+      mode == 'all' ? '全局抓包' : '指定抓包',
+      {
+        if (mode == 'scope') '进程名或包名': initial('apps'),
+        if (mode == 'scope') '抓包域名': initial('hosts'),
+      },
+      action: '开始抓包',
+      hint: mode == 'all'
+          ? '将记录所有接入的可解析流量。$https'
+          : '多个值用逗号分隔，域名支持 *.example.com。进程和域名同时填写时须同时匹配。$https',
+    );
+    if (values == null || !mounted || remote) return;
+    List<String> split(String key) => (values[key] as String? ?? '')
+        .split(RegExp(r'[,，\s]+'))
+        .where((s) => s.isNotEmpty)
+        .toList();
+    await command('/procs/capture', {
+      'capture': {
+        'mode': mode,
+        'apps': split('进程名或包名'),
+        'hosts': split('抓包域名'),
+      },
+    });
+  }
+
+  Future<void> toggleVPN(bool on) async {
+    if (on && !await confirm('开启 TUN', '将接管设备网络连接。请先停用其他 VPN，避免路由冲突。', '继续')) {
+      return;
+    }
+    await perform(() async {
+      await Gateway.platform.invokeMethod('vpn', on);
+    });
+  }
+
+  Future<void> editProfile({bool subscription = false}) async {
+    try {
+      final Json p = await api.read('/procs/profile');
+      if (!mounted) return;
+      final v = await form(
+        subscription ? '从订阅更新' : 'Clash 配置',
+        subscription
+            ? {'HTTPS 订阅地址': p['url'] ?? '', '每 6 小时更新': p['auto'] ?? false}
+            : {'YAML': p['yaml']},
+        long: {'YAML'},
+        secret: {'HTTPS 订阅地址'},
+        hint: subscription
+            ? '请只使用可信来源。验证失败会保留原来的配置。'
+            : '粘贴完整 Clash YAML。此处显示原始配置，保存会清除可视化覆盖项并解除定时订阅。端口和 TUN 由 Procs 管理。',
+        action: subscription ? '下载并应用' : '验证并应用',
+      );
+      if (v == null || !mounted) return;
+      final replacing = !subscription || v['HTTPS 订阅地址'].trim() != p['url'];
+      if (replacing &&
+          (p['overrides'] as Map?)?.isNotEmpty == true &&
+          !await confirm(
+            '替换配置来源？',
+            '此操作会清除已保存的本地覆盖项，包括策略组、规则及 DNS 的修改。',
+            '替换并应用',
+          )) {
+        return;
+      }
+      if (!mounted) return;
+      await perform(() async {
+        await api.post(subscription ? '/procs/refresh' : '/procs/profile', {
+          'profile': {
+            if (subscription) ...{
+              'url': v['HTTPS 订阅地址'].trim(),
+              'auto': v['每 6 小时更新'],
+            } else
+              'yaml': v['YAML'],
+            'selections': p['selections'],
+          },
+        });
+        speeds.clear();
+        nodes = {};
+        notify('配置已生效');
+      });
+    } catch (e) {
+      notify('$e');
+    }
+  }
+
+  Widget pageBody(List<Widget> children) => ListView(
+    padding: EdgeInsets.all(mobile ? 16 : 25),
+    children: [if (mobile) heading(pages[page]), ...children],
+  );
+  Widget proxyNodes() {
+    final groups = nodes.entries.where((n) => n.value['all'] is List).toList();
+    return pageBody([
+      Row(
+        children: [
+          heading('代理组'),
+          const Spacer(),
+          TextButton.icon(
+            onPressed: () => selectPage(2),
+            icon: const Icon(Icons.cloud_download_outlined),
+            label: const Text('Mihomo 配置'),
+          ),
+        ],
+      ),
+      if (groups.isEmpty || nodes.length <= 6)
+        box([
+          const Text('使用自己的代理节点'),
+          space,
+          const Text(
+            '初次启动使用直连配置。支持粘贴 Clash YAML 或导入 HTTPS 订阅。',
+            style: compact,
+          ),
+          space,
+          Wrap(
+            children: [
+              FilledButton(
+                onPressed: () => selectPage(2),
+                child: const Text('导入配置'),
+              ),
+            ],
+          ),
+        ]),
+      for (final g in groups)
+        box([
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  g.key,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+              Text(g.value['type'] ?? '', style: compact),
+            ],
+          ),
+          space,
+          Wrap(
+            runSpacing: 8,
+            spacing: 8,
+            children: [
+              for (final n in g.value['all'])
+                Material(
+                  color: g.value['now'] == n ? selected : ink,
+                  borderRadius: BorderRadius.circular(9),
+                  child: InkWell(
+                    onTap: () =>
+                        command('/procs/select', {'group': g.key, 'name': n}),
+                    borderRadius: BorderRadius.circular(9),
+                    child: SizedBox(
+                      width: 238,
+                      height: 58,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 12),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    n,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: g.value['now'] == n ? mint : white,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  Text(
+                                    speeds[n] == null
+                                        ? (nodes[n]?['type'] ?? '')
+                                        : speeds[n] == -1
+                                        ? '超时'
+                                        : '${speeds[n]} ms',
+                                    style: compact,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: '延迟测试',
+                              icon: const Icon(Icons.speed, size: 18),
+                              onPressed: () => perform(() async {
+                                try {
+                                  speeds[n] = await api.post('/procs/speed', {
+                                    'name': n,
+                                  });
+                                } catch (_) {
+                                  speeds[n] = -1;
+                                  rethrow;
+                                }
+                              }),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ]),
+    ]);
+  }
+
+  Future<void> save(bool har, {List<String>? sessionIds}) async {
+    if (har &&
+        !await confirm('导出 HAR', '自动遮盖常见凭据，正文仍可能包含业务数据。请检查后再分享。', '导出')) {
+      return;
+    }
+    await perform(() async {
+      final path = await api.save(har: har, sessionIds: sessionIds);
+      notify('已保存到 $path');
+    });
+  }
+
+  Widget settings() => pageBody([
+    heading('网络入口'),
+    box([
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('HTTP / SOCKS 端口'),
+        trailing: Text('$port', style: mono),
+        subtitle: Text(running ? '停止代理后可修改' : '下次启动时沿用此端口', style: compact),
+        onTap: running
+            ? null
+            : () async {
+                final v = await form('监听端口', {'端口': '$port'});
+                if (v == null) return;
+                final n = int.tryParse(v['端口']);
+                if (n == null || n < 1024 || n > 65535) {
+                  notify('请输入 1024–65535 的端口');
+                  return;
+                }
+                await command('/procs/port', {'port': n});
+              },
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('允许局域网连接'),
+        subtitle: const Text('仅限可信网络。允许私网设备使用本机代理，管理接口保持本机访问。', style: compact),
+        value: lan,
+        onChanged: running
+            ? null
+            : (b) async {
+                if (b &&
+                    Platform.isAndroid &&
+                    await Gateway.platform.invokeMethod('lan') != true) {
+                  notify('局域网权限未授予');
+                  return;
+                }
+                update(() => lan = b);
+              },
+      ),
+      if (Platform.isWindows)
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('开机自启'),
+          subtitle: const Text(
+            '当前用户登录 Windows 时打开 Procs。不会自动接管系统代理或启用 TUN。',
+            style: compact,
+          ),
+          value: status['startup'] == true,
+          onChanged: working
+              ? null
+              : (b) => command('/procs/startup', {'enabled': b}),
+        ),
+    ]),
+    heading('调试与隐私'),
+    box([
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('HTTPS 调试与证书'),
+        subtitle: const Text('选择解密范围、检测或导出根证书，查看握手诊断与自动直通名单。', style: compact),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => selectPage(httpsPage),
+      ),
+      divider,
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('本机 MCP · 只读'),
+        subtitle: const Text('默认脱敏。关闭后凭据立即失效。', style: compact),
+        value: status['mcp'] == true,
+        onChanged: (v) => perform(() async {
+          final result = await api.post('/procs/mcp', {'enabled': v});
+          if (v && mounted) {
+            await showDialog<void>(
+              context: context,
+              builder: (c) => AlertDialog(
+                title: const Text('MCP 连接信息'),
+                content: SelectableText(
+                  '${result["url"]}\n\nAuthorization: Bearer ${result["token"]}',
+                  style: mono,
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(c),
+                    child: const Text('关闭'),
+                  ),
+                ],
+              ),
+            );
+          }
+        }),
+      ),
+    ]),
+    const Text(
+      'Procs  0.3.0  ·  GPL-3.0    /    FlClash 0.9.5  ·  Sniffy 1.0.0',
+      style: compact,
+    ),
+  ]);
+}

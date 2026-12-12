@@ -1,0 +1,135 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:procs/gateway.dart';
+
+void main() {
+  final binary = Platform.environment['PROCS_RELEASE_DIR'];
+  final port = Platform.environment['PROCS_USB_LOCAL'];
+  final code = Platform.environment['PROCS_USB_PIN'];
+  test('Packaged Windows core starts closed and stops on disconnect', () async {
+    final temp = await Directory.systemTemp.createTemp('procs-test-');
+    try {
+      final g = await Gateway.start(
+        executableDir: Directory(binary!),
+        isolatedHome: temp,
+      );
+      try {
+        final status = await g.read('/procs/status');
+        expect(status['port'], 0);
+        expect(status['capture']['mode'], 'off');
+        expect(status['mcp'], false);
+        expect(status['system'], false);
+        expect(status['tun'], false);
+        expect(status['paired'], false);
+        expect(status['warning'], '');
+        expect(status['https']['enabled'], false);
+        expect(status['preferredPort'], 17891);
+        expect(status['startup'], isA<bool>());
+        await g.post('/procs/port', {'port': 17895});
+        await g.post('/procs/filters', {
+          'hosts': ['*.example.test'],
+        });
+        await g.post('/procs/profile', {
+          'profile': {
+            'yaml': '''
+mode: rule
+proxy-groups:
+  - {name: SELECT, type: select, proxies: [DIRECT, REJECT]}
+rules:
+  - DOMAIN,a.test,DIRECT
+  - DOMAIN,b.test,DIRECT
+  - DOMAIN,c.test,SELECT
+  - DOMAIN,d.test,REJECT
+  - GEOIP,PRIVATE,DIRECT,no-resolve
+  - GEOIP,CN,SELECT,no-resolve
+  - GEOSITE,CN,SELECT
+  - MATCH,DIRECT
+''',
+          },
+        });
+        final profile = await g.read('/procs/config');
+        expect(profile['rules'][4], 'GEOIP,PRIVATE,DIRECT,no-resolve');
+        final changes = {
+          'revision': profile['revision'],
+          'changes': {
+            'mode': 'direct',
+            'dns': {
+              'nameserver': ['223.5.5.5'],
+              'enable': true,
+            },
+          },
+        };
+        await g.post('/procs/config', {...changes, 'checkOnly': true});
+        expect((await g.read('/procs/config'))['mode'], 'rule');
+        await g.post('/procs/config', changes);
+        await expectLater(g.post('/procs/config', changes), throwsException);
+        final ca = await g.caStatus();
+        expect(ca['sha256'], matches(RegExp(r'^[A-F0-9]{64}$')));
+        expect(ca['valid'], true);
+        expect(ca['trusted'], false);
+        expect(await g.list('/api/server-certs'), isEmpty);
+        expect(await g.list('/api/tun/decrypt-bypass'), isEmpty);
+        expect(await g.list('/procs/https/diagnostics'), isEmpty);
+        final https = await g.post('/procs/https', {
+          'enabled': true,
+          'mode': 'allow',
+          'allow': ['Localhost'],
+        });
+        expect(https['allow'], ['localhost']);
+        expect(https['enabled'], true);
+        expect((await g.read('/procs/status'))['capture']['mode'], 'off');
+        expect(await Directory('${temp.path}/Procs').exists(), true);
+        await g.post('/procs/start', {'port': 0});
+        final active = await g.read('/procs/status');
+        expect(active['port'], greaterThan(0));
+        expect(await g.list('/api/breakpoints'), isEmpty);
+        expect(await g.list('/api/plugins'), isNotEmpty);
+        expect(await g.list('/procs/history'), isEmpty);
+        await g.post('/procs/stop');
+        expect((await g.read('/procs/status'))['port'], 0);
+      } finally {
+        g.close();
+        expect(
+          await g.worker!.exitCode.timeout(const Duration(seconds: 10)),
+          0,
+        );
+      }
+      final restarted = await Gateway.start(
+        executableDir: Directory(binary),
+        isolatedHome: temp,
+      );
+      try {
+        final current = await restarted.read('/procs/config');
+        expect(current['mode'], 'direct');
+        expect(current['dns']['nameserver'], ['223.5.5.5']);
+        expect((await restarted.read('/procs/status'))['preferredPort'], 17895);
+        expect((await restarted.read('/procs/filters'))['hosts'], [
+          '*.example.test',
+        ]);
+        final saved = await restarted.read('/procs/https');
+        expect(saved['enabled'], false);
+        expect(saved['allow'], ['localhost']);
+      } finally {
+        restarted.close();
+        expect(
+          await restarted.worker!.exitCode.timeout(const Duration(seconds: 10)),
+          0,
+        );
+      }
+    } finally {
+      await temp.delete(recursive: true);
+    }
+  }, skip: binary == null);
+  test('Pair over a real ADB forward with a one-use code', () async {
+    final g = await Gateway.usb(int.parse(port!), code!);
+    try {
+      expect((await g.read('/procs/status'))['paired'], true);
+      expect(await g.list('/api/sessions'), isA<List<Json>>());
+      await expectLater(g.read('/procs/profile'), throwsException);
+      await expectLater(Gateway.usb(int.parse(port), code), throwsException);
+    } finally {
+      g.close();
+    }
+  }, skip: port == null || code == null);
+}

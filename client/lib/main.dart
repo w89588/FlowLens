@@ -1,0 +1,681 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+
+import 'gateway.dart';
+import 'capture_filter.dart';
+
+part 'traffic.dart';
+part 'controls.dart';
+part 'tools.dart';
+part 'devices.dart';
+part 'https.dart';
+part 'mihomo.dart';
+part 'capture_panel.dart';
+part 'windows.dart';
+
+const ink = Color(0xff111822),
+    panel = Color(0xff18212d),
+    side = Color(0xff131c27);
+const line = Color(0xff2c3847),
+    mint = Color(0xff62e1bc),
+    cyan = Color(0xff94c6ff);
+const muted = Color(0xff9aaec3),
+    white = Color(0xffedf3fa),
+    red = Color(0xffff8f83);
+const selected = Color(0xff1b3c3c);
+const compact = TextStyle(fontSize: 12, color: muted);
+const mono = TextStyle(
+  fontSize: 13,
+  height: 1.55,
+  fontFamily: 'Consolas',
+  fontFamilyFallback: ['monospace', 'Microsoft YaHei UI'],
+);
+const gap = SizedBox(width: 10), space = SizedBox(height: 12);
+const divider = Divider(height: 1, color: line);
+const edge = VerticalDivider(width: 1, color: line);
+const pretty = JsonEncoder.withIndent('  ');
+
+void main(List<String> args) {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(
+    ProcsApp(captureOnly: Platform.isWindows && args.firstOrNull == 'capture'),
+  );
+}
+
+class ProcsApp extends StatelessWidget {
+  const ProcsApp({super.key, this.gateway, this.captureOnly = false});
+  final bool captureOnly;
+  final Gateway? gateway;
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Procs',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      brightness: Brightness.dark,
+      scaffoldBackgroundColor: ink,
+      colorScheme: const ColorScheme.dark(
+        primary: mint,
+        onPrimary: ink,
+        surface: panel,
+        onSurface: white,
+        error: red,
+        outline: line,
+      ),
+      fontFamilyFallback: const [
+        'Segoe UI',
+        'Microsoft YaHei UI',
+        'Noto Sans CJK SC',
+      ],
+      dividerColor: line,
+      tooltipTheme: const TooltipThemeData(
+        waitDuration: Duration(milliseconds: 350),
+      ),
+      inputDecorationTheme: const InputDecorationTheme(
+        filled: true,
+        fillColor: ink,
+        isDense: true,
+        contentPadding: EdgeInsets.symmetric(horizontal: 13, vertical: 13),
+        enabledBorder: OutlineInputBorder(
+          borderSide: BorderSide(color: line),
+          borderRadius: BorderRadius.all(Radius.circular(9)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderSide: BorderSide(color: mint),
+          borderRadius: BorderRadius.all(Radius.circular(9)),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        ),
+      ),
+    ),
+    home: Workbench(gateway: gateway, captureOnly: captureOnly),
+  );
+}
+
+class Workbench extends StatefulWidget {
+  const Workbench({
+    super.key,
+    this.gateway,
+    this.paired,
+    this.captureOnly = false,
+  });
+  final Gateway? gateway;
+  final Gateway? paired;
+  final bool captureOnly;
+  @override
+  State<Workbench> createState() => _Desk();
+}
+
+const httpsPage = 8;
+const pages = [
+  '抓包工作台',
+  '代理节点',
+  'Mihomo 配置',
+  '调试规则',
+  '断点',
+  '插件',
+  '设备联动',
+  '设置',
+  'HTTPS 调试',
+];
+const icons = [
+  Icons.insights_rounded,
+  Icons.hub_outlined,
+  Icons.library_books_outlined,
+  Icons.rule_rounded,
+  Icons.pause_circle_outline,
+  Icons.extension_outlined,
+  Icons.devices_rounded,
+  Icons.settings_outlined,
+  Icons.https_outlined,
+];
+const views = ['连接', 'HTTP', 'WebSocket', '流式', '已标记'];
+const paths = [
+  '/procs/history',
+  '/api/sessions',
+  '/api/websocket-sessions',
+  '/api/stream-sessions',
+  '/api/sessions',
+];
+
+class _Desk extends State<Workbench> {
+  final mihomoDraft = _MihomoDraft();
+  CaptureFilter? policy;
+  final scaffold = GlobalKey<ScaffoldState>();
+  Gateway? local, device;
+  final captureWindow = _CaptureWindow();
+  StreamSubscription<String>? parentMessages;
+  Gateway get api => device ?? local!;
+  bool get remote => device != null;
+  Timer? timer;
+  bool booting = true, refreshing = false, working = false;
+  String error = '', search = '', app = '', viewID = '';
+  final detailsVersion = ValueNotifier<int>(0);
+  final filter = TextEditingController();
+  int view = 0, page = 0, requestTab = 0, generation = 0;
+  int? usb;
+  String? adbPath;
+  String? serial;
+  Json status = {}, detail = {}, nodes = {};
+  List<Json> rows = [], routes = [], items = [], paused = [];
+  Map<String, Json> routeByFlow = {};
+  final Map<String, int> speeds = {};
+  final Set<String> stars = {};
+  bool get wide => MediaQuery.sizeOf(context).width >= 1100;
+  bool get mobile => MediaQuery.sizeOf(context).width < 750;
+  bool get running => (status['port'] ?? 0) != 0;
+  String get capture => status['capture']?['mode'] ?? 'off';
+  @override
+  void initState() {
+    super.initState();
+    page = widget.captureOnly ? 0 : 2;
+    boot();
+  }
+
+  Future<void> boot() async {
+    try {
+      if (widget.captureOnly && widget.gateway == null) {
+        await attachCapture();
+      } else {
+        local = widget.gateway ?? await Gateway.start();
+        device = widget.paired;
+      }
+      if (remote) view = 1;
+      await refresh();
+      timer = Timer.periodic(
+        const Duration(milliseconds: 1500),
+        (_) => refresh(),
+      );
+    } catch (e) {
+      error = '$e';
+    }
+    if (mounted) setState(() => booting = false);
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    unawaited(parentMessages?.cancel());
+    unawaited(captureWindow.close());
+    filter.dispose();
+    detailsVersion.dispose();
+    if (!widget.captureOnly || widget.gateway == null) {
+      device?.close();
+      local?.close();
+      removeUSB();
+    }
+    super.dispose();
+  }
+
+  void update(VoidCallback callback) {
+    if (mounted) setState(callback);
+  }
+
+  void notify(String s) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(s), behavior: SnackBarBehavior.floating),
+      );
+  }
+
+  Future<void> perform(Future<void> Function() fn) async {
+    if (working) return;
+    setState(() => working = true);
+    try {
+      await fn();
+      if (mounted) {
+        generation++;
+        await refresh(force: true);
+      }
+    } catch (e) {
+      notify(e.toString().replaceFirst('Exception: ', ''));
+      if (mounted) await refresh(force: true);
+    } finally {
+      if (mounted) setState(() => working = false);
+    }
+  }
+
+  Future<void> command(String path, [Object? value = const {}]) =>
+      perform(() async {
+        await api.post(path, value);
+      });
+  void resetView() {
+    rows = [];
+    detail = {};
+    app = '';
+    viewID = '';
+    search = '';
+    items = [];
+    requestTab = 0;
+    filter.clear();
+    generation++;
+  }
+
+  void selectPage(int i) {
+    if (i == 0 && !widget.captureOnly) {
+      openCapture();
+      return;
+    }
+    if (remote && ![0, 3, 4, 6].contains(i)) {
+      notify('请先切回本机');
+      return;
+    }
+    setState(() {
+      page = i;
+      resetView();
+    });
+    refresh(force: true);
+  }
+
+  Future<void> refresh({bool force = false}) async {
+    if (!mounted || local == null || refreshing && !force) return;
+    final key = generation;
+    refreshing = true;
+    final g = api;
+    try {
+      final Json current = await g.read('/procs/status');
+      final nextPolicy = page == 0
+          ? CaptureFilter.fromJson(await local!.read('/procs/filters'))
+          : null;
+      final breaks = widget.captureOnly
+          ? await g.list('/api/breakpoints')
+          : <Json>[];
+      List<Json>? history, data, resources;
+      Json? groups;
+      if (page == 0) {
+        history = await g.list('/procs/history');
+        if (view == 0) {
+          data = history;
+        } else {
+          data = await g.list('${paths[view]}?pageSize=500');
+          data.sort(
+            (a, b) => (b['seq'] as int? ?? 0).compareTo(a['seq'] as int? ?? 0),
+          );
+        }
+      }
+      final currentID = viewID;
+      Json? changed;
+      if (page == 0 &&
+          view > 0 &&
+          currentID.isNotEmpty &&
+          detail.isNotEmpty &&
+          data != null) {
+        for (final r in data) {
+          if (r['id'] != currentID) continue;
+          if (r['messageCount'] != detail['messageCount'] ||
+              r['status'] != detail['status'] ||
+              r['response']?['status'] != detail['response']?['status']) {
+            changed = await g.read('${paths[view]}/$currentID');
+          }
+          break;
+        }
+      }
+      if (page == 1 && (force || nodes.isEmpty)) {
+        groups = await g.read('/procs/nodes');
+      }
+      if (page == 3 || page == 4 || page == 5) {
+        resources = await g.list(
+          [
+            '',
+            '',
+            '',
+            '/api/intercept/rules?pageSize=500',
+            '/api/breakpoints/rules',
+            '/api/plugins',
+          ][page],
+        );
+      }
+      if (!mounted || generation != key || g != api) return;
+      setState(() {
+        status = current;
+        if (current['preferredPort'] is int) port = current['preferredPort'];
+        error = '';
+        paused = breaks;
+        if (history != null) {
+          routes = history;
+          routeByFlow = {
+            for (final r in routes)
+              if (r['flow'] != null) r['flow']: r,
+          };
+        }
+        if (changed != null && currentID == viewID) {
+          detail = changed;
+          detailsVersion.value++;
+        }
+        if (data != null) {
+          rows = data;
+          syncFilter(nextPolicy);
+        }
+        if (resources != null) items = resources;
+        if (groups != null) nodes = groups;
+      });
+    } catch (e) {
+      if (mounted && key == generation) {
+        setState(() {
+          if (page == 0) syncFilter(null);
+          error = '$e';
+        });
+      }
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  Future<bool> confirm(String title, String message, String button) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          scrollable: true,
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(button),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+  Widget nav() {
+    return Material(
+      color: side,
+      child: SafeArea(
+        child: Column(
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(18, 26, 4, 24),
+              child: Row(
+                children: [
+                  Icon(Icons.waves_rounded, color: mint, size: 30),
+                  gap,
+                  Text(
+                    'Procs',
+                    style: TextStyle(
+                      fontSize: 24,
+                      letterSpacing: -1,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                children: [
+                  for (final i in [2, 1, 0, httpsPage, 6, 7]) ...[
+                    if (i == 2 || i == 0 || i == 6)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(13, 15, 0, 8),
+                        child: Text(
+                          i == 2
+                              ? '网络'
+                              : i == 0
+                              ? '调试'
+                              : '管理',
+                          style: compact,
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Material(
+                        color: i == page ? selected : Colors.transparent,
+                        borderRadius: BorderRadius.circular(9),
+                        child: InkWell(
+                          onTap: () {
+                            if (scaffold.currentState?.isDrawerOpen == true) {
+                              Navigator.pop(context);
+                            }
+                            selectPage(i);
+                          },
+                          borderRadius: BorderRadius.circular(9),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 13,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  icons[i],
+                                  size: 19,
+                                  color: i == page ? mint : muted,
+                                ),
+                                gap,
+                                Expanded(
+                                  child: Text(
+                                    pages[i],
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: i == page ? mint : white,
+                                    ),
+                                  ),
+                                ),
+                                if (i == 0)
+                                  const Icon(
+                                    Icons.open_in_new,
+                                    size: 15,
+                                    color: muted,
+                                  ),
+                                if (i == httpsPage &&
+                                    !remote &&
+                                    status['https']?['enabled'] == true) ...[
+                                  Icon(
+                                    Icons.circle,
+                                    size: 8,
+                                    color: capture == 'off' || !running
+                                        ? muted
+                                        : mint,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            divider,
+            ListTile(
+              leading: Icon(
+                remote || Platform.isAndroid
+                    ? Icons.smartphone
+                    : Icons.desktop_windows_outlined,
+                color: mint,
+                size: 20,
+              ),
+              title: Text(
+                remote ? '远程手机' : '本机',
+                style: const TextStyle(fontSize: 13),
+              ),
+              subtitle: Text(
+                remote ? '加密连接' : Platform.operatingSystem,
+                style: compact,
+              ),
+              onTap: () => selectPage(6),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String rate(dynamic n) => n == null || n < 1024
+      ? '${n ?? 0} B/s'
+      : n < 1048576
+      ? '${(n / 1024).toStringAsFixed(1)} KB/s'
+      : '${(n / 1048576).toStringAsFixed(1)} MB/s';
+  int port = 17891;
+  bool lan = false;
+  @override
+  Widget build(BuildContext context) {
+    if (local == null) {
+      return Scaffold(
+        body: Center(
+          child: booting
+              ? const CircularProgressIndicator()
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SelectableText(error),
+                    space,
+                    FilledButton(
+                      onPressed: () {
+                        setState(() => booting = true);
+                        boot();
+                      },
+                      child: const Text('重新连接'),
+                    ),
+                  ],
+                ),
+        ),
+      );
+    }
+    final warning = error.isNotEmpty ? error : status['warning'] ?? '';
+    return Scaffold(
+      key: scaffold,
+      drawer: mobile && !widget.captureOnly ? Drawer(child: nav()) : null,
+      body: SafeArea(
+        child: Row(
+          children: [
+            if (!mobile && !widget.captureOnly) ...[
+              SizedBox(width: 181, child: nav()),
+              edge,
+            ],
+            Expanded(
+              child: Column(
+                children: [
+                  header(),
+                  divider,
+                  if (working) const LinearProgressIndicator(minHeight: 2),
+                  if (warning.isNotEmpty)
+                    ListTile(
+                      leading: const Icon(Icons.warning_amber, color: red),
+                      title: Text(warning, maxLines: 2),
+                      trailing: remote && !widget.captureOnly
+                          ? TextButton(
+                              onPressed: disconnect,
+                              child: const Text('断开'),
+                            )
+                          : null,
+                    ),
+                  if (widget.captureOnly && paused.isNotEmpty && page != 4)
+                    Material(
+                      color: const Color(0xff4d2e28),
+                      child: ListTile(
+                        dense: true,
+                        title: Text('有 ${paused.length} 条请求等待处理'),
+                        trailing: const Text('查看断点'),
+                        onTap: () => selectPage(4),
+                      ),
+                    ),
+                  Expanded(
+                    child: switch (page) {
+                      0 => traffic(),
+                      1 => proxyNodes(),
+                      2 => mihomoProfiles(),
+                      3 || 4 || 5 => tools(),
+                      6 => devices(),
+                      httpsPage when !remote => _HttpsPage(
+                        gateway: local!,
+                        running: running,
+                        capture: capture,
+                        onCapture: captureMode,
+                        onChange: () => refresh(force: true),
+                        confirm: confirm,
+                        notify: notify,
+                      ),
+                      _ => settings(),
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Widget empty(IconData icon, String title, String hint, {Widget? action}) =>
+    Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(17),
+              decoration: BoxDecoration(
+                color: selected,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Icon(icon, color: mint, size: 32),
+            ),
+            space,
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            ),
+            space,
+            Text(
+              hint,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: muted, height: 1.6, fontSize: 13),
+            ),
+            if (action != null) ...[space, action],
+          ],
+        ),
+      ),
+    );
+Widget heading(String text) => Padding(
+  padding: const EdgeInsets.symmetric(vertical: 14),
+  child: Text(
+    text,
+    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+  ),
+);
+Widget box(List<Widget> children) => Padding(
+  padding: const EdgeInsets.only(bottom: 16),
+  child: Material(
+    color: panel,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: const BorderSide(color: line),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    ),
+  ),
+);

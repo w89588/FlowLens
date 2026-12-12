@@ -1,0 +1,733 @@
+diff --git a/ca/self_signed.go b/ca/self_signed.go
+index b5960df..a391a46 100644
+--- a/ca/self_signed.go
++++ b/ca/self_signed.go
+@@ -236,16 +236,12 @@ func newCA() (CA, error) {
+ 	template := x509.Certificate{
+ 		SerialNumber: serialNumber,
+ 		Subject: pkix.Name{
+-			Organization:  []string{"Sniffy Self-Signed CA"},
+-			Country:       []string{"CN"},
+-			Province:      []string{"Henan"},
+-			Locality:      []string{"zhengzhou"},
+-			StreetAddress: []string{"zhengzhou"},
+-			PostalCode:    []string{"450000"},
+-			CommonName:    "Sniffy Self-Signed CA",
++			// Modified by Procs so users can identify this installation's independent root.
++			Organization: []string{"Procs"},
++			CommonName:   "Procs Local Debug CA",
+ 		},
+ 		NotBefore:             time.Now().Add(-time.Hour * 24),
+-		NotAfter:              time.Now().AddDate(99, 0, 0), // Valid for 99 years
++		NotAfter:              time.Now().AddDate(3, 0, 0),
+ 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature,
+ 		BasicConstraintsValid: true,
+ 		IsCA:                  true,
+diff --git a/capture/processors/http/capturescope.go b/capture/processors/http/capturescope.go
+index 2233d62..90206ac 100644
+--- a/capture/processors/http/capturescope.go
++++ b/capture/processors/http/capturescope.go
+@@ -3,6 +3,7 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by Procs for local traffic routing.
+ package http
+ 
+ import (
+@@ -127,7 +128,7 @@ func (p *Processor) relayUpgrade(server types.Server, request *http.Request) err
+ 			return p.writeAbort(server, flow.AbortDecision(http.StatusLoopDetected, selfRequestReason))
+ 		}
+ 	}
+-	origin, err := dialTunnelTarget(target, p.originalDst != "")
++	origin, err := dialTunnelTarget(target, p.originalDst != "", p.conn.GetConn().RemoteAddr())
+ 	if err != nil {
+ 		return fmt.Errorf("范围外的 Upgrade 请求建立连接失败 %s: %w", target, err)
+ 	}
+diff --git a/capture/processors/http/flow_pipeline.go b/capture/processors/http/flow_pipeline.go
+index 5323412..12ea577 100644
+--- a/capture/processors/http/flow_pipeline.go
++++ b/capture/processors/http/flow_pipeline.go
+@@ -3,6 +3,7 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by Procs for local traffic routing.
+ package http
+ 
+ import (
+@@ -53,6 +54,9 @@ type clientResponder interface {
+ //
+ // activePipeline 为 nil(独立测试 / 未装配管道)时按 Continue 处理,退化为纯转发。
+ func runFlowPipeline(server types.Server, request *http.Request, protocol string, clientAddr, proxyAddr net.Addr, r clientResponder) error {
++	if protocol == flow.ProtoHTTPS {
++		reportTLS(clientAddr, "", "decrypted")
++	}
+ 	// gRPC 双向流:在读取请求体之前接管(否则 BuildRequestFlow 的 io.ReadAll(req.Body)
+ 	// 会在双向/客户端流上死锁)。仅限 h2 —— 双向/客户端流只存在于 h2,且 h2 无原始头序列
+ 	// 可保真,自建出站请求不损失保真度;h1 的 gRPC-web(单向)仍走原有保真转发(经
+@@ -72,7 +76,10 @@ func runFlowPipeline(server types.Server, request *http.Request, protocol string
+ 	if flowSink != nil {
+ 		flowSink.RecordFlowStarted(f)
+ 	}
+-	asyncResolveProcess(f, clientAddr, proxyAddr)
++	request = request.WithContext(types.WithOrigin(request.Context(), clientAddr, f.ID))
++	if types.ProcsDial == nil {
++		asyncResolveProcess(f, clientAddr, proxyAddr)
++	}
+ 
+ 	// 请求体没读全:转发出去会按截断长度重算 Content-Length,上游将把残缺请求当成完整
+ 	// 请求接受。回 400 并断开 —— 连接的读指针已停在 body 中间,再复用只会把剩余 body
+diff --git a/capture/processors/http/h2.go b/capture/processors/http/h2.go
+index e861973..734dcc1 100644
+--- a/capture/processors/http/h2.go
++++ b/capture/processors/http/h2.go
+@@ -3,6 +3,7 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by Procs for local TLS diagnostics.
+ package http
+ 
+ import (
+@@ -88,6 +89,7 @@ func (h *h2Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 			// 断开，应用重连后即为盲转发。
+ 			h.server.LogDebug("透明连接 %s（%s）：原始目标是 HTTPS 代理，转为盲转发", h.originalDst, h.host)
+ 			mitmBypass.add(h.host, bypassHTTPSProxy, mitmBypassStrikes)
++			reportTLS(h.conn.RemoteAddr(), h.host, "https_proxy")
+ 			_ = h.conn.Close()
+ 			return
+ 		}
+diff --git a/capture/processors/http/processor.go b/capture/processors/http/processor.go
+index f7da174..238979d 100644
+--- a/capture/processors/http/processor.go
++++ b/capture/processors/http/processor.go
+@@ -3,6 +3,7 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by Procs for local traffic routing.
+ package http
+ 
+ import (
+@@ -251,6 +252,7 @@ func (p *Processor) handleHttpProtocol(server types.Server, reader *bufio.Reader
+ 		if p.originalDst != "" {
+ 			request = withOriginalDst(request, p.isHttps, p.originalDst)
+ 		}
++		request = request.WithContext(types.WithOrigin(request.Context(), p.conn.GetConn().RemoteAddr(), ""))
+ 		p.request = request
+ 		p.closeAfterResponse = false
+ 
+@@ -525,6 +527,9 @@ func (p *Processor) handleWebSocket(server types.Server) error {
+ 		return p.writeAbort(server, flow.AbortDecision(http.StatusLoopDetected, selfRequestReason))
+ 	}
+ 	ws := websocket.New(p.conn, p.request, p.isHttps)
++	if p.isHttps {
++		reportTLS(p.conn.GetConn().RemoteAddr(), "", "decrypted")
++	}
+ 	err := ws.Process(server)
+ 	if p.isHttps {
+ 		bypassRejectingOrigin(server, p.request, ws.UpstreamErr())
+diff --git a/capture/processors/http/streaming.go b/capture/processors/http/streaming.go
+index 6c3dfe6..c07b90b 100644
+--- a/capture/processors/http/streaming.go
++++ b/capture/processors/http/streaming.go
+@@ -3,6 +3,7 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by Procs for local traffic routing.
+ package http
+ 
+ import (
+@@ -705,7 +706,10 @@ func runGRPCStream(server types.Server, request *http.Request, protocol string,
+ 	if flowSink != nil {
+ 		flowSink.RecordFlowStarted(f)
+ 	}
+-	asyncResolveProcess(f, clientAddr, proxyAddr)
++	request = request.WithContext(types.WithOrigin(request.Context(), clientAddr, f.ID))
++	if types.ProcsDial == nil {
++		asyncResolveProcess(f, clientAddr, proxyAddr)
++	}
+ 
+ 	// 请求阶段插件(头部级)。Mock 在 gRPC 下不支持,按继续处理。
+ 	if activePipeline != nil {
+diff --git a/capture/processors/http/tls.go b/capture/processors/http/tls.go
+index 9a33d94..7874fb2 100644
+--- a/capture/processors/http/tls.go
++++ b/capture/processors/http/tls.go
+@@ -3,6 +3,7 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by Procs for local TLS diagnostics.
+ package http
+ 
+ import (
+@@ -65,6 +66,20 @@ type TLSHandler struct {
+ 	processor *Processor
+ }
+ 
++// On TCP crypto/tls wraps its private alert type in net.OpError. Match only
++// explicit peer certificate alerts. Other alerts do not establish a cause.
++func clientTLSFailure(err error) string {
++	var op *net.OpError
++	if errors.As(err, &op) && op.Op == "remote error" && op.Err != nil {
++		for _, alert := range [...]tls.AlertError{42, 43, 44, 45, 46, 48, 111, 113, 114} {
++			if op.Err.Error() == alert.Error() {
++				return "client_rejected"
++			}
++		}
++	}
++	return "client_handshake"
++}
++
+ // newTLSHandler 创建新的TLS处理器
+ func newTLSHandler(processor *Processor) *TLSHandler {
+ 	return &TLSHandler{
+@@ -91,6 +106,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+ 	if cert == nil {
+ 		rootCA := currentCA()
+ 		if rootCA == nil {
++			reportTLS(conn.RemoteAddr(), host, "issue_failed")
+ 			err := errors.New("根证书尚未配置")
+ 			server.LogError("生成证书失败: %v", err)
+ 			t.processor.recordTLSFailure(host, err)
+@@ -98,6 +114,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+ 		}
+ 		issued, err := rootCA.IssueCert(host)
+ 		if err != nil {
++			reportTLS(conn.RemoteAddr(), host, "issue_failed")
+ 			server.LogError("生成证书失败: %v", err)
+ 			t.processor.recordTLSFailure(host, err)
+ 			return err
+@@ -107,6 +124,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+ 
+ 	// 设置TLS握手超时
+ 	if err := conn.SetDeadline(time.Now().Add(TLSHandshakeTimeout)); err != nil {
++		reportTLS(conn.RemoteAddr(), host, "client_handshake")
+ 		server.LogError("设置连接超时失败: %v", err)
+ 		return err
+ 	}
+@@ -121,6 +139,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+ 
+ 	// 执行TLS握手
+ 	if err := connSsl.Handshake(); err != nil {
++		reportTLS(conn.RemoteAddr(), host, clientTLSFailure(err))
+ 		server.LogError("TLS握手失败: %v", err)
+ 		t.processor.recordTLSFailure(host, err)
+ 		if transparent {
+@@ -135,6 +154,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+ 	alpn := connSsl.ConnectionState().NegotiatedProtocol
+ 	var clientSilent bool
+ 	if transparent {
++		reportTLS(conn.RemoteAddr(), host, "handshake")
+ 		// 没协商出 ALPN 的多半不是 HTTP，等不了 postHandshakeWindow 那么久：服务端先说话的
+ 		// 协议（IMAPS、SMTPS）要靠这段沉默判断出来。
+ 		window := postHandshakeWindow
+@@ -143,6 +163,13 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+ 		}
+ 		var err error
+ 		clientSilent, err = t.processor.awaitFirstBytes(host, window, certGen)
++		if err != nil {
++			if isTLSAlert(err) {
++				reportTLS(conn.RemoteAddr(), host, clientTLSFailure(err))
++			} else {
++				reportTLS(conn.RemoteAddr(), host, "client_closed")
++			}
++		}
+ 		if errors.Is(err, io.EOF) {
+ 			return nil // 应用没发数据就正常关闭，awaitFirstBytes 已记下这次失败
+ 		}
+diff --git a/capture/processors/http/transparent.go b/capture/processors/http/transparent.go
+index b297abf..a1fea72 100644
+--- a/capture/processors/http/transparent.go
++++ b/capture/processors/http/transparent.go
+@@ -3,6 +3,7 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by Procs for local traffic routing.
+ package http
+ 
+ import (
+@@ -10,6 +11,7 @@ import (
+ 	"bytes"
+ 	"cmp"
+ 	"crypto/tls"
++	"crypto/x509"
+ 	"errors"
+ 	"fmt"
+ 	"io"
+@@ -35,6 +37,29 @@ const transparentSniffTimeout = 300 * time.Millisecond
+ // maxHTTPMethodLen 覆盖 IANA 登记的最长方法名（UPDATEREDIRECTREF）。
+ const maxHTTPMethodLen = 17
+ 
++// Procs supplies a per-connection reporter on the original client address.
++// An empty host keeps the handshake authority. Never send raw errors or HTTP data.
++func reportTLS(addr net.Addr, host, code string) {
++	if dst, ok := addr.(interface{ ProcsTLS(string, string) }); ok {
++		dst.ProcsTLS(host, code)
++	}
++}
++
++func reportOriginTLS(addr net.Addr, err error) {
++	var verification *tls.CertificateVerificationError
++	var unknown x509.UnknownAuthorityError
++	var invalid x509.CertificateInvalidError
++	var mismatch x509.HostnameError
++	switch {
++	case errors.As(err, &verification), errors.As(err, &unknown), errors.As(err, &invalid), errors.As(err, &mismatch):
++		reportTLS(addr, "", "origin_cert")
++	case isTLSAlert(err):
++		reportTLS(addr, "", "origin_rejected")
++	default:
++		reportTLS(addr, "", "origin_failed")
++	}
++}
++
+ // ServeTransparent 处理一条未经代理握手、直接交来、要抓取的连接，阻塞到连接结束。连接的 RemoteAddr
+ // 须是应用的原始源地址，LocalAddr 须是它要连的原始目标地址。
+ //
+@@ -80,12 +105,13 @@ func ServeTransparent(conn types.Connection, scope *capturescope.Scope) error {
+ // 没有 SNI 的是按 IP 直连 HTTPS 的应用，源站证书通常不含该 IP，代发请求时按 IP 校验必然失败，
+ // 解密只会让应用断网，因此原样转发；能按 IP 代发成功的除外，见 decryptableByIP。
+ func (p *Processor) serveTransparentTLS(server types.Server, reader *bufio.Reader) error {
++	client := p.conn.GetConn()
+ 	blind := transparentTLSBlind.Load()
+ 	if blind && !p.scope.HasHosts() {
++		reportTLS(client.RemoteAddr(), p.originalDst, "disabled")
+ 		server.LogDebug("透明连接 %s：TLS 一律直通转发", p.originalDst)
+ 		return p.tunnel(p.originalDst)
+ 	}
+-	client := p.conn.GetConn()
+ 	_ = client.SetReadDeadline(time.Now().Add(TLSHandshakeTimeout))
+ 	hello := peekClientHello(client, reader)
+ 	_ = client.SetReadDeadline(time.Time{})
+@@ -97,18 +123,32 @@ func (p *Processor) serveTransparentTLS(server types.Server, reader *bufio.Reade
+ 		host = net.JoinHostPort(strings.ToLower(hello.ServerName), port)
+ 	}
+ 	if !p.scope.HostAllows(host) {
++		reportTLS(client.RemoteAddr(), host, "out_of_scope")
+ 		server.LogDebug("透明连接 %s（%s）：不在抓取范围内，直通转发", p.originalDst, host)
+ 		p.setThrottled(false)
+ 		return p.tunnel(p.originalDst)
+ 	}
+ 	// 一律直通时仍要先按主机判定：范围外的不受限速。
+ 	if blind {
++		reportTLS(client.RemoteAddr(), host, "disabled")
+ 		server.LogDebug("透明连接 %s：TLS 一律直通转发", p.originalDst)
+ 		return p.tunnel(p.originalDst)
+ 	}
+-	decrypt := hello != nil && (byName || decryptableByIP(host)) &&
+-		offersHTTP(hello.SupportedProtos) && shouldDecrypt(host) && !mitmBypass.active(host)
+-	if !decrypt {
++	var skipped string
++	switch {
++	case hello == nil:
++		skipped = "hello_failed"
++	case !byName && !decryptableByIP(host):
++		skipped = "no_sni"
++	case !offersHTTP(hello.SupportedProtos):
++		skipped = "non_http"
++	case !shouldDecrypt(host):
++		skipped = "out_of_scope"
++	case mitmBypass.active(host):
++		skipped = "bypass"
++	}
++	if skipped != "" {
++		reportTLS(client.RemoteAddr(), host, skipped)
+ 		server.LogDebug("透明连接 %s（%s）：TLS 直通转发", p.originalDst, host)
+ 		return p.tunnel(p.originalDst)
+ 	}
+@@ -165,6 +205,7 @@ func (p *Processor) relayUnlessHTTP(server types.Server, host string, clientSile
+ 	}
+ 
+ 	server.LogDebug("透明连接 %s（%s）：解密后不是 HTTP，中继到源站", p.originalDst, host)
++	reportTLS(client.RemoteAddr(), host, "relay")
+ 	origin, err := p.dialRelayOrigin(server, host)
+ 	if err != nil {
+ 		return true, err
+@@ -173,6 +214,7 @@ func (p *Processor) relayUnlessHTTP(server types.Server, host string, clientSile
+ 
+ 	// 应用先发了非 HTTP 的字节即可确认。请求行只到了一半的仍存疑：可能是分片到达的 HTTP 请求。
+ 	if verdict == sniffedOther {
++		reportTLS(client.RemoteAddr(), host, "non_http")
+ 		mitmBypass.add(host, bypassNotHTTP, mitmBypassStrikes)
+ 	}
+ 	if clientSilent {
+@@ -182,8 +224,10 @@ func (p *Processor) relayUnlessHTTP(server types.Server, host string, clientSile
+ 		_ = origin.SetReadDeadline(time.Now().Add(transparentSniffTimeout))
+ 		switch _, originErr := originReader.Peek(1); {
+ 		case originErr == nil:
++			reportTLS(client.RemoteAddr(), host, "non_http")
+ 			mitmBypass.add(host, bypassNotHTTP, mitmBypassStrikes)
+ 		case isTLSAlert(originErr):
++			reportOriginTLS(client.RemoteAddr(), originErr)
+ 			mitmBypass.add(host, bypassOriginRejected, mitmBypassStrikes)
+ 		}
+ 	}
+@@ -206,6 +250,7 @@ func (p *Processor) relayIfProxyRequest(server types.Server, host string) (relay
+ 	}
+ 
+ 	server.LogDebug("透明连接 %s（%s）：原始目标是 HTTPS 代理，中继到它", p.originalDst, host)
++	reportTLS(client.RemoteAddr(), host, "https_proxy")
+ 	origin, err := p.dialRelayOrigin(server, host, "http/1.1")
+ 	if err != nil {
+ 		return true, err
+@@ -236,8 +281,9 @@ func startsWithProxyRequest(reader *bufio.Reader) bool {
+ // 直通名单，之后由应用自己与它握手；超时、连接被重置这类传输层失败可能只是网络抖动，只让
+ // 这一条连接失败。
+ func (p *Processor) dialRelayOrigin(server types.Server, host string, alpn ...string) (net.Conn, error) {
+-	raw, err := dialTunnelTarget(p.originalDst, true)
++	raw, err := dialTunnelTarget(p.originalDst, true, p.conn.GetConn().RemoteAddr())
+ 	if err != nil {
++		reportOriginTLS(p.conn.GetConn().RemoteAddr(), err)
+ 		// 由入口统一记录：连不上目标的（*TunnelDialError）降为调试日志，上游代理的故障按错误。
+ 		return nil, fmt.Errorf("连接源站 %s: %w", host, err)
+ 	}
+@@ -246,6 +292,7 @@ func (p *Processor) dialRelayOrigin(server types.Server, host string, alpn ...st
+ 	origin := tls.Client(raw, config)
+ 	_ = origin.SetDeadline(time.Now().Add(TLSHandshakeTimeout))
+ 	if err := origin.Handshake(); err != nil {
++		reportOriginTLS(p.conn.GetConn().RemoteAddr(), err)
+ 		_ = raw.Close()
+ 		server.LogError("与源站 %s 的 TLS 握手失败: %v", host, err)
+ 		if !isTransportFailure(err) {
+@@ -737,6 +784,9 @@ func noteOriginRejection(server types.Server, request *http.Request, cause error
+ // 源站不接受 sniffy 代为握手时（常见于要求客户端证书，判定见 originRejected），之后要由应用
+ // 自己与它握手：把请求所连的主机记入直通名单并返回 true。
+ func bypassRejectingOrigin(server types.Server, request *http.Request, cause error) bool {
++	if cause != nil && types.IsTransparent(request.Context()) {
++		reportOriginTLS(types.GetOrigin(request.Context()).Addr, cause)
++	}
+ 	if !types.IsTransparent(request.Context()) || !originRejected(request, cause) {
+ 		return false
+ 	}
+diff --git a/capture/processors/http/tunnel.go b/capture/processors/http/tunnel.go
+index 6ee833c..f8a5a7b 100644
+--- a/capture/processors/http/tunnel.go
++++ b/capture/processors/http/tunnel.go
+@@ -3,6 +3,7 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by Procs for local traffic routing.
+ package http
+ 
+ import (
+@@ -57,7 +58,7 @@ func UpstreamProxyURL() *url.URL { return tunnelUpstream.Load().URL() }
+ // 转发结束后交还 p.conn 的读缓冲（见 types.ReleaseReader）：调用方此后不能再读它，也不能
+ // 在读缓冲已交给别的 goroutine 读取的连接上调用。
+ func (p *Processor) tunnel(host string) error {
+-	origin, err := dialTunnelTarget(host, p.originalDst != "")
++	origin, err := dialTunnelTarget(host, p.originalDst != "", p.conn.GetConn().RemoteAddr())
+ 	if err != nil {
+ 		return fmt.Errorf("直通隧道建立失败 %s: %w", host, err)
+ 	}
+@@ -141,7 +142,10 @@ func relayHalf(dst net.Conn, src io.Reader, srcConn net.Conn, idle time.Duration
+ // dialTunnelTarget 为直通隧道建立到 host(host:port)的连接:直连或经上游代理 CONNECT。
+ // transparent 表示连接经虚拟网卡而来,上游在本机时直连(见 UpstreamProxy.For)。直连失败返回
+ // *TunnelDialError。
+-func dialTunnelTarget(host string, transparent bool) (net.Conn, error) {
++func dialTunnelTarget(host string, transparent bool, addr ...net.Addr) (net.Conn, error) {
++	if types.ProcsDial != nil && len(addr) > 0 {
++		return types.ProcsDial(types.WithOrigin(context.Background(), addr[0], ""), "tcp", host)
++	}
+ 	dial := (&net.Dialer{Timeout: TLSHandshakeTimeout}).DialContext
+ 	if fn := tunnelDialContext.Load(); fn != nil {
+ 		dial = *fn
+diff --git a/capture/tcp_listener.go b/capture/tcp_listener.go
+index a3b3abd..d3c8ad3 100644
+--- a/capture/tcp_listener.go
++++ b/capture/tcp_listener.go
+@@ -3,6 +3,7 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by Procs for local traffic routing.
+ package capture
+ 
+ import (
+@@ -328,6 +329,9 @@ func (tl *TCPListener) BindOutbound(egress netbind.Egress) {
+ 
+ // DialContext 在发送任何协议字节前校验实际拨号结果，覆盖域名解析与上游代理首跳。
+ func (tl *TCPListener) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
++	if types.ProcsDial != nil {
++		return types.ProcsDial(ctx, network, address)
++	}
+ 	dialer := &outboundDialer
+ 	if bound := tl.boundDialer.Load(); bound != nil {
+ 		dialer = bound
+diff --git a/capture/types/interfaces.go b/capture/types/interfaces.go
+index ee6c053..9bf2d8b 100644
+--- a/capture/types/interfaces.go
++++ b/capture/types/interfaces.go
+@@ -3,10 +3,12 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by Procs for local traffic routing.
+ package types
+ 
+ import (
+ 	"bufio"
++	"context"
+ 	"net"
+ 	"time"
+ )
+@@ -186,3 +188,19 @@ func (d PacketDirection) String() string {
+ 		return "unknown"
+ 	}
+ }
++
++var ProcsDial func(context.Context, string, string) (net.Conn, error)
++
++type Origin struct {
++	Addr net.Addr
++	Flow string
++}
++type originKey struct{}
++
++func WithOrigin(ctx context.Context, a net.Addr, id string) context.Context {
++	if ProcsDial == nil {
++		return ctx
++	}
++	return context.WithValue(ctx, originKey{}, Origin{a, id})
++}
++func GetOrigin(ctx context.Context) Origin { v, _ := ctx.Value(originKey{}).(Origin); return v }
+diff --git a/internal/api/server.go b/internal/api/server.go
+index a312650..65d5416 100644
+--- a/internal/api/server.go
++++ b/internal/api/server.go
+@@ -3,6 +3,7 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by Procs for local traffic routing.
+ package api
+ 
+ import (
+@@ -231,3 +232,12 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
+ 	}
+ 	(*h).ServeHTTP(w, r)
+ }
++
++// Procs shares one authenticated local server; do not bind the headless listener.
++func (s *Server) LocalHandler() http.Handler {
++	mux := http.NewServeMux()
++	s.routes(mux)
++	s.hub.start()
++	return mux
++}
++func (s *Server) StopHub(ctx context.Context) { s.hub.stop(ctx) }
+diff --git a/internal/app/bootstrap.go b/internal/app/bootstrap.go
+index 9ae3be6..b0f6306 100644
+--- a/internal/app/bootstrap.go
++++ b/internal/app/bootstrap.go
+@@ -90,7 +90,8 @@ func Build(cfg types.Config, verbose bool) (*App, error) {
+ 		return nil, err
+ 	}
+ 
+-	svc := service.New(engine.CA(), engine.Bus(), configDir, certDir)
++	// Modified by Procs: 为避免持久化站点私钥，仅在内存保留导入的服务端证书。
++	svc := service.New(engine.CA(), engine.Bus(), configDir, "")
+ 	svc.SetProxyLifecycle(cfg.GetPort(), func(port int) error {
+ 		// 失败时回滚,引擎配置只反映真正监听过的端口。
+ 		previous := listen.port.Swap(int32(port))
+diff --git a/internal/app/compose_sse.go b/internal/app/compose_sse.go
+index 2e2c03b..16d5477 100644
+--- a/internal/app/compose_sse.go
++++ b/internal/app/compose_sse.go
+@@ -3,6 +3,7 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by Procs for local traffic routing.
+ package app
+ 
+ import (
+@@ -10,6 +11,7 @@ import (
+ 	"context"
+ 	"errors"
+ 	"fmt"
++	"github.com/mintfog/sniffy/capture/types"
+ 	"io"
+ 	"net/http"
+ 	"sync"
+@@ -268,6 +270,7 @@ func (a *App) runComposeRequest(ctx context.Context, cancel context.CancelFunc,
+ 		return
+ 	}
+ 	req = flow.ApplyRequestToHTTP(nf, req)
++	req = req.WithContext(types.WithOrigin(req.Context(), nil, nf.ID))
+ 
+ 	// 普通请求保留上游客户端的总超时；确认 SSE 后停止计时，让事件流持续到关闭。
+ 	ctx, cancelRequest := context.WithCancelCause(req.Context())
+diff --git a/internal/app/logfile.go b/internal/app/logfile.go
+index 3343420..dfa3fc8 100644
+--- a/internal/app/logfile.go
++++ b/internal/app/logfile.go
+@@ -3,6 +3,7 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by Procs to release file handles on shutdown.
+ package app
+ 
+ import (
+@@ -285,3 +286,13 @@ func pruneOldLogsPrefixed(dir, prefix string, keepDays int) {
+ 		}
+ 	}
+ }
++
++func CloseFileLog() {
++	fileLogMu.Lock()
++	defer fileLogMu.Unlock()
++	if fileLogWriter != nil {
++		log.SetOutput(os.Stderr)
++		fileLogWriter.Close()
++		fileLogWriter = nil
++	}
++}
+diff --git a/internal/app/resend.go b/internal/app/resend.go
+index 7e44e14..c90a3d2 100644
+--- a/internal/app/resend.go
++++ b/internal/app/resend.go
+@@ -3,6 +3,7 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by Procs for local traffic routing.
+ package app
+ 
+ import (
+@@ -12,6 +13,7 @@ import (
+ 	"encoding/pem"
+ 	"errors"
+ 	"fmt"
++	"github.com/mintfog/sniffy/capture/types"
+ 	"io"
+ 	"net/http"
+ 	"net/textproto"
+@@ -308,6 +310,7 @@ func (a *App) runResend(nf *flow.Flow, viaPipeline bool) {
+ 		return
+ 	}
+ 	req = flow.ApplyRequestToHTTP(nf, req)
++	req = req.WithContext(types.WithOrigin(req.Context(), nil, nf.ID))
+ 
+ 	nf.State = flow.StateAwaitingResponse
+ 	resp, err := a.Engine.UpstreamClient().Do(req)
+diff --git a/internal/core/engine.go b/internal/core/engine.go
+index 2678e89..a04b405 100644
+--- a/internal/core/engine.go
++++ b/internal/core/engine.go
+@@ -11,6 +11,7 @@
+ //
+ // 注:P1 阶段 Engine 通过 setter 把 CA 与上游客户端注入到 http 处理器包,
+ // 取代其包级 init() 全局变量的所有权;处理器内部仍保留默认值以兼容独立测试。
++// Modified by Procs for local traffic routing.
+ package core
+ 
+ import (
+@@ -129,7 +130,7 @@ func (e *Engine) buildUpstreamClient() *http.Client {
+ 			MaxIdleConnsPerHost:   httpproc.MaxIdleConnsPerHost,
+ 			MaxConnsPerHost:       httpproc.MaxConnsPerHost,
+ 			IdleConnTimeout:       httpproc.IdleConnTimeout,
+-			DisableKeepAlives:     false,
++			DisableKeepAlives:     types.ProcsDial != nil,
+ 			TLSHandshakeTimeout:   httpproc.TLSHandshakeTimeout,
+ 			ResponseHeaderTimeout: httpproc.ResponseHeaderTimeout,
+ 			ExpectContinueTimeout: httpproc.ExpectContinueTimeout,
+diff --git a/internal/forward/transport.go b/internal/forward/transport.go
+index 7d4ff66..7611587 100644
+--- a/internal/forward/transport.go
++++ b/internal/forward/transport.go
+@@ -16,6 +16,8 @@
+ //   - 目标经 ALPN 只会 h2(此时对 http/1.1 的 TLS 握手会失败,按回退处理);
+ //   - CONNECT / Upgrade 等非普通请求;
+ //   - 连接/握手等「尚未发出请求」的前置失败。
++//
++// Modified by Procs for local traffic routing.
+ package forward
+ 
+ import (
+@@ -314,6 +316,9 @@ func (t *Transport) fallback(req *http.Request, body []byte) (*http.Response, er
+ // 返回 (连接, 是否来自空闲池, 是否协商成 h2, err)。
+ func (t *Transport) acquire(ctx context.Context, u *url.URL, proxyURL *url.URL) (*persistConn, bool, bool, error) {
+ 	key := connKey(u, proxyURL)
++	if types.ProcsDial != nil {
++		key += "|" + types.GetOrigin(ctx).Flow
++	}
+ 	if originalDst, ok := pinnedOriginalDst(ctx, u); ok && proxyURL == nil {
+ 		// 透明连接的请求连的是应用的原始目标：同一域名、不同原始目标的连接不能互相复用。
+ 		key += "\x00" + originalDst
+@@ -640,6 +645,10 @@ func (t *Transport) getIdle(key string) *persistConn {
+ 
+ // putIdle 把连接放回空闲池;超过每主机上限时丢弃最旧的一条。
+ func (t *Transport) putIdle(pc *persistConn) {
++	if types.ProcsDial != nil {
++		pc.close()
++		return
++	}
+ 	if pc.broken.Load() {
+ 		pc.close()
+ 		return
+diff --git a/internal/platform/paths.go b/internal/platform/paths.go
+index f0c0d82..cecaf6c 100644
+--- a/internal/platform/paths.go
++++ b/internal/platform/paths.go
+@@ -4,6 +4,7 @@
+ // license that can be found in the LICENSE file.
+ 
+ // Package platform 收敛与操作系统相关的细节(配置/数据目录、证书安装等)。
++// Modified by Procs for local traffic routing.
+ package platform
+ 
+ import (
+@@ -11,7 +12,9 @@ import (
+ 	"path/filepath"
+ )
+ 
+-const appDirName = "sniffy"
++const appDirName = "Procs"
++
++var ProcsHome string
+ 
+ // ConfigDir 返回 sniffy 的用户配置目录(跨平台),并确保其存在。
+ //   - Linux:   ~/.config/sniffy
+@@ -21,6 +24,10 @@ const appDirName = "sniffy"
+ // 取不到用户配置目录时回退到当前工作目录下的 .sniffy-fallback/sniffy。
+ func ConfigDir() (string, error) {
+ 	base, err := os.UserConfigDir()
++	if ProcsHome != "" {
++		base = ProcsHome
++		err = nil
++	}
+ 	if err != nil || base == "" {
+ 		base = ".sniffy-fallback"
+ 	}
+@@ -71,6 +78,10 @@ func CertificatesDir() (string, error) {
+ // 取不到用户缓存目录时回退到当前工作目录下的 .sniffy-fallback/sniffy。
+ func CacheDir() (string, error) {
+ 	base, err := os.UserCacheDir()
++	if ProcsHome != "" {
++		base = filepath.Join(ProcsHome, "cache")
++		err = nil
++	}
+ 	if err != nil || base == "" {
+ 		base = ".sniffy-fallback"
+ 	}
+diff --git a/internal/sysproxy/sysproxy_windows.go b/internal/sysproxy/sysproxy_windows.go
+index af3d7e8..ac9e4da 100644
+--- a/internal/sysproxy/sysproxy_windows.go
++++ b/internal/sysproxy/sysproxy_windows.go
+@@ -24,7 +24,8 @@ const proxyOverride = "localhost;127.0.0.1;<local>"
+ 
+ // autoDetectMark 是本程序关掉「自动检测设置」时在 internetSettingsPath 下留的记号,撤销时据此恢复。记号存在
+ // 注册表里,程序崩溃退出后,下次撤销照样能恢复。
+-const autoDetectMark = "SniffyAutoDetect"
++// Modified by Procs to keep the WinINet recovery marker separate.
++const autoDetectMark = "ProcsAutoDetect"
+ 
+ // proxyTypeAutoDetect 是 WinINet 连接标志里的「自动检测设置」(PROXY_TYPE_AUTO_DETECT)。
+ const proxyTypeAutoDetect = 0x8
