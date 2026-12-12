@@ -34,7 +34,7 @@ class _HealthState extends State<NetworkHealthPage>
   final nodeSearch = TextEditingController();
   final appSearch = TextEditingController();
   final selectedNodes = <String>{};
-  Json local = {}, apps = {}, link = {};
+  Json local = {}, apps = {}, link = {}, scenes = {};
   Json? report;
   List<Json> nodes = [];
   List<String> resolvers = ['default'];
@@ -90,6 +90,7 @@ class _HealthState extends State<NetworkHealthPage>
       setState(() {
         local = value['local'] as Json;
         link = value['link'] as Json? ?? {};
+        scenes = value['scenes'] as Json? ?? {};
         nodes = (value['nodes'] as List).cast<Json>();
         resolvers = (value['resolvers'] as List).cast<String>();
         if (!resolvers.contains(dns)) dns = 'default';
@@ -434,6 +435,12 @@ class _HealthState extends State<NetworkHealthPage>
           ],
         ),
       ]),
+      if (scenes.isNotEmpty)
+        _NetworkScenes(
+          api: widget.gateway,
+          data: scenes,
+          onChanged: (v) => setState(() => scenes = v),
+        ),
       if (link.isNotEmpty)
         box([
           const Text('底层网络', style: TextStyle(fontWeight: FontWeight.w600)),
@@ -830,6 +837,7 @@ class _HealthState extends State<NetworkHealthPage>
             d['issue'] ?? (d['addresses'] as List).join('  '),
             style: mono.copyWith(color: d['issue'] == null ? white : red),
           ),
+          if (_maps(d['trace']).isNotEmpty) _DnsSteps(_maps(d['trace'])),
           space,
         ],
         if (dnsRows.length == 2)
@@ -868,5 +876,251 @@ class _HealthState extends State<NetworkHealthPage>
           ),
         ),
     ];
+  }
+}
+
+Future<void> applyNetworkScene(Gateway api, String ticket) async {
+  if (api.remote || ticket.isEmpty) return;
+  await api.post('$_healthPath?scenes=1', {
+    'action': 'apply',
+    'ticket': ticket,
+    'ready': true,
+  });
+}
+
+class _NetworkScenes extends StatefulWidget {
+  const _NetworkScenes({
+    required this.api,
+    required this.data,
+    required this.onChanged,
+  });
+  final Gateway api;
+  final Json data;
+  final ValueChanged<Json> onChanged;
+  @override
+  State<_NetworkScenes> createState() => _NetworkScenesState();
+}
+
+class _NetworkScenesState extends State<_NetworkScenes> {
+  bool saving = false;
+  String problem = '';
+  Json get data => widget.data;
+
+  Future<void> command(
+    String action, {
+    String id = '',
+    String profile = '',
+  }) async {
+    if (saving || widget.api.remote) return;
+    // Keep the exact network and revision shown in the dialog. Never silently
+    // bind the replacement network if the device moved while it was open.
+    final snapshot = data;
+    final captions = <String, String>{
+      'bind': '关联当前网络',
+      'pause': '暂停自动切换',
+      'enable': '开启自动切换',
+      'remove': '取消网络关联',
+      'use': '确认本次切换',
+      'reset': '重置网络关联',
+    };
+    if (action == 'bind') {
+      final picked = await showDialog<Json>(
+        context: context,
+        builder: (c) => SimpleDialog(
+          title: const Text('选择配置库中的配置'),
+          children: [
+            for (final x in (snapshot['profiles'] as List).cast<Json>())
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(c, x),
+                child: Text(
+                  '${x['name']}${x['id'] == snapshot['active'] ? '   ·  当前使用' : ''}',
+                ),
+              ),
+          ],
+        ),
+      );
+      if (!mounted || picked == null) return;
+      id = picked['id'];
+      profile = picked['name'];
+    }
+    final weak = snapshot['manual'] == true;
+    final desc = switch (action) {
+      'bind' =>
+        '将当前${snapshot['kind']}网络关联到“$profile”。已有的本网络关联将被替换。${weak ? '网络特征可能重合，每次切换都需确认。' : '开启后，匹配到此网络时会使用这份配置。'}',
+      'enable' =>
+        '下次进入已关联的网络或重启应用时，使用对应配置。当前网络也会参与匹配。无法可靠区分的网络需手动确认。不会启动代理、TUN 或抓包。',
+      'pause' => '保留关联记录，停止后续自动切换。当前配置不受影响。',
+      'remove' => '取消与“$profile”的关联，保留配置库中的原配置。',
+      'use' => '请确认当前网络属于“$profile”。返回主界面后才会切换，未保存草稿将阻止自动切换。',
+      _ => '删除本机所有关联并关闭自动切换。配置库和当前配置不受影响。',
+    };
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('${captions[action]}？'),
+        scrollable: true,
+        content: Text(desc),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('确认'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || yes != true) return;
+    setState(() {
+      saving = true;
+      problem = '';
+    });
+    try {
+      final Json updated = await widget.api.post('$_healthPath?scenes=1', {
+        'action': action,
+        'id': id,
+        'version': snapshot['version'],
+        'revision': snapshot['revision'],
+        'network': snapshot['network'],
+        'confirm': true,
+      });
+      if (mounted) widget.onChanged(updated);
+    } catch (_) {
+      if (mounted) setState(() => problem = '操作未完成。请刷新并确认当前网络、配置及本机存储权限。');
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = data['enabled'] == true;
+    final current = data['current'] as String? ?? '';
+    final valid = data['network'] != '';
+    final items = (data['items'] as List? ?? []).cast<Json>();
+    return box([
+      Row(
+        children: [
+          const Expanded(
+            child: Text('网络场景', style: TextStyle(fontWeight: FontWeight.w600)),
+          ),
+          Text(
+            enabled
+                ? '自动切换已开启'
+                : items.isEmpty
+                ? '默认关闭'
+                : '已暂停',
+            style: TextStyle(fontSize: 12, color: enabled ? mint : muted),
+          ),
+        ],
+      ),
+      space,
+      if (data['damaged'] != true) ...[
+        Text(
+          !valid
+              ? '当前网络无法识别。请连接稳定的 Wi-Fi 或有线网络并刷新。'
+              : '${data['kind']}  ·  ${current.isEmpty ? '当前网络未关联' : '当前网络已关联'}',
+          style: const TextStyle(fontSize: 14),
+        ),
+        space,
+        Text(
+          Platform.isAndroid
+              ? '通过网关、网段和路由器特征识别。不会申请定位权限。仅有常见私网信息时，需在这里确认每次切换。'
+              : '根据 Windows 网络标识和默认网关识别。临时 IP 变化不会触发切换，网关变化后可能需要重新关联。',
+          style: compact,
+        ),
+        const Text('关联仅加密保存在本机，不随配置备份迁移。当前有草稿时暂缓切换。', style: compact),
+      ],
+      if ((data['message'] ?? '') != '')
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Text(
+            data['message'],
+            style: const TextStyle(fontSize: 13, color: cyan),
+          ),
+        ),
+      if (problem.isNotEmpty) Text(problem, style: const TextStyle(color: red)),
+      if (saving) const LinearProgressIndicator(),
+      space,
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          if (data['damaged'] == true)
+            OutlinedButton(
+              onPressed: saving ? null : () => command('reset'),
+              child: const Text('重置网络关联'),
+            )
+          else ...[
+            OutlinedButton(
+              onPressed:
+                  saving || !valid || items.length >= 32 && current.isEmpty
+                  ? null
+                  : () => command('bind'),
+              child: Text(current.isEmpty ? '关联当前网络' : '更换关联配置'),
+            ),
+            if (items.isNotEmpty)
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () => command(enabled ? 'pause' : 'enable'),
+                child: Text(enabled ? '暂停自动切换' : '开启自动切换'),
+              ),
+          ],
+        ],
+      ),
+      for (final item in items) ...[
+        space,
+        divider,
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${item['kind']}  ·  ${item['id'] == current ? '当前网络' : '场景 ${item['id'].toString().substring(0, 4).toUpperCase()}'}${item['manual'] == true ? '  ·  需要确认' : ''}',
+                    style: compact,
+                  ),
+                  Text(
+                    item['name'],
+                    style: TextStyle(
+                      color: item['missing'] == true ? red : white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              onPressed: saving
+                  ? null
+                  : () => command(
+                      'remove',
+                      id: item['id'],
+                      profile: item['name'],
+                    ),
+              tooltip: '取消网络关联',
+              icon: const Icon(Icons.link_off),
+            ),
+          ],
+        ),
+        if (enabled &&
+            item['id'] == current &&
+            item['profile'] != data['active'] &&
+            item['missing'] != true &&
+            data['pending'] != true)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: saving
+                  ? null
+                  : () => command('use', id: item['id'], profile: item['name']),
+              child: const Text('确认本次切换'),
+            ),
+          ),
+      ],
+    ]);
   }
 }

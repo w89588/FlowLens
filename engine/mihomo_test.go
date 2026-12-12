@@ -198,7 +198,7 @@ func TestMihomoDNSQuery(t *testing.T) {
 	for domain, status := range map[string]int{"example.test": 200, "https://test.invalid": 400, "127.0.0.1": 400, "a.example,b.example": 400, "a.test:443": 400, "a..test": 400} {
 		data, _ := json.Marshal(map[string]string{"domain": domain})
 		w := httptest.NewRecorder()
-		queryDNS(w, httptest.NewRequest("POST", "/procs/dns-test", strings.NewReader(string(data))), func(ctx context.Context, s string) ([]netip.Addr, error) {
+		e.queryDNS(w, httptest.NewRequest("POST", "/procs/dns-test", strings.NewReader(string(data))), func(ctx context.Context, s string) ([]netip.Addr, error) {
 			if _, ok := ctx.Deadline(); !ok || s != "example.test" {
 				t.Fatal("invalid lookup accepted")
 			}

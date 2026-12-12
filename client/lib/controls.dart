@@ -297,6 +297,18 @@ extension _Controls on _Desk {
         children: [
           heading('代理组'),
           const Spacer(),
+          if (!remote && mobile)
+            IconButton(
+              onPressed: openSmartRouting,
+              icon: const Icon(Icons.auto_graph_rounded),
+              tooltip: '智能选路',
+            )
+          else if (!remote)
+            TextButton.icon(
+              onPressed: openSmartRouting,
+              icon: const Icon(Icons.auto_graph_rounded),
+              label: const Text('智能选路'),
+            ),
           if (mobile)
             IconButton(
               onPressed: openTopology,
@@ -309,11 +321,18 @@ extension _Controls on _Desk {
               icon: const Icon(Icons.account_tree_outlined),
               label: const Text('策略拓扑'),
             ),
-          TextButton.icon(
-            onPressed: () => selectPage(2),
-            icon: const Icon(Icons.cloud_download_outlined),
-            label: const Text('Mihomo 配置'),
-          ),
+          if (mobile)
+            IconButton(
+              onPressed: () => selectPage(2),
+              icon: const Icon(Icons.cloud_download_outlined),
+              tooltip: 'Mihomo 配置',
+            )
+          else
+            TextButton.icon(
+              onPressed: () => selectPage(2),
+              icon: const Icon(Icons.cloud_download_outlined),
+              label: const Text('Mihomo 配置'),
+            ),
         ],
       ),
       if (groups.isNotEmpty) batchControls(groups),

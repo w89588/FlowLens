@@ -6,6 +6,9 @@ import 'package:procs/main.dart';
 class _Apps extends Gateway {
   _Apps() : super(Uri.parse('http://127.0.0.1:1'), 'test');
   final writes = <Json>[];
+  String? ticket;
+  String library = 'R';
+  final scenes = <Json>[];
   Json active = {
     'profileId': '1',
     'profileName': '工作',
@@ -37,7 +40,8 @@ class _Apps extends Gateway {
           'port': 17891,
           'mode': 'rule',
           'capture': capture,
-          'libraryRevision': 'R',
+          'libraryRevision': library,
+          if (ticket != null) 'sceneTicket': ticket,
           'subscriptionNotice': <String, dynamic>{
             'message': '订阅将在 3 天内到期',
             'others': 0,
@@ -58,6 +62,13 @@ class _Apps extends Gateway {
         if ((body as Json?)?['action'] == 'processes') return ['demo.exe'];
         return <Json>[];
       case '/procs/network-health':
+        if (path.endsWith('?scenes=1')) {
+          scenes.add(body as Json);
+          library = 'R2';
+          ticket = null;
+          active = {...active, 'revision': 'v2', 'profileName': '已切换场景'};
+          return true;
+        }
         return <String, dynamic>{
           'apps': <Json>[
             {'app': 'sample.exe'},
@@ -97,6 +108,38 @@ Future<void> _tap(WidgetTester t, String text) async {
 }
 
 void main() {
+  testWidgets(
+    'A scene waits for a dialog and refreshes the active configuration once',
+    (t) async {
+      final g = await _open(t, 1120);
+      await _tap(t, '按应用分流与抓包');
+      await _tap(t, '添加应用');
+      g.ticket = 'stable-test';
+      await t.pump(const Duration(seconds: 3));
+      await t.pumpAndSettle();
+      expect(g.scenes, isEmpty);
+      await _tap(t, '取消');
+      await t.pump(const Duration(seconds: 2));
+      await t.pumpAndSettle();
+      await _tap(t, '概览');
+      expect(find.text('已切换场景'), findsOneWidget);
+      expect(g.scenes, [
+        {'action': 'apply', 'ticket': 'stable-test', 'ready': true},
+      ]);
+      expect(g.capture['mode'], 'off');
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('A capture window cannot apply pending network scenes', (
+    t,
+  ) async {
+    final g = await _open(t, 490, capture: true);
+    g.ticket = 'reserved';
+    await t.pump(const Duration(seconds: 3));
+    await t.pumpAndSettle();
+    expect(g.scenes, isEmpty);
+    await t.pumpWidget(const SizedBox());
+  });
   for (final w in [360.0, 1250.0]) {
     testWidgets(
       'Batch per-application draft is independent of capture and the source at $w',
@@ -114,6 +157,10 @@ void main() {
         await _tap(t, '保存到草稿');
         expect(g.writes, isEmpty);
         expect(find.text('app.exe'), findsOneWidget);
+        g.ticket = 'do-not-apply';
+        await t.pump(const Duration(seconds: 3));
+        await t.pumpAndSettle();
+        expect(g.scenes, isEmpty);
         await _tap(t, '预检');
         expect(g.writes.single['checkOnly'], true);
         expect((g.writes.first['changes'] as Json).keys, ['app-policies']);

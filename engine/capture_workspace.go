@@ -34,6 +34,7 @@ type captureWorkspace struct {
 }
 type captureSettings struct {
 	Archive  bool             `json:"archive"`
+	Book     requestBook      `json:"requestBook,omitempty"`
 	Policy   archivePolicy    `json:"policy"`
 	Projects []captureProject `json:"projects"`
 }
@@ -45,6 +46,9 @@ type captureProject struct {
 }
 type workspaceRequest struct {
 	ctx                context.Context
+	Template           *requestTemplate
+	Environment        *requestEnvironment
+	EnvironmentID      string
 	Action, Name, Key  string
 	ID, Group, Search  string
 	Anchor, Cursor     string
@@ -206,6 +210,10 @@ func (e *Engine) workspaceCommand(q workspaceRequest) (any, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	settings := c.settings
+	switch q.Action {
+	case "collections", "request-save", "request-delete", "env-save", "env-delete", "request-preview":
+		return e.requestBookCommand(q, settings)
+	}
 	settings.Projects = slices.Clone(settings.Projects)
 	q.Name = strings.TrimSpace(q.Name)
 	idx := slices.IndexFunc(settings.Projects, func(p captureProject) bool { return p.Name == q.Name })

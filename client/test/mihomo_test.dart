@@ -88,7 +88,25 @@ class _ConfigMock extends Gateway {
         return {
           'domain': (body as Json)['domain'],
           'elapsedMs': 3,
-          'answers': ['192.0.2.9'],
+          'answers': ['192.0.2.9', '2001:db8::1'],
+          'source': 'mihomo',
+          'trace': <Json>[
+            {
+              'type': 'A',
+              'outcome': 'ok',
+              'cached': false,
+              'server': 'DoH  dns.example:8443',
+              'ms': 2.534,
+              'ttl': 46,
+            },
+            {
+              'type': 'AAAA',
+              'outcome': 'ok',
+              'cached': true,
+              'ms': 0,
+              'ttl': 5,
+            },
+          ],
         };
       case '/procs/config':
         if (method == 'GET') return active;
@@ -474,6 +492,13 @@ void main() {
     await t.enterText(find.byType(TextFormField), 'example.test');
     await _press(t, '开始解析');
     expect(find.textContaining('192.0.2.9'), findsOneWidget);
+    expect(find.text('2001:db8::1'), findsOneWidget);
+    expect(find.text('DoH  dns.example:8443'), findsOneWidget);
+    expect(find.text('TTL 46 秒'), findsOneWidget);
+    expect(find.text('命中缓存'), findsOneWidget);
+    await t.enterText(find.byType(TextFormField), 'changed.test');
+    await t.pumpAndSettle();
+    expect(find.text('DoH  dns.example:8443'), findsNothing);
     await _press(t, '关闭');
     await t.ensureVisible(find.text('备用解析服务器'));
     await t.pumpAndSettle();

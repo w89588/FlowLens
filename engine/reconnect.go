@@ -14,6 +14,8 @@ import (
 // A passive observation, never an internet reachability claim. The default
 // route and DNS fingerprint remain in memory and are not returned to the UI.
 type linkObservation struct {
+	scene                   [32]byte
+	manual                  bool
 	known, online, external bool
 	kind                    string
 	identity                [32]byte
@@ -99,6 +101,7 @@ func (e *Engine) observeLink(now time.Time, next linkObservation, force bool) {
 	if e.lifecycle != nil && e.lifecycle.Err() != nil {
 		return
 	}
+	e.health.scenes.observe(now, next, e.library)
 	if e.health.link.observe(now, next, force) {
 		iface.FlushCache()
 		// The pinned core includes policy-only upstreams, bootstrap caches and
@@ -108,6 +111,10 @@ func (e *Engine) observeLink(now time.Time, next linkObservation, force bool) {
 }
 
 func (e *Engine) startReconnect(ctx context.Context) {
+	e.mu.Lock()
+	e.loadScenes()
+	e.health.scenes.observe(time.Now(), e.health.link.last, e.library)
+	e.mu.Unlock()
 	e.watchLink(ctx)
 }
 

@@ -15,6 +15,7 @@ import (
 )
 
 type linkAdapter struct {
+	network          windows.GUID
 	index            uint32
 	metric4, metric6 uint32
 	kind, signature  string
@@ -34,6 +35,7 @@ func selectLink(adapters map[uint32]linkAdapter, routes []linkRoute, ownTun bool
 	var cost [2]uint64
 	var best [2]uint32
 	var chosen [2]string
+	var gateways [2]windows.RawSockaddrInet
 	for _, a := range adapters {
 		if a.ours && !ownTun || a.tunnel && !a.ours {
 			snapshot.external = true
@@ -59,12 +61,16 @@ func selectLink(adapters map[uint32]linkAdapter, routes []linkRoute, ownTun bool
 			continue
 		}
 		cost[family], best[family] = score, r.index
+		gateways[family] = r.gateway
 		chosen[family] = fmt.Sprint(r.index, "/", r.gateway, "/", a.signature)
 	}
-	for _, idx := range best {
+	for family, idx := range best {
 		if idx != 0 {
 			snapshot.online = true
 			snapshot.kind = adapters[idx].kind
+			if guid := adapters[idx].network; guid != (windows.GUID{}) {
+				snapshot.scene = sha256.Sum256([]byte(fmt.Sprint("windows:", guid.String(), ":", snapshot.kind, ":", gateways[family])))
+			}
 			break
 		}
 	}
@@ -101,7 +107,7 @@ func readLink(ownTun bool) linkObservation {
 		}
 		label := windows.UTF16PtrToString(a.FriendlyName)
 		fields := strings.ToLower(label + " " + windows.UTF16PtrToString(a.Description))
-		u := linkAdapter{index: a.IfIndex, metric4: a.Ipv4Metric, metric6: a.Ipv6Metric, kind: "其他网络", ours: strings.EqualFold(label, "Procs")}
+		u := linkAdapter{network: a.NetworkGuid, index: a.IfIndex, metric4: a.Ipv4Metric, metric6: a.Ipv6Metric, kind: "其他网络", ours: strings.EqualFold(label, "Procs")}
 		switch a.IfType {
 		case windows.IF_TYPE_IEEE80211:
 			u.kind = "Wi-Fi"
@@ -276,4 +282,25 @@ func (e *Engine) handleObservation(now time.Time, s linkObservation, force bool)
 	}
 	r.message = ""
 	r.retry = false
+}
+
+func (e *Engine) sceneLinkCurrent() bool {
+	now := readLink(e.tunActive())
+	return now.known && now.online && !now.external && now.scene == e.health.scenes.current
+}
+func (e *Engine) sceneProxySafe() bool {
+	r := &e.resident
+	if r.displaced || r.stopPending || r.recovery {
+		return false
+	}
+	if e.platform.system {
+		owned, err := e.checkSystemOwnership()
+		return err == nil && owned
+	}
+	v, err := e.proxyStore().read()
+	if err != nil {
+		return false
+	}
+	pac := v.Values["AutoConfigURL"]
+	return (v.Enabled == nil || *v.Enabled == 0) && (pac == nil || strings.TrimSpace(*pac) == "")
 }

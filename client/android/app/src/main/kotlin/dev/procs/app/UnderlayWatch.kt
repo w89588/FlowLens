@@ -9,6 +9,9 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import mobile.Mobile
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.security.MessageDigest
 
 /**
  * The Go engine lives for the application process, independently of Flutter's
@@ -34,8 +37,37 @@ internal object UnderlayWatch {
         val validated: Boolean,
         val routes: Int,
         val addresses: Int,
-        val dns: String
+        val dns: String,
+        val scene: String
     )
+
+    // No location/Wi-Fi permission is requested. DHCP addresses assigned to
+    // this phone are masked before hashing. Common private IPv4 subnets
+    // cannot identify a Wi-Fi network and require confirmation on each visit.
+    private fun sceneKey(kind: String, p: LinkProperties): String {
+        if (kind != "wifi" && kind != "ethernet") return ""
+        val gateways = p.routes.filter { it.isDefaultRoute }.mapNotNull { it.gateway }
+            .filterNot { it.isAnyLocalAddress || it.isLoopbackAddress }
+        if (gateways.isEmpty()) return ""
+        val v4 = p.linkAddresses.filter { it.address is Inet4Address && it.prefixLength in 1..30 }
+            .map { android.net.IpPrefix(it.address, it.prefixLength).toString() }.sorted()
+        val routers = gateways.map { it.hostAddress.orEmpty().substringBefore('%') }.sorted()
+        val distinctive = gateways.any { ip ->
+            // A MAC-derived router identifier is substantially more specific
+            // than typical generic link-local router addresses such as ::1.
+            val bytes = ip.address
+            ip is Inet6Address && ip.isLinkLocalAddress &&
+                bytes[11] == 0xff.toByte() && bytes[12] == 0xfe.toByte()
+        }
+        val weakContext = if (distinctive) "" else {
+            val dhcp = if (android.os.Build.VERSION.SDK_INT >= 30) p.dhcpServerAddress?.hostAddress else null
+            val dns = p.dnsServers.mapNotNull { it.hostAddress }.sorted()
+            "$dhcp/$dns"
+        }
+        val key = "$kind|$v4|$routers|$weakContext"
+        val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+        return (if (distinctive) "s" else "m") + digest.joinToString("") { "%02x".format(it) }
+    }
 
     private fun snapshot(): Snapshot {
         val c = caps
@@ -57,7 +89,10 @@ internal object UnderlayWatch {
         // Local comparison only. Never send SSIDs, addresses or routes to UI.
         return Snapshot(network, kind, online,
             c?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
-            p?.routes.hashCode(), p?.linkAddresses.hashCode(), dns)
+            p?.routes.hashCode(), p?.linkAddresses.hashCode(), dns,
+            // Never offer a profile switch while an Android HTTP proxy
+            // or a PAC URL is active, even on an otherwise familiar Wi-Fi.
+            if (online && p.httpProxy == null) sceneKey(kind, p) else "")
     }
 
     private fun publish(force: Boolean) {
@@ -67,7 +102,7 @@ internal object UnderlayWatch {
         last = next
         lastRefresh = SystemClock.elapsedRealtime()
         runCatching { service?.updateUnderlay(next.network.takeIf { next.online && next.kind != "vpn" }) }
-        runCatching { Mobile.networkChanged(next.kind, next.online, next.dns, revision) }
+        runCatching { Mobile.networkChanged(next.kind, next.online, next.dns, revision, next.scene) }
     }
 
     private val apply = Runnable { publish(false) }

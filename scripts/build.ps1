@@ -22,6 +22,9 @@ if (!$SkipTests) {
     Assert-ProcsSuccess
     go test -mod=readonly -tags=with_gvisor -count=1 -timeout=90s -run TestProcsPreflightSettings github.com/metacubex/mihomo/hub/executor
     Assert-ProcsSuccess
+    # The scoped DNS diagnostic hook must preserve existing cache and singleflight semantics.
+    go test -mod=readonly -tags=with_gvisor -count=1 -timeout=90s -run 'Test(LookupReportsInitiator|UnlabeledQuery|FailedExchangeDrops|CallersSharing|ServeMsgReports|AnswersThatSkip|ClearAll)' github.com/metacubex/mihomo/dns
+    Assert-ProcsSuccess
     go test -mod=readonly -tags=with_gvisor -count=1 -timeout=120s ./...
     Assert-ProcsSuccess
 }

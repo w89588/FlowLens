@@ -977,6 +977,11 @@ extension _Traffic on _Desk {
                 icon: const Icon(Icons.replay, size: 18),
                 label: const Text('编辑重发'),
               ),
+              if (!remote)
+                TextButton(
+                  onPressed: () => _openRequests(create: true),
+                  child: const Text('存为模板'),
+                ),
               TextButton(
                 onPressed: () => copyCurl(id),
                 child: const Text('复制 cURL'),

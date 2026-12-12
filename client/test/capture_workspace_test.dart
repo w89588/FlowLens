@@ -15,6 +15,8 @@ class _WorkspaceGateway extends Gateway {
   int overflow = 0;
   final reads = <String>[];
   Json request = {}, response = {}, image = {};
+  final sends = <Json>[], templates = <Json>[], environments = <Json>[];
+  bool compare = false;
   Future<Json> Function(Json)? onQuery, onClean;
   Json message(String id) => {
     'id': id,
@@ -26,7 +28,19 @@ class _WorkspaceGateway extends Gateway {
       'body': '{"fixture":"$id"}',
       ...request,
     },
-    'response': {'status': 200, 'size': 200, ...response},
+    'response': {
+      'status': 200,
+      'size': 200,
+      ...response,
+      if (compare) ...{
+        'body':
+            '{"item":"$id","access_token":"private-$id","nested":{"password":"hidden-$id"}}',
+        'headers': {
+          'Set-Cookie': 'danger-$id',
+          'Content-Type': 'application/json',
+        },
+      },
+    },
   };
   Json get stream => {
     'id': 's1',
@@ -71,6 +85,9 @@ class _WorkspaceGateway extends Gateway {
         ];
       case '/api/sessions':
         return <Json>[message('one'), message('two')];
+      case '/api/compose':
+        sends.add(body as Json);
+        return {'flowId': sends.length == 1 ? 'one' : 'two'};
       case '/api/sessions/one':
         return message('one');
       case '/api/sessions/one/body':
@@ -84,6 +101,28 @@ class _WorkspaceGateway extends Gateway {
       case '/procs/workspace':
         final r = body as Json?;
         if (r != null) commands.add(r);
+        if (r?['action'] == 'request-save') {
+          templates.add({...r!['template'], 'id': 'saved'});
+        }
+        if (r?['action'] == 'env-save') {
+          environments.add({...r!['environment'], 'id': 'env'});
+        }
+        if ([
+          'collections',
+          'request-save',
+          'env-save',
+        ].contains(r?['action'])) {
+          return <String, dynamic>{
+            'requests': templates,
+            'environments': environments,
+          };
+        }
+        if (r?['action'] == 'request-preview') {
+          return <String, dynamic>{
+            'url': 'https://unit.test/v2/items',
+            'method': 'GET',
+          };
+        }
         if (r?['action'] == 'enable') enabled = r!['enabled'];
         if (r?['action'] == 'policy') archive = r!['policy'];
         if (r?['action'] == 'favorite') {
@@ -478,6 +517,108 @@ void main() {
     await t.pumpAndSettle();
     expect(api.commands.where((q) => q['action'] == 'clean').length, 1);
     expect(find.textContaining('已停止清理'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('本机集合从捕获仅提取站点与方法，保存不触发重发', (t) async {
+    final api = await _open(
+      t,
+      1400,
+      _WorkspaceGateway()
+        ..request = {
+          'url': 'https://private:pw@one.test/login/secret?access_token=private#auth',
+          'body': 'private-body',
+          'headers': {'Authorization': 'private', 'Cookie': 'cookie'},
+        },
+    );
+    await _press(t, 'HTTP');
+    await _tap(t, find.textContaining('one.test/login'));
+    await _press(t, '请求集合');
+    await _press(t, '从当前请求创建');
+    await t.enterText(find.byKey(const ValueKey('book-name')), '测试站点');
+    await _press(t, '保存模板');
+    expect(api.sends, isEmpty);
+    expect(api.templates.single, {
+      'name': '测试站点',
+      'url': 'https://one.test/',
+      'method': 'GET',
+      'group': '默认分组',
+      'id': 'saved',
+    });
+    expect(api.commands.toString(), isNot(contains('private')));
+    await t.pumpWidget(const SizedBox());
+  });
+  for (final width in [320.0, 360.0]) {
+    testWidgets('小屏 $width 新建环境、预览取消、逐次确认及响应差异脱敏', (t) async {
+      final api = await _open(
+        t,
+        width,
+        _WorkspaceGateway()
+          ..compare = true
+          ..templates.add({
+            'id': 'req',
+            'group': '测试',
+            'name': '列表',
+            'url': '{{baseUrl}}/{{version}}/items',
+            'method': 'GET',
+          }),
+      );
+      await _press(t, '请求集合');
+      await _tap(t, find.byTooltip('新建环境'));
+      await t.enterText(find.byKey(const ValueKey('book-name')), '测试环境');
+      await t.enterText(
+        find.byKey(const ValueKey('book-baseUrl')),
+        'https://unit.test',
+      );
+      await t.enterText(find.byKey(const ValueKey('book-version')), 'v2');
+      await _press(t, '保存环境');
+      expect(api.environments.single['baseUrl'], 'https://unit.test');
+      expect(api.sends, isEmpty);
+      await _press(t, '预览');
+      expect(api.commands.last['environmentID'], 'env');
+      expect(find.text('GET  https://unit.test/v2/items'), findsOneWidget);
+      await _press(t, '取消');
+      expect(api.sends, isEmpty);
+      for (final i in [1, 2]) {
+        await _press(t, '预览');
+        await _press(t, '发送一次');
+        expect(api.sends.length, i);
+        expect(api.sends.last, {
+          'url': 'https://unit.test/v2/items',
+          'method': 'GET',
+          'headers': [],
+          'body': '',
+          'viaPipeline': true,
+        });
+      }
+      await _press(t, '比较最近两次响应');
+      expect(find.text('响应对比'), findsOneWidget);
+      expect(find.text('响应/body/item'), findsOneWidget);
+      expect(find.textContaining('private-'), findsNothing);
+      expect(find.textContaining('danger-'), findsNothing);
+      expect(find.textContaining('hidden-'), findsNothing);
+      expect(api.sends.length, 2);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('320 宽详情直接创建模板，返回后只比较选中的响应', (t) async {
+    final api = await _open(t, 320, _WorkspaceGateway()..compare = true);
+    await _press(t, 'HTTP');
+    await _press(t, 'https://one.test/status');
+    await _press(t, '存为模板');
+    expect(find.textContaining('仅提取方法和站点'), findsOneWidget);
+    await _press(t, '取消');
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tapAt(const Offset(8, 8));
+    await t.pumpAndSettle();
+    await _press(t, '多选');
+    await _press(t, '全选');
+    await _press(t, '只比较响应');
+    expect(find.text('响应/body/item'), findsOneWidget);
+    expect(find.textContaining('private-'), findsNothing);
+    expect(api.sends, isEmpty);
     await t.pumpWidget(const SizedBox());
   });
 }

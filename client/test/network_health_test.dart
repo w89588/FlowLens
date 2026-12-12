@@ -12,6 +12,7 @@ class _Local extends Gateway {
       );
   final requests = <Json>[];
   int reads = 0;
+  Json? scenes;
   @override
   Future<dynamic> read(
     String path, {
@@ -22,6 +23,22 @@ class _Local extends Gateway {
     if (method == 'POST') {
       final b = body as Json;
       requests.add(b);
+      if (path.endsWith('?scenes=1') && scenes != null) {
+        if (b['action'] == 'bind') {
+          scenes!['current'] = 'abcd';
+          scenes!['items'] = [
+            {
+              'id': 'abcd',
+              'kind': 'Wi-Fi',
+              'manual': true,
+              'profile': b['id'],
+              'name': 'Travel',
+            },
+          ];
+        }
+        if (b['action'] == 'enable') scenes!['enabled'] = true;
+        return scenes;
+      }
       if (path == '/procs/resident') return {};
       return {
         'domain': 'example.com',
@@ -68,6 +85,7 @@ class _Local extends Gateway {
       };
     }
     return {
+      if (scenes != null) 'scenes': scenes,
       'link': {
         'kind': 'Wi-Fi',
         'status': '默认网络可用',
@@ -110,12 +128,13 @@ Future<_Local> _show(
   bool remote = false,
   bool prefill = false,
   double width = 390,
+  Json? scenes,
 }) async {
   t.view.devicePixelRatio = 1;
   t.view.physicalSize = Size(width, 820);
   addTearDown(t.view.resetPhysicalSize);
   addTearDown(t.view.resetDevicePixelRatio);
-  final api = _Local(remote: remote);
+  final api = _Local(remote: remote)..scenes = scenes;
   addTearDown(() => api.client.close(force: true));
   await t.pumpWidget(
     MaterialApp(
@@ -139,6 +158,63 @@ Future<void> press(WidgetTester t, String text) async {
 }
 
 void main() {
+  testWidgets('scene binding and activation require distinct approvals', (
+    t,
+  ) async {
+    final api = await _show(
+      t,
+      scenes: {
+        'enabled': false,
+        'version': 'v1',
+        'network': 'n1',
+        'kind': 'Wi-Fi',
+        'revision': 'r1',
+        'active': 'p1',
+        'manual': true,
+        'items': [],
+        'profiles': [
+          {'id': 'p1', 'name': 'Main'},
+          {'id': 'p2', 'name': 'Travel'},
+        ],
+      },
+    );
+    await press(t, '关联当前网络');
+    await press(t, 'Travel');
+    expect(find.textContaining('每次切换都需确认'), findsOneWidget);
+    await press(t, '取消');
+    expect(api.requests, isEmpty);
+    await press(t, '关联当前网络');
+    await press(t, 'Travel');
+    await press(t, '确认');
+    expect(api.requests.single, {
+      'action': 'bind',
+      'id': 'p2',
+      'network': 'n1',
+      'confirm': true,
+      'version': 'v1',
+      'revision': 'r1',
+    });
+    expect(find.text('已暂停'), findsOneWidget);
+    await press(t, '开启自动切换');
+    await press(t, '确认');
+    expect(api.requests.last['action'], 'enable');
+    expect(find.text('确认本次切换'), findsOneWidget);
+    expect(find.text('暂停自动切换'), findsOneWidget);
+    expect(find.byTooltip('取消网络关联'), findsOneWidget);
+    await applyNetworkScene(api, '');
+    expect(api.requests, hasLength(2));
+    await applyNetworkScene(api, 'one-time');
+    expect(api.requests.last, {
+      'action': 'apply',
+      'ready': true,
+      'ticket': 'one-time',
+    });
+  });
+  testWidgets('scene activation never leaves this device', (t) async {
+    final api = await _show(t, remote: true);
+    await applyNetworkScene(api, 'secret');
+    expect(api.reads, 0);
+  });
   testWidgets('cancel startup only cancels this retry schedule', (t) async {
     final api = await _show(t);
     await press(t, '取消本次自动恢复');

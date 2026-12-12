@@ -32,6 +32,7 @@ type healthRequest struct {
 
 type healthLookup func(context.Context, string) ([]netip.Addr, error)
 type healthAnswer struct {
+	Trace     []dnsStep    `json:"trace,omitempty"`
 	Resolver  string       `json:"resolver"`
 	Millis    int64        `json:"ms"`
 	Addresses []netip.Addr `json:"addresses,omitempty"`
@@ -151,8 +152,8 @@ func healthResolve(ctx context.Context, role, host string, lookup healthLookup) 
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	start := time.Now()
-	ips, err := lookup(ctx, host)
-	a := healthAnswer{Resolver: role, Millis: time.Since(start).Milliseconds()}
+	ips, steps, err := traceDNS(ctx, host, lookup)
+	a := healthAnswer{Resolver: role, Millis: time.Since(start).Milliseconds(), Trace: steps}
 	if err != nil || len(ips) == 0 || len(ips) > 128 {
 		a.Issue = "解析失败或记录异常"
 		return a

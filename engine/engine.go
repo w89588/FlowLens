@@ -61,6 +61,7 @@ type Engine struct {
 	home, token, addr, warning   string
 	health                       networkHealth
 	topology                     topologyState
+	smart                        smartRouting
 	profile                      Profile
 	library                      profileLibrary
 	timings                      requestTimings
@@ -150,6 +151,7 @@ func New(base string) (*Engine, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	e.cancel = cancel
 	e.lifecycle = ctx
+	e.startSmart(ctx)
 	e.startNetworkHealth(ctx)
 	e.startCaptureWorkspace(ctx)
 	e.watchSessions(ctx)
@@ -247,6 +249,7 @@ func (e *Engine) stopNetwork() error {
 		e.udp.Close()
 		e.udp = nil
 	}
+	e.smartReset()
 	e.proxyPort.Store(0)
 	statistic.DefaultManager.Range(func(t statistic.Tracker) bool { _ = t.Close(); return true })
 	return nil
@@ -321,6 +324,8 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 			status["startup"] = startupEnabled()
 			status["preferredPort"] = e.preferredPort
 			e.residentStatus(status)
+			e.sceneStatus(status)
+			status["smartRevision"] = e.smartRevision()
 		}
 		send(w, status, nil)
 		return
@@ -346,6 +351,9 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		return
 	}
 	switch path {
+	case "/procs/smart-routing":
+		e.smartAPI(w, r)
+		return
 	case "/procs/topology":
 		e.topologyAPI(w, r)
 		return
@@ -524,6 +532,7 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 			}
 		}
 		if err = choose(cmd.Group, cmd.Name); err == nil {
+			e.smartManual(cmd.Group)
 			p := e.profile
 			p.Selections = maps.Clone(e.profile.Selections)
 			if p.Selections == nil {

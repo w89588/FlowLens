@@ -3,7 +3,8 @@ part of 'main.dart';
 extension _DnsActions on _MihomoState {
   Future<void> testDns() async {
     if (widget.gateway.remote) return;
-    String domain = '', result = '';
+    String domain = '', issue = '';
+    Json? result;
     bool checking = false;
     await showDialog<void>(
       context: context,
@@ -12,22 +13,22 @@ extension _DnsActions on _MihomoState {
           Future<void> lookup() async {
             if (checking) return;
             if (domain.trim().isEmpty) {
-              refresh(() => result = '请先填写域名。');
+              refresh(() => issue = '请先填写域名。');
               return;
             }
             refresh(() {
               checking = true;
-              result = '';
+              issue = '';
+              result = null;
             });
             try {
               final Json data = await widget.gateway.post('/procs/dns-test', {
                 'domain': domain.trim(),
               });
               if (!c.mounted) return;
-              result =
-                  '${data['domain']} · ${data['elapsedMs']} ms\n${_strings(data['answers']).join('\n')}';
+              result = data;
             } catch (e) {
-              result = e.toString().replaceFirst('Exception: ', '');
+              issue = e.toString().replaceFirst('Exception: ', '');
             } finally {
               if (c.mounted) refresh(() => checking = false);
             }
@@ -38,13 +39,13 @@ extension _DnsActions on _MihomoState {
             scrollable: true,
             title: const Text('DNS 测试'),
             content: SizedBox(
-              width: 450,
+              width: 518,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
-                    '查询使用当前生效的解析设置，可能命中缓存。尚未应用的草稿不会参与测试。',
+                    '仅测试当前生效的配置。点击开始后会查询此域名，可能使用系统 DNS，不会应用草稿。',
                     style: compact,
                   ),
                   space,
@@ -57,14 +58,23 @@ extension _DnsActions on _MihomoState {
                       labelText: '待解析域名',
                       hintText: 'example.com',
                     ),
-                    onChanged: (s) => domain = s,
+                    onChanged: (s) {
+                      domain = s;
+                      if (result != null || issue.isNotEmpty) {
+                        refresh(() {
+                          result = null;
+                          issue = '';
+                        });
+                      }
+                    },
                     onFieldSubmitted: (_) => lookup(),
                   ),
                   if (checking) ...[space, const LinearProgressIndicator()],
-                  if (result.isNotEmpty) ...[
+                  if (issue.isNotEmpty) ...[
                     space,
-                    SelectableText(result, style: mono),
+                    Text(issue, style: const TextStyle(color: red)),
                   ],
+                  if (result case final data?) ...[space, _DnsTestResult(data)],
                 ],
               ),
             ),

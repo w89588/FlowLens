@@ -27,7 +27,7 @@ void main() {
         expect(status['https']['enabled'], false);
         expect(status['preferredPort'], 17891);
         expect(status['startup'], isA<bool>());
-        expect((await g.read('/procs/report'))['version'], '0.10.0');
+        expect((await g.read('/procs/report'))['version'], '0.11.0');
         expect((await g.read('/procs/app-update'))['stage'], 'idle');
         expect(
           (await g.liveEvents().first.timeout(
@@ -36,6 +36,39 @@ void main() {
           'ready',
         );
         final net = await g.read('/procs/network');
+        final smart = await g.read('/procs/smart-routing');
+        expect(smart['enabled'], isNot(true));
+        expect(smart['running'], false);
+        final health = await g.read('/procs/network-health');
+        expect(health['scenes']['enabled'], false);
+        expect(health['scenes']['items'], isEmpty);
+        final env = await g.post('/procs/workspace', {
+          'action': 'env-save',
+          'environment': {
+            'baseUrl': 'https://local.procs.test',
+            'name': '本地测试',
+            'version': 'v2',
+            'locale': 'zh-CN',
+            'page': '2',
+            'pageSize': '20',
+          },
+        });
+        final book = await g.post('/procs/workspace', {
+          'action': 'request-save',
+          'template': {
+            'method': 'GET',
+            'group': '示例',
+            'name': '列表',
+            'url': '{{baseUrl}}/{{version}}/items?page={{page}}',
+          },
+        });
+        final rendered = await g.post('/procs/workspace', {
+          'action': 'request-preview',
+          'id': book['requests'].single['id'],
+          'environmentId': env['environments'].single['id'],
+        });
+        expect(rendered['url'], 'https://local.procs.test/v2/items?page=2');
+        expect(await g.list('/api/sessions'), isEmpty);
         await g.post('/procs/network', {
           ...net['settings'],
           'mtu': 1420,
@@ -49,6 +82,8 @@ void main() {
           'profile': {
             'yaml': '''
 mode: rule
+hosts:
+  local.procs.test: 192.0.2.11
 proxy-groups:
   - {name: SELECT, type: select, proxies: [DIRECT, REJECT]}
 rules:
@@ -63,6 +98,11 @@ rules:
 ''',
           },
         });
+        final localDns = await g.post('/procs/dns-test', {
+          'domain': 'local.procs.test',
+        });
+        expect(localDns['source'], 'hosts');
+        expect(localDns['answers'], ['192.0.2.11']);
         final profile = await g.read('/procs/config');
         expect(profile['rules'][4], 'GEOIP,PRIVATE,DIRECT,no-resolve');
         final checked = await g.post('/procs/config', {
@@ -186,6 +226,11 @@ rules:
         final net = await restarted.read('/procs/network');
         expect(net['settings']['exclude'], ['192.168.1.0/24']);
         expect(net['settings']['mtu'], 1420);
+        final persistedBook = await restarted.post('/procs/workspace', {
+          'action': 'collections',
+        });
+        expect(persistedBook['requests'].single['name'], '列表');
+        expect(persistedBook['environments'].single['name'], '本地测试');
         final current = await restarted.read('/procs/config');
         expect(current['mode'], 'direct');
         expect(current['dns']['nameserver'], ['223.5.5.5']);
@@ -213,6 +258,8 @@ rules:
       final mobileStatus = await g.read('/procs/status');
       expect(mobileStatus['paired'], true);
       expect(mobileStatus.containsKey('libraryRevision'), false);
+      expect(mobileStatus.containsKey('sceneTicket'), false);
+      expect(mobileStatus.containsKey('smartRevision'), false);
       expect(mobileStatus.containsKey('subscriptionNotice'), false);
       expect(await g.list('/api/sessions'), isA<List<Json>>());
       expect(
@@ -233,6 +280,8 @@ rules:
         'workspace',
         'topology',
         'network-health',
+        'dns-test',
+        'smart-routing',
       ]) {
         await expectLater(g.read('/procs/$path'), throwsException);
       }

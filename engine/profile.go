@@ -142,6 +142,7 @@ func (e *Engine) applyLibrary(p Profile, persist bool, library *profileLibrary) 
 			return errors.New("无法保存分流配置，请检查磁盘空间与目录权限")
 		}
 	}
+	e.smartReset()
 	executor.ApplyConfig(cfg, true)
 	e.warning = ""
 	e.profile = p

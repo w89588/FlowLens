@@ -332,7 +332,11 @@ extension _CaptureToolbox on _Desk {
     ];
   }
 
-  Future<void> _compareSelection(List<Json> pair) async {
+  Future<void> _compareSelection(
+    List<Json> pair, {
+    bool responsesOnly = false,
+  }) async {
+    if (responsesOnly && remote) return;
     final version = generation;
     final original = api;
     try {
@@ -345,11 +349,22 @@ extension _CaptureToolbox on _Desk {
           notify('所选请求已不在当前筛选范围');
           return;
         }
+        if (responsesOnly &&
+            (item['response'] == null || item['status'] == 'pending')) {
+          notify('请选中两条已收到完整响应的会话');
+          return;
+        }
       }
       await Navigator.push<void>(
         context,
         MaterialPageRoute(
-          builder: (_) => _CompareRequests(details[0], details[1]),
+          builder: (_) => responsesOnly
+              ? _CompareRequests(
+                  _safeResponse(details[0]),
+                  _safeResponse(details[1]),
+                  responsesOnly: true,
+                )
+              : _CompareRequests(details[0], details[1]),
         ),
       );
     } catch (e) {
@@ -415,6 +430,11 @@ extension _CaptureToolbox on _Desk {
                 icon: const Icon(Icons.history, size: 16),
                 label: const Text('本地历史'),
               ),
+              TextButton.icon(
+                onPressed: working || policy == null ? null : _openRequests,
+                icon: const Icon(Icons.inventory_2_outlined, size: 16),
+                label: const Text('请求集合'),
+              ),
             ],
             TextButton.icon(
               onPressed: data.isEmpty
@@ -477,6 +497,13 @@ extension _CaptureToolbox on _Desk {
                     : null,
                 child: const Text('对比两条请求'),
               ),
+              if (!remote)
+                TextButton(
+                  onPressed: picked.length == 2
+                      ? () => _compareSelection(picked, responsesOnly: true)
+                      : null,
+                  child: const Text('只比较响应'),
+                ),
               if (!remote)
                 TextButton(
                   onPressed: picked.isEmpty
@@ -804,8 +831,9 @@ class _StreamMessagesState extends State<_StreamMessages> {
 }
 
 class _CompareRequests extends StatefulWidget {
-  const _CompareRequests(this.first, this.second);
+  const _CompareRequests(this.first, this.second, {this.responsesOnly = false});
   final Json first, second;
+  final bool responsesOnly;
   @override
   State<_CompareRequests> createState() => _CompareRequestsState();
 }
@@ -842,7 +870,7 @@ class _CompareRequestsState extends State<_CompareRequests> {
       }
     }
 
-    for (final part in ['request', 'response']) {
+    for (final part in [if (!widget.responsesOnly) 'request', 'response']) {
       final content = row[part];
       if (content is Map) {
         final copy = Map.of(content)
@@ -876,7 +904,7 @@ class _CompareRequestsState extends State<_CompareRequests> {
     final size =
         (second['response']?['size'] ?? 0) - (first['response']?['size'] ?? 0);
     return Scaffold(
-      appBar: AppBar(title: const Text('请求对比')),
+      appBar: AppBar(title: Text(widget.responsesOnly ? '响应对比' : '请求对比')),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -902,6 +930,11 @@ class _CompareRequestsState extends State<_CompareRequests> {
               ),
               if (truncated)
                 const Text('仅对比每条会话前 10000 个字段', style: TextStyle(color: red)),
+              if (widget.responsesOnly)
+                const Text(
+                  '比较状态、大小、常用内容头和 JSON 预览。忽略敏感字段、非 JSON 和超大正文。',
+                  style: compact,
+                ),
               space,
               Row(
                 children: [
@@ -917,18 +950,19 @@ class _CompareRequestsState extends State<_CompareRequests> {
                           setState(() => query = s.trim().toLowerCase()),
                     ),
                   ),
-                  gap,
-                  DropdownButton<String>(
-                    value: scope,
-                    onChanged: (s) => setState(() => scope = s!),
-                    items: [
-                      for (final v in const ['', '请求', '响应'])
-                        DropdownMenuItem(
-                          value: v,
-                          child: Text(v.isEmpty ? '全部差异' : v),
-                        ),
-                    ],
-                  ),
+                  if (!widget.responsesOnly) gap,
+                  if (!widget.responsesOnly)
+                    DropdownButton<String>(
+                      value: scope,
+                      onChanged: (s) => setState(() => scope = s!),
+                      items: [
+                        for (final v in const ['', '请求', '响应'])
+                          DropdownMenuItem(
+                            value: v,
+                            child: Text(v.isEmpty ? '全部差异' : v),
+                          ),
+                      ],
+                    ),
                 ],
               ),
               space,
@@ -955,6 +989,21 @@ class _CompareRequestsState extends State<_CompareRequests> {
                               Row(
                                 children: [
                                   Expanded(child: Text(key, style: compact)),
+                                  if (widget.responsesOnly)
+                                    Text(
+                                      !a.containsKey(key)
+                                          ? '新增'
+                                          : !b.containsKey(key)
+                                          ? '删除'
+                                          : '变化',
+                                      style: compact.copyWith(
+                                        color: !a.containsKey(key)
+                                            ? mint
+                                            : !b.containsKey(key)
+                                            ? red
+                                            : cyan,
+                                      ),
+                                    ),
                                   IconButton(
                                     tooltip: '复制此项差异',
                                     icon: const Icon(Icons.copy, size: 16),

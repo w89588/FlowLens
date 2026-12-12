@@ -453,3 +453,171 @@ index 138e95d..430b1b4 100644
  		r.ResetConnection()
  	}
  }
+diff --git a/adapter/outboundgroup/selector.go b/adapter/outboundgroup/selector.go
+index 0e0e318..ce85223 100644
+--- a/adapter/outboundgroup/selector.go
++++ b/adapter/outboundgroup/selector.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 	"encoding/json"
+ 	"errors"
++	"sync"
+ 
+ 	C "github.com/metacubex/mihomo/constant"
+ 	P "github.com/metacubex/mihomo/constant/provider"
+@@ -15,9 +16,10 @@ type SelectorOption struct {
+ 
+ type Selector struct {
+ 	*GroupBase
+-	disableUDP bool
+-	selected   string
+-	testUrl    string
++	disableUDP  bool
++	selectionMu sync.RWMutex
++	selected    string
++	testUrl     string
+ }
+ 
+ // DialContext implements C.ProxyAdapter
+@@ -83,7 +85,7 @@ func (s *Selector) Now() string {
+ func (s *Selector) Set(name string) error {
+ 	for _, proxy := range s.GetProxies(false) {
+ 		if proxy.Name() == name {
+-			s.selected = name
++			s.ForceSet(name)
+ 			return nil
+ 		}
+ 	}
+@@ -92,7 +94,9 @@ func (s *Selector) Set(name string) error {
+ }
+ 
+ func (s *Selector) ForceSet(name string) {
++	s.selectionMu.Lock()
+ 	s.selected = name
++	s.selectionMu.Unlock()
+ }
+ 
+ // Unwrap implements C.ProxyAdapter
+@@ -102,8 +106,11 @@ func (s *Selector) Unwrap(metadata *C.Metadata, touch bool) C.Proxy {
+ 
+ func (s *Selector) selectedProxy(touch bool) C.Proxy {
+ 	proxies := s.GetProxies(touch)
++	s.selectionMu.RLock()
++	selected := s.selected
++	s.selectionMu.RUnlock()
+ 	for _, proxy := range proxies {
+-		if proxy.Name() == s.selected {
++		if proxy.Name() == selected {
+ 			return proxy
+ 		}
+ 	}
+diff --git a/dns/patch.go b/dns/patch.go
+index 5ae0adf..678e137 100644
+--- a/dns/patch.go
++++ b/dns/patch.go
+@@ -27,6 +27,19 @@ type QueryNotify func(record QueryRecord)
+ 
+ var DefaultQueryNotify QueryNotify
+ 
++type procsQueryKey struct{}
++
++// WithProcsQueryNotify traces only this explicit diagnostic. Do not install a
++// process-wide observer or keep any upstream URLs in the provenance cache.
++func WithProcsQueryNotify(ctx context.Context, fn QueryNotify) context.Context {
++	return context.WithValue(ctx, procsQueryKey{}, fn)
++}
++
++func procsQueryNotify(ctx context.Context) QueryNotify {
++	fn, _ := ctx.Value(procsQueryKey{}).(QueryNotify)
++	return fn
++}
++
+ // Queries from apps reach the resolver through withResolver, which passes the
+ // DNSContext that Service.ServeMsg created as the context itself.
+ func queryInitiator(ctx context.Context) string {
+@@ -48,11 +61,15 @@ func answeredByKey(r *Resolver, q D.Question) string {
+ }
+ 
+ func (r *Resolver) traceCacheHit(ctx context.Context, q D.Question, msg *D.Msg) {
+-	notify := DefaultQueryNotify
++	notify := procsQueryNotify(ctx)
++	upstream := ""
+ 	if notify == nil {
+-		return
++		notify = DefaultQueryNotify
++		if notify == nil {
++			return
++		}
++		upstream, _ = answeredBy.Get(answeredByKey(r, q))
+ 	}
+-	upstream, _ := answeredBy.Get(answeredByKey(r, q))
+ 	notify(QueryRecord{
+ 		Question:  q,
+ 		Msg:       msg,
+@@ -65,6 +82,7 @@ func (r *Resolver) traceCacheHit(ctx context.Context, q D.Question, msg *D.Msg)
+ 
+ type exchangeTrace struct {
+ 	notify    QueryNotify
++	scoped    bool
+ 	resolver  *Resolver
+ 	question  D.Question
+ 	initiator string
+@@ -76,13 +94,17 @@ type exchangeTrace struct {
+ 
+ type exchangeTraceKey struct{}
+ 
+-func (r *Resolver) traceExchange(ctx context.Context, q D.Question, initiator string) (context.Context, *exchangeTrace) {
+-	notify := DefaultQueryNotify
++func (r *Resolver) traceExchange(ctx context.Context, q D.Question, initiator string, notify QueryNotify) (context.Context, *exchangeTrace) {
++	scoped := notify != nil
++	if !scoped {
++		notify = DefaultQueryNotify
++	}
+ 	if notify == nil {
+ 		return ctx, nil
+ 	}
+ 	trace := &exchangeTrace{
+ 		notify:    notify,
++		scoped:    scoped,
+ 		resolver:  r,
+ 		question:  q,
+ 		initiator: initiator,
+@@ -98,7 +120,11 @@ func traceAnswer(ctx context.Context, msg *D.Msg, upstream string) {
+ 		return
+ 	}
+ 	trace.mu.Lock()
+-	trace.upstreams[msg] = upstream
++	// Nested system/DHCP clients wrap the response selected by the
++	// inner exchange. Keep that actual server for scoped diagnostics.
++	if !trace.scoped || trace.upstreams[msg] == "" {
++		trace.upstreams[msg] = upstream
++	}
+ 	trace.mu.Unlock()
+ }
+ 
+@@ -117,7 +143,7 @@ func (t *exchangeTrace) finish(msg *D.Msg, err error) {
+ 		t.mu.Lock()
+ 		record.Upstream = t.upstreams[msg]
+ 		t.mu.Unlock()
+-		if record.Upstream != "" {
++		if !t.scoped && record.Upstream != "" {
+ 			answeredBy.Set(answeredByKey(t.resolver, t.question), record.Upstream)
+ 		}
+ 	}
+diff --git a/dns/resolver.go b/dns/resolver.go
+index 32fbb3d..023b56a 100644
+--- a/dns/resolver.go
++++ b/dns/resolver.go
+@@ -190,10 +190,11 @@ func (r *Resolver) exchangeWithoutCache(ctx context.Context, m *D.Msg) (msg *D.M
+ 	retryNum := 0
+ 	retryMax := 3
+ 	initiator := queryInitiator(ctx)
++	notify := procsQueryNotify(ctx)
+ 	fn := func() (result *D.Msg, err error) {
+ 		ctx, cancel := context.WithTimeout(context.Background(), resolver.DefaultDNSTimeout) // reset timeout in singleflight
+ 		defer cancel()
+-		ctx, trace := r.traceExchange(ctx, q, initiator)
++		ctx, trace := r.traceExchange(ctx, q, initiator, notify)
+ 		cache := false
+ 
+ 		defer func() {

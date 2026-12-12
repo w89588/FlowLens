@@ -14,7 +14,6 @@ import (
 
 	"github.com/metacubex/mihomo/common/orderedmap"
 	"github.com/metacubex/mihomo/common/utils"
-	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/config"
 	"golang.org/x/net/idna"
 )
@@ -122,10 +121,10 @@ func applyFallback(f *config.RawFallbackFilter, v any) error {
 // Query only the active resolver, and never turn an arbitrary server or URL
 // supplied by a client into an outbound request.
 func (e *Engine) testDNS(w http.ResponseWriter, r *http.Request) {
-	queryDNS(w, r, resolver.LookupIP)
+	e.queryDNS(w, r, nil)
 }
 
-func queryDNS(w http.ResponseWriter, r *http.Request, lookup func(context.Context, string) ([]netip.Addr, error)) {
+func (e *Engine) queryDNS(w http.ResponseWriter, r *http.Request, lookup healthLookup) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST required", http.StatusMethodNotAllowed)
 		return
@@ -145,11 +144,23 @@ func queryDNS(w http.ResponseWriter, r *http.Request, lookup func(context.Contex
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	start := time.Now()
-	ips, err := lookup(ctx, domain)
-	if err != nil || len(ips) == 0 {
-		send(w, nil, errors.New("没有解析结果，请检查域名、当前 DNS 设置与网络连接"))
-		return
+	if e.lifecycle != nil {
+		stop := context.AfterFunc(e.lifecycle, cancel)
+		defer stop()
 	}
-	send(w, map[string]any{"domain": domain, "answers": ips, "elapsedMs": time.Since(start).Milliseconds()}, nil)
+	start := time.Now()
+	source := "mihomo"
+	if lookup == nil {
+		lookup, source = e.activeDNS(domain)
+	}
+	ips, steps, err := traceDNS(ctx, domain, lookup)
+	result := map[string]any{"domain": domain, "answers": ips, "elapsedMs": time.Since(start).Milliseconds(), "source": source, "trace": steps}
+	if err != nil || len(ips) == 0 {
+		result["answers"] = []string{}
+		result["issue"] = "没有解析结果，请检查域名、当前 DNS 设置与网络连接"
+		if ctx.Err() != nil {
+			result["issue"] = "查询超时或已取消"
+		}
+	}
+	send(w, result, nil)
 }

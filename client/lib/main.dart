@@ -19,6 +19,7 @@ part 'mihomo.dart';
 part 'mihomo_nodes.dart';
 part 'mihomo_routing.dart';
 part 'mihomo_dns.dart';
+part 'dns_trace.dart';
 part 'library.dart';
 part 'network_options.dart';
 part 'diagnostic_report.dart';
@@ -35,6 +36,8 @@ part 'mihomo_board.dart';
 part 'resident.dart';
 part 'capture_panel.dart';
 part 'capture_archive.dart';
+part 'capture_requests.dart';
+part 'smart_routing.dart';
 part 'capture_preview.dart';
 part 'config_doctor.dart';
 part 'capture_workspace.dart';
@@ -188,6 +191,7 @@ class _Desk extends State<Workbench> {
   bool get remote => device != null;
   Timer? timer;
   bool booting = true, refreshing = false, working = false;
+  bool applyingScene = false;
   String error = '', search = '', app = '', viewID = '';
   final detailsVersion = ValueNotifier<int>(0);
   final filter = TextEditingController();
@@ -303,6 +307,15 @@ class _Desk extends State<Workbench> {
     generation++;
   }
 
+  Future<void> openSmartRouting() async {
+    if (remote || local == null) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => SmartRoutingPage(gateway: local!)),
+    );
+    if (mounted && !remote) await refresh(force: true);
+  }
+
   Future<void> openTopology() async {
     if (remote || local == null) return;
     await Navigator.push<void>(
@@ -355,7 +368,27 @@ class _Desk extends State<Workbench> {
     refreshing = true;
     final g = api;
     try {
-      final Json current = await g.read('/procs/status');
+      Json current = await g.read('/procs/status');
+      if (!mounted || generation != key || g != api) return;
+      if (!remote &&
+          !widget.captureOnly &&
+          !working &&
+          !applyingScene &&
+          !mihomoDraft.dirty &&
+          current['sceneTicket'] is String &&
+          ModalRoute.isCurrentOf(context) != false) {
+        applyingScene = true;
+        try {
+          await applyNetworkScene(g, current['sceneTicket'] as String);
+          if (!mounted || generation != key || g != api) return;
+          current = await g.read('/procs/status');
+        } finally {
+          applyingScene = false;
+        }
+      }
+      if (!mounted || generation != key || g != api) return;
+      final libraryChanged =
+          current['libraryRevision'] != status['libraryRevision'];
       final nextPolicy = page == 0
           ? CaptureFilter.fromJson(await local!.read('/procs/filters'))
           : null;
@@ -392,7 +425,11 @@ class _Desk extends State<Workbench> {
           break;
         }
       }
-      if (page == 1 && (force || nodes.isEmpty)) {
+      if (page == 1 &&
+          (force ||
+              nodes.isEmpty ||
+              libraryChanged ||
+              current['smartRevision'] != status['smartRevision'])) {
         groups = await g.read('/procs/nodes');
       }
       if (page == 3 || page == 4 || page == 5) {
@@ -410,6 +447,10 @@ class _Desk extends State<Workbench> {
       if (!mounted || generation != key || g != api) return;
       setState(() {
         status = current;
+        if (libraryChanged) {
+          speeds.clear();
+          nodes = {};
+        }
         if (current['preferredPort'] is int) port = current['preferredPort'];
         error = '';
         paused = breaks;
