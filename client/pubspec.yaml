@@ -1,7 +1,7 @@
 name: procs
 description: "FlowLens network workbench"
 publish_to: 'none'
-version: 0.15.0+15
+version: 0.15.1+16
 
 environment:
   sdk: ^3.14.0

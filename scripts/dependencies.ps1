@@ -5,7 +5,7 @@ $procsUpstreams = [ordered]@{
     Sniffy = @{
         Path = '.sources/sniffy'; Revision = '8c7b66dcf15513f56bcf58977291f3b399dbf3de'
         Repository = 'mintfog/sniffy'; Tag = 'v1.0.0'; Patch = 'sniffy.patch'
-        PreviousTree = 'cba3a7352430b98bd0c36bae1280b2d2f0a73309'
+        PreviousTree = @('cba3a7352430b98bd0c36bae1280b2d2f0a73309', '2cb979db9e19426320ff87967a683ddbb97cf57b')
     }
 }
 
@@ -38,7 +38,7 @@ function Add-ProcsPatch($ProjectRoot, $Source) {
         git -C $path -c core.safecrlf=false add --update
         Assert-ProcsSuccess
         $tree = git -C $path write-tree
-        if ($LASTEXITCODE -ne 0 -or $tree -ne $Source.PreviousTree) { throw $conflict }
+        if ($LASTEXITCODE -ne 0 -or $tree -notin $Source.PreviousTree) { throw $conflict }
         git -C $path read-tree HEAD
         Assert-ProcsSuccess
         git -C $path apply --cached --whitespace=error-all $patch

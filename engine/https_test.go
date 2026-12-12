@@ -160,6 +160,7 @@ func testHTTPSControls(t *testing.T, e *Engine, api apiFunc, proxy *url.URL) {
 			}
 		})
 	}
+	api("POST", settings, all, 200)
 	api("POST", capture, `{"capture":{"mode":"off"}}`, 200)
 	if !strings.Contains(api("GET", settings, "", 200), `"enabled":true`) {
 		t.Fatal("lost independent setting")
@@ -194,6 +195,10 @@ func testHTTPSControls(t *testing.T, e *Engine, api apiFunc, proxy *url.URL) {
 			t.Fatal("retry did not restore decryption")
 		}
 	}
+
+	t.Run("android-client-trust", func(t *testing.T) {
+		testAndroidClientTrust(t, e, api, server.Listener.Addr().String(), upstream)
+	})
 
 	// Use only a synthetic server identity for this local test.
 	key, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)

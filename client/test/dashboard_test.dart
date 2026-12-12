@@ -48,7 +48,7 @@ class DashboardEngine extends Gateway {
         'capture': <String, dynamic>{'mode': 'off'},
         'tun': tun,
         'theme': theme,
-        'version': '0.15.0',
+        'version': '0.15.1',
         'upload': 238843212,
         'download': 42,
       };

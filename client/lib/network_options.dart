@@ -8,14 +8,21 @@ class NetworkOptionsPage extends StatefulWidget {
 }
 
 class _NetworkOptionsState extends State<NetworkOptionsPage> {
+  static const _stackNames = {
+    'mixed': '混合',
+    'system': '系统',
+    'gvisor': 'gVisor',
+  };
   final mtu = TextEditingController(), exclude = TextEditingController();
   Json? defaults, geo;
-  String stack = 'mixed', issue = '', geoError = '';
-  bool hijack = true,
+  String stack = '', issue = '', geoError = '';
+  bool android = Platform.isAndroid,
+      hijack = false,
       strict = false,
       active = false,
       busy = false,
       checking = false;
+  bool get locked => active || busy;
   Timer? poll;
   @override
   void initState() {
@@ -52,6 +59,7 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
           : await g.post('/procs/network', settings);
       if (!mounted) return;
       defaults = data['defaults'];
+      android = data['android'] as bool? ?? Platform.isAndroid;
       fill(data['settings']);
       active = data['active'] == true;
       if (settings != null) {
@@ -63,6 +71,34 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  List<Widget> stackOptions() {
+    final recommended = android ? defaults!['stack'] : null;
+    final label = _stackNames[recommended];
+    return [
+      Text('协议栈', style: context.fl.compact),
+      Wrap(
+        spacing: 8,
+        children: [
+          for (final item in _stackNames.entries)
+            ChoiceChip(
+              label: Text(
+                item.key == recommended ? '${item.value} · 推荐' : item.value,
+              ),
+              selected: stack == item.key,
+              onSelected: locked
+                  ? null
+                  : (_) => setState(() => stack = item.key),
+            ),
+        ],
+      ),
+      if (label != null && stack != recommended)
+        Text(
+          '如果 TCP 连接超时，可选择 $label 后保存。单独切换协议栈会保留其他参数。',
+          style: context.fl.compact,
+        ),
+    ];
   }
 
   Future<void> geoAction([String? action, bool? enabled]) async {
@@ -195,32 +231,16 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
                 '请先在主窗口切换到手动代理，再重新载入此页。',
                 style: TextStyle(color: context.fl.danger),
               ),
-            Text('协议栈', style: context.fl.compact),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final item in const [
-                  ('mixed', '混合'),
-                  ('system', '系统'),
-                  ('gvisor', 'gVisor'),
-                ])
-                  ChoiceChip(
-                    label: Text(item.$2),
-                    selected: stack == item.$1,
-                    onSelected: active
-                        ? null
-                        : (_) => setState(() => stack = item.$1),
-                  ),
-              ],
-            ),
+            ...stackOptions(),
             space,
             TextField(
               controller: mtu,
-              enabled: !active,
+              enabled: !locked,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'MTU',
-                helperText: '1280–9000，一般保留 1500。',
+                helperText: '1280–9000，一般保留 ${defaults!['mtu']}。',
+                helperMaxLines: 2,
               ),
             ),
             SwitchListTile(
@@ -231,9 +251,9 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
                 style: context.fl.compact,
               ),
               value: hijack,
-              onChanged: active ? null : (v) => setState(() => hijack = v),
+              onChanged: locked ? null : (v) => setState(() => hijack = v),
             ),
-            if (Platform.isWindows)
+            if (Platform.isWindows && !android)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('严格路由'),
@@ -242,12 +262,12 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
                   style: context.fl.compact,
                 ),
                 value: strict,
-                onChanged: active ? null : (v) => setState(() => strict = v),
+                onChanged: locked ? null : (v) => setState(() => strict = v),
               ),
             space,
             TextField(
               controller: exclude,
-              enabled: !active,
+              enabled: !locked,
               minLines: 2,
               maxLines: 8,
               decoration: const InputDecoration(
@@ -262,7 +282,7 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
               spacing: 8,
               children: [
                 FilledButton(
-                  onPressed: active || busy
+                  onPressed: locked
                       ? null
                       : () => load(
                           settings: {
@@ -279,7 +299,7 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
                   child: const Text('保存参数'),
                 ),
                 TextButton(
-                  onPressed: active
+                  onPressed: locked
                       ? null
                       : () => setState(() => fill(defaults!)),
                   child: const Text('填入默认值'),

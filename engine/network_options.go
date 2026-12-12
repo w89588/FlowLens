@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/netip"
 	"os"
@@ -24,7 +25,10 @@ type TunPreferences struct {
 }
 
 func defaultTunPrefs() TunPreferences {
-	android := runtime.GOOS == "android"
+	return tunDefaultsFor(runtime.GOOS == "android")
+}
+
+func tunDefaultsFor(android bool) TunPreferences {
 	p := TunPreferences{Stack: "mixed", MTU: 1500, DNSHijack: !android, Exclude: []string{}}
 	if android {
 		p.Stack = "gvisor"
@@ -101,13 +105,17 @@ func (e *Engine) TunSettings() (string, error) {
 }
 
 func (e *Engine) loadTunPrefs() {
-	p := defaultTunPrefs()
+	e.loadTunPrefsWith(defaultTunPrefs())
+}
+
+func (e *Engine) loadTunPrefsWith(p TunPreferences) {
 	e.tunPrefs = p
 	b, err := os.ReadFile(filepath.Join(e.home, "tun.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return
 	}
-	if err != nil || json.Unmarshal(b, &p) != nil || p.normalize() != nil {
+	settings := &p
+	if err != nil || json.Unmarshal(b, &settings) != nil || settings == nil || p.normalize() != nil {
 		e.warning = "TUN 配置损坏，已使用默认参数"
 		return
 	}
@@ -139,10 +147,12 @@ func (e *Engine) networkAPI(w http.ResponseWriter, r *http.Request) {
 			send(w, nil, errors.New("先关闭 TUN，再修改虚拟网卡设置"))
 			return
 		}
-		var p TunPreferences
+		// If an older client omits the stack, retain the current platform
+		// default or the explicit choice loaded from disk.
+		p := TunPreferences{Stack: e.tunPrefs.Stack}
 		d := json.NewDecoder(r.Body)
 		d.DisallowUnknownFields()
-		if err := d.Decode(&p); err != nil {
+		if err := d.Decode(&p); err != nil || d.Decode(&struct{}{}) != io.EOF {
 			send(w, nil, errors.New("无法读取 TUN 配置"))
 			return
 		}
@@ -162,5 +172,5 @@ func (e *Engine) networkAPI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "GET / POST", 405)
 		return
 	}
-	send(w, map[string]any{"settings": e.tunPrefs, "defaults": defaultTunPrefs(), "active": e.tunActive()}, nil)
+	send(w, map[string]any{"settings": e.tunPrefs, "defaults": defaultTunPrefs(), "active": e.tunActive(), "android": runtime.GOOS == "android"}, nil)
 }

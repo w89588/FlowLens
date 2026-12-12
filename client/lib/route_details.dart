@@ -9,7 +9,19 @@ String _targetHost(Json item, Json route) {
   return CaptureEndpoint(route).host;
 }
 
+const _tlsBypass = '命中自动直通名单，透传';
+
+String? _tlsLabel(Json? route) =>
+    route?['tls'] == _tlsBypass ? '自动直通 · 暂停解密以避免反复失败' : route?['tls'];
+
 String? _tlsAdvice(Json item, Json? route, {required bool remote}) {
+  final mobile = remote || Platform.isAndroid;
+  if (route?['tls'] == _tlsBypass) {
+    final where = remote ? '手机端' : '';
+    return '本次连接暂时直通，无法查看 HTTPS 明文。'
+        '请在$where「HTTPS 调试 → 自动直通」查看原因。若为证书拒绝，请先确认应用信任本机的 FlowLens 根证书。'
+        '修复后点「重试」并重新发起请求。这会移除所有应用对该主机和端口的自动直通记录。';
+  }
   final rejected =
       route?['tls'] == '客户端拒绝了代理证书' ||
       (item['request']?['method'] == 'CONNECT' &&
@@ -17,9 +29,9 @@ String? _tlsAdvice(Json item, Json? route, {required bool remote}) {
             'remote error: tls: unknown certificate',
           ));
   if (!rejected) return null;
-  return remote
-      ? '请核对手机上安装的根证书是否与手机端 FlowLens 当前证书一致。应用可能不信任用户证书，或启用了证书固定。'
-      : '请核对客户端信任的根证书是否与当前 FlowLens 证书一致。应用可能有独立的证书信任策略。';
+  return mobile
+      ? '请核对手机上安装的根证书是否与手机端 FlowLens 当前证书一致。即使已安装，该应用也可能不信任用户证书或启用了证书固定。'
+      : '请核对客户端信任的根证书是否与当前 FlowLens 证书一致。该应用可能有独立的证书信任策略。';
 }
 
 String routeReason(Json route) {
@@ -97,27 +109,39 @@ extension _RouteDetails on _Desk {
   }
 
   Future<void> showRouteDetails(Json item, {String? selected}) async {
-    final route = _linkedRoute(item) ?? <String, dynamic>{};
+    final key = keyFor(item);
+    final initial = _linkedRoute(item);
     final signature = policy?.signature;
     final String flow = item['request'] != null
         ? item['id']
-        : route['flow'] ?? '';
-    final host = _targetHost(item, route);
-    final process = _owner(item, route);
+        : item['flow'] ?? '';
     final source = api;
     final current = generation;
-    bool stillVisible() =>
-        mounted &&
-        current == generation &&
-        api == source &&
-        policy?.signature == signature &&
-        _matchesRow(item) &&
-        _visibleRow(keyFor(item)) != null &&
-        (route.isEmpty || _linkedRoute(item) != null);
+    final originalView = view;
+    // A connection can carry several flows. Resolve the exact visible row
+    // again on each update, and never switch to a different connection.
+    var connection = initial?['id'];
+    ({Json item, Json route})? visible() {
+      if (!mounted ||
+          current != generation ||
+          originalView != view ||
+          api != source ||
+          policy?.signature != signature) {
+        return null;
+      }
+      final row = _visibleRow(key);
+      if (row == null) return null;
+      final linked = _linkedRoute(row);
+      if (connection != null && linked?['id'] != connection) return null;
+      connection ??= linked?['id'];
+      return (item: row, route: linked ?? <String, dynamic>{});
+    }
+
+    bool stillVisible() => visible() != null;
     Json times = {};
     // Timing can include resolved IP addresses. An excluded connection must
     // not reappear through a secondary lookup on its visible HTTP request.
-    final hiddenRoute = route.isEmpty && routeByFlow.containsKey(flow);
+    final hiddenRoute = initial == null && routeByFlow.containsKey(flow);
     if (selected == null && flow.isNotEmpty && !hiddenRoute) {
       try {
         times = await source.read(
@@ -127,37 +151,51 @@ extension _RouteDetails on _Desk {
         // Older paired devices may only return a route.
       }
     }
-    if (!mounted || !stillVisible()) return;
-    final String action =
-        selected ??
-        await showDialog<String>(
+    if (!mounted || !stillVisible() || routeDialogOpen) return;
+    String? action = selected;
+    if (action == null) {
+      routeDialogOpen = true;
+      try {
+        action = await showDialog<String>(
           context: context,
           builder: (c) => ValueListenableBuilder<int>(
             valueListenable: detailsVersion,
-            builder: (context, _, _) => stillVisible()
-                ? _RouteDialog(
-                    item: item,
-                    route: route,
-                    times: times,
-                    host: host,
-                    process: process,
-                    editable: !remote,
-                  )
-                : AlertDialog(
-                    title: const Text('记录已过期或不再符合显示策略'),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(c),
-                        child: const Text('关闭'),
-                      ),
-                    ],
-                  ),
+            builder: (context, _, _) {
+              final latest = visible();
+              if (latest == null) {
+                return AlertDialog(
+                  title: const Text('记录已过期或不再符合显示策略'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(c),
+                      child: const Text('关闭'),
+                    ),
+                  ],
+                );
+              }
+              final (item: row, route: route) = latest;
+              return _RouteDialog(
+                item: row,
+                route: route,
+                times: route.isEmpty && routeByFlow.containsKey(flow)
+                    ? {}
+                    : times,
+                host: _targetHost(row, route),
+                process: _owner(row, route),
+                editable: !remote,
+              );
+            },
           ),
-        ) ??
-        '';
-    if (!mounted || !stillVisible() || action.isEmpty) {
-      return;
+        );
+      } finally {
+        routeDialogOpen = false;
+      }
     }
+    final latest = visible();
+    if (!mounted || latest == null || action == null || action.isEmpty) return;
+    final (item: row, route: route) = latest;
+    final host = _targetHost(row, route);
+    final process = _owner(row, route);
     if (action == 'reverse') {
       final node = _routeExit(route);
       if (node == null) return;
@@ -450,7 +488,7 @@ class _RouteDialog extends StatelessWidget {
         'HTTP': '${item['request']['method'] ?? ''}  ${code ?? "未收到响应"}',
       if (times['tlsVersion'] != null) '上游 TLS': times['tlsVersion'],
       if (route['tls'] != null) '握手诊断': route['tls'],
-      '证书检查': ?advice,
+      (route['tls'] == _tlsBypass ? '重试方式' : '证书检查'): ?advice,
       if (error != '' || times['failed'] != null || (code ?? 0) >= 400)
         '异常阶段':
             '${times['failed'] ?? ((code ?? 0) >= 400 ? "HTTP 响应 $code" : "连接或转发")} $error',

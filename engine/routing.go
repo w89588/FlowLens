@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -115,10 +116,11 @@ func (a endpoint) Network() string { return "tcp" }
 
 type source struct {
 	endpoint
-	md   *C.Metadata
-	id   uint64
-	diag *tlsDiagnostics
-	link *captureLink
+	md         *C.Metadata
+	id         uint64
+	diag       *tlsDiagnostics
+	androidTun bool
+	link       *captureLink
 }
 type incoming struct {
 	net.Conn
@@ -189,7 +191,8 @@ func (e *Engine) inspect(conn net.Conn, m *C.Metadata, p C.Proxy, r C.Rule) bool
 	defer func() { e.liveMu.Lock(); delete(e.live, id); e.liveMu.Unlock() }()
 	src := source{
 		endpoint: endpoint(row.Source), md: m.Clone(), id: id, diag: &e.diagnostics,
-		link: &captureLink{history: &e.history, entry: row},
+		link:       &captureLink{history: &e.history, entry: row},
+		androidTun: runtime.GOOS == "android" && m.Type == C.TUN,
 	}
 	e.app.Engine.Listener().ServeTransparent(incoming{conn, src, endpoint(row.Target)})
 	return true

@@ -1,5 +1,25 @@
 part of 'main.dart';
 
+String _captureDomainSuggestion(Json current, Json? https) {
+  if (current['mode'] != 'off' ||
+      current['profileId'] != null ||
+      _strings(current['apps']).isNotEmpty ||
+      _strings(current['hosts']).isNotEmpty ||
+      current['decrypt'] != null ||
+      https?['enabled'] != true ||
+      https?['mode'] != 'allow') {
+    return '';
+  }
+  final hosts = https?['allow'];
+  if (hosts is! List ||
+      hosts.any(
+        (h) => h is! String || h.isEmpty || h.contains(RegExp(r'[,，\s]')),
+      )) {
+    return '';
+  }
+  return hosts.join(', ');
+}
+
 extension _Controls on _Desk {
   Future<Json?> form(
     String title,
@@ -113,11 +133,11 @@ extension _Controls on _Desk {
       return;
     }
     if (remote) return;
-    final Json cur = status['capture'] ?? {};
-    final https = status['https']?['enabled'] == true
+    final android = Theme.of(context).platform == TargetPlatform.android;
+    String httpsHint() => status['https']?['enabled'] == true
         ? '已开启 HTTPS 解密，开始抓包后按已授权的范围解密。'
         : 'HTTPS 将保持加密。可在「HTTPS 调试」里单独开启。';
-    String mode = cur['profileId'] != null ? 'apps' : capture;
+    String mode = status['capture']?['profileId'] != null ? 'apps' : capture;
     final result = await showDialog<String>(
       context: context,
       builder: (c) => SimpleDialog(
@@ -126,7 +146,7 @@ extension _Controls on _Desk {
           for (final opt in [
             ('off', '关闭抓包', '只记录连接和分流结果'),
             ('apps', '按应用名单抓包', '只采集当前配置已勾选的应用'),
-            ('scope', '指定抓包', '按进程名、应用包名或域名筛选'),
+            ('scope', android ? '指定抓包 · 推荐' : '指定抓包', '按进程名、应用包名或域名筛选'),
             ('all', '全局抓包', '记录接入的可解析流量'),
           ])
             ListTile(
@@ -144,13 +164,14 @@ extension _Controls on _Desk {
           ListTile(
             leading: Icon(Icons.https_outlined, color: context.fl.primary),
             title: const Text('HTTPS 调试'),
-            subtitle: Text(https, style: context.fl.compact),
+            subtitle: Text(httpsHint(), style: context.fl.compact),
             onTap: () => Navigator.pop(c, 'https'),
           ),
         ],
       ),
     );
     if (result == null || !mounted || remote) return;
+    final https = httpsHint();
     if (result == 'apps') {
       final source = api;
       try {
@@ -192,19 +213,33 @@ extension _Controls on _Desk {
       });
       return;
     }
+    final Json cur = status['capture'] ?? {};
+    final suggested = android && mode == 'scope'
+        ? _captureDomainSuggestion(cur, status['https'])
+        : '';
     String initial(String key) => (cur[key] as List? ?? []).join(', ');
     final values = await form(
       mode == 'all' ? '全局抓包' : '指定抓包',
       {
         if (mode == 'scope') '进程名或包名': initial('apps'),
-        if (mode == 'scope') '抓包域名': initial('hosts'),
+        if (mode == 'scope')
+          '抓包域名': suggested.isEmpty ? initial('hosts') : suggested,
       },
       action: '开始抓包',
       hint: mode == 'all'
           ? '将记录所有接入的可解析流量。$https'
-          : '多个值用逗号分隔，域名支持 *.example.com。进程和域名同时填写时须同时匹配。$https',
+          : '${suggested.isEmpty ? '' : '已填入 HTTPS 解密白名单，请核对抓包域名。\n'}多个值用逗号分隔，域名支持 *.example.com。进程和域名同时填写时须同时匹配。$https',
     );
     if (values == null || !mounted || remote) return;
+    if (suggested.isNotEmpty &&
+        suggested !=
+            _captureDomainSuggestion(
+              status['capture'] ?? {},
+              status['https'],
+            )) {
+      notify('抓包或解密范围已变更，请重新确认。');
+      return;
+    }
     List<String> split(String key) => (values[key] as String? ?? '')
         .split(RegExp(key == '进程名或包名' ? r'[,，；;\n\r]+' : r'[,，\s]+'))
         .map((s) => s.trim())

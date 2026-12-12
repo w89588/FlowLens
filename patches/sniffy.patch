@@ -223,7 +223,7 @@ index 6c3dfe6..04865b7 100644
  
  	f.Timing.ResponseAt = time.Now()
 diff --git a/capture/processors/http/tls.go b/capture/processors/http/tls.go
-index 9a33d94..7874fb2 100644
+index 9a33d94..2f4acac 100644
 --- a/capture/processors/http/tls.go
 +++ b/capture/processors/http/tls.go
 @@ -3,6 +3,7 @@
@@ -255,7 +255,15 @@ index 9a33d94..7874fb2 100644
  // newTLSHandler 创建新的TLS处理器
  func newTLSHandler(processor *Processor) *TLSHandler {
  	return &TLSHandler{
-@@ -91,6 +106,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+@@ -84,6 +99,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+ 
+ 	host := t.processor.request.Host
+ 	transparent := t.processor.originalDst != ""
++	clientKey := clientBypassKey(host, conn.RemoteAddr())
+ 	certGen := mitmBypass.certGeneration() // 须在取证书之前读，见 certGeneration
+ 	// 优先使用用户为该主机导入的真实服务端证书(应对固定证书场景);未命中再回退到 CA 现签的
+ 	// 伪造证书(并发安全地取当前 CA,兼容运行时重新生成)。
+@@ -91,6 +107,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
  	if cert == nil {
  		rootCA := currentCA()
  		if rootCA == nil {
@@ -263,7 +271,7 @@ index 9a33d94..7874fb2 100644
  			err := errors.New("根证书尚未配置")
  			server.LogError("生成证书失败: %v", err)
  			t.processor.recordTLSFailure(host, err)
-@@ -98,6 +114,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+@@ -98,6 +115,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
  		}
  		issued, err := rootCA.IssueCert(host)
  		if err != nil {
@@ -271,7 +279,7 @@ index 9a33d94..7874fb2 100644
  			server.LogError("生成证书失败: %v", err)
  			t.processor.recordTLSFailure(host, err)
  			return err
-@@ -107,6 +124,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+@@ -107,6 +125,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
  
  	// 设置TLS握手超时
  	if err := conn.SetDeadline(time.Now().Add(TLSHandshakeTimeout)); err != nil {
@@ -279,7 +287,7 @@ index 9a33d94..7874fb2 100644
  		server.LogError("设置连接超时失败: %v", err)
  		return err
  	}
-@@ -121,6 +139,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+@@ -121,10 +140,11 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
  
  	// 执行TLS握手
  	if err := connSsl.Handshake(); err != nil {
@@ -287,7 +295,12 @@ index 9a33d94..7874fb2 100644
  		server.LogError("TLS握手失败: %v", err)
  		t.processor.recordTLSFailure(host, err)
  		if transparent {
-@@ -135,6 +154,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+-			mitmBypass.noteFailure(host, err, certGen)
++			mitmBypass.noteFailure(clientKey, err, certGen)
+ 		}
+ 		return err
+ 	}
+@@ -135,6 +155,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
  	alpn := connSsl.ConnectionState().NegotiatedProtocol
  	var clientSilent bool
  	if transparent {
@@ -295,10 +308,12 @@ index 9a33d94..7874fb2 100644
  		// 没协商出 ALPN 的多半不是 HTTP，等不了 postHandshakeWindow 那么久：服务端先说话的
  		// 协议（IMAPS、SMTPS）要靠这段沉默判断出来。
  		window := postHandshakeWindow
-@@ -143,6 +163,13 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+@@ -142,7 +163,14 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+ 			window = transparentSniffTimeout
  		}
  		var err error
- 		clientSilent, err = t.processor.awaitFirstBytes(host, window, certGen)
+-		clientSilent, err = t.processor.awaitFirstBytes(host, window, certGen)
++		clientSilent, err = t.processor.awaitFirstBytes(clientKey, window, certGen)
 +		if err != nil {
 +			if isTLSAlert(err) {
 +				reportTLS(conn.RemoteAddr(), host, clientTLSFailure(err))
@@ -309,8 +324,26 @@ index 9a33d94..7874fb2 100644
  		if errors.Is(err, io.EOF) {
  			return nil // 应用没发数据就正常关闭，awaitFirstBytes 已记下这次失败
  		}
+@@ -158,7 +186,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+ 		// awaitFirstBytes 预读的字节留在 reader 里，HTTP/2 服务端要先读到它们。
+ 		conn := &peekedTLSConn{Conn: connSsl, reader: t.processor.conn.GetReader()}
+ 		if clientSilent {
+-			conn.onData = func() { mitmBypass.noteSuccess(host, certGen) }
++			conn.onData = func() { mitmBypass.noteSuccess(clientKey, certGen) }
+ 		}
+ 		var firstRequest *h2FirstRequest
+ 		if transparent {
+@@ -183,7 +211,7 @@ func (t *TLSHandler) handleTlsHandshake(server types.Server, reader *bufio.Reade
+ 		}
+ 		// 窗口内沉默的应用在 relayIfProxyRequest 等首行期间发出了字节，补记成功。
+ 		if clientSilent && t.processor.conn.GetReader().Buffered() > 0 {
+-			mitmBypass.noteSuccess(host, certGen)
++			mitmBypass.noteSuccess(clientKey, certGen)
+ 		}
+ 	}
+ 
 diff --git a/capture/processors/http/transparent.go b/capture/processors/http/transparent.go
-index b297abf..a1fea72 100644
+index b297abf..1f63325 100644
 --- a/capture/processors/http/transparent.go
 +++ b/capture/processors/http/transparent.go
 @@ -3,6 +3,7 @@
@@ -402,7 +435,7 @@ index b297abf..a1fea72 100644
 +		skipped = "non_http"
 +	case !shouldDecrypt(host):
 +		skipped = "out_of_scope"
-+	case mitmBypass.active(host):
++	case mitmBypass.activeForClient(host, client.RemoteAddr()):
 +		skipped = "bypass"
 +	}
 +	if skipped != "" {
@@ -464,7 +497,96 @@ index b297abf..a1fea72 100644
  		_ = raw.Close()
  		server.LogError("与源站 %s 的 TLS 握手失败: %v", host, err)
  		if !isTransportFailure(err) {
-@@ -737,6 +784,9 @@ func noteOriginRejection(server types.Server, request *http.Request, cause error
+@@ -452,10 +499,36 @@ const (
+ // 应用拒绝证书的记录是针对当时的根证书、它的信任状态与导入的服务器证书得出的：换根证书、经 sniffy
+ // 把根证书装入信任库、导入的服务器证书有变动时清除（见 ForgetCertRejections）。
+ //
+-// 键是小写的 host:port。同一主机常在 443 上跑 HTTPS、在别的端口上跑其它协议（邮件服务器的
++// 服务端记录使用小写的 host:port，Android 客户端证书记录另按包名区分。
++// 同一主机常在 443 上跑 HTTPS、在别的端口上跑其它协议（邮件服务器的
+ // 网页端与 IMAPS），带上端口才不会因为后者停掉前者的抓包。
+ var mitmBypass = &bypassList{hosts: make(map[string]bypassEntry)}
+ 
++// Keep client trust separate from target-wide protocol and upstream failures.
++// A package name never becomes part of the TLS authority, URL or dial target.
++// The anonymous Android bucket also stays separate from known applications.
++func clientBypassKey(host string, addr net.Addr) string {
++	if owner, ok := addr.(interface{ ProcsTLSOwner() (string, bool) }); ok {
++		if app, scoped := owner.ProcsTLSOwner(); scoped {
++			return host + "\x00" + app
++		}
++	}
++	return host
++}
++
++func splitBypassKey(key string) (host, process string) {
++	// A raw authority always ends in :port, even for malformed input.
++	if i := strings.LastIndexByte(key, 0); i >= 0 && !strings.Contains(key[i+1:], ":") {
++		return key[:i], key[i+1:]
++	}
++	return key, ""
++}
++
++func (b *bypassList) activeForClient(host string, addr net.Addr) bool {
++	key := clientBypassKey(host, addr)
++	return b.active(host) || key != host && b.active(key)
++}
++
+ type bypassEntry struct {
+ 	strikes int
+ 	// reason 是最近一次失败的原因，记录生效后不再变。
+@@ -683,7 +756,8 @@ func ForgetCertRejections() {
+ // BypassHost 是直通名单里一条已生效的记录。
+ type BypassHost struct {
+ 	// Host 是小写的 host:port。
+-	Host string
++	Host    string
++	Process string
+ 	// Reason 是 bypassReason 的取值。
+ 	Reason string
+ 	// Since 是记录生效的时间。
+@@ -698,12 +772,15 @@ func BypassHosts() []BypassHost {
+ 	list := make([]BypassHost, 0, len(b.hosts))
+ 	for host, entry := range b.hosts {
+ 		if entry.effective(now) {
+-			list = append(list, BypassHost{Host: host, Reason: string(entry.reason), Since: entry.effectiveAt})
++			target, process := splitBypassKey(host)
++			list = append(list, BypassHost{Host: target, Process: process, Reason: string(entry.reason), Since: entry.effectiveAt})
+ 		}
+ 	}
+ 	// 每条新的透明连接都要取这把锁，排序放到锁外。
+ 	b.mu.Unlock()
+-	slices.SortFunc(list, func(a, b BypassHost) int { return strings.Compare(a.Host, b.Host) })
++	slices.SortFunc(list, func(a, b BypassHost) int {
++		return cmp.Or(strings.Compare(a.Host, b.Host), strings.Compare(a.Process, b.Process))
++	})
+ 	return list
+ }
+ 
+@@ -713,7 +790,13 @@ func ForgetBypass(host string) {
+ 	b := mitmBypass
+ 	b.mu.Lock()
+ 	defer b.mu.Unlock()
+-	delete(b.hosts, strings.ToLower(host))
++	host = strings.ToLower(host)
++	matches := func(key string) bool {
++		target, _ := splitBypassKey(key)
++		return target == host
++	}
++	maps.DeleteFunc(b.hosts, func(key string, _ bypassEntry) bool { return matches(key) })
++	maps.DeleteFunc(b.succeeded, func(key string, _ time.Time) bool { return matches(key) })
+ }
+ 
+ // ClearBypass 清空直通名单，含未生效的失败计数。
+@@ -722,6 +805,7 @@ func ClearBypass() {
+ 	b.mu.Lock()
+ 	defer b.mu.Unlock()
+ 	clear(b.hosts)
++	clear(b.succeeded)
+ }
+ 
+ // noteOriginRejection 在 request 出站失败、写回错误响应之前调用。源站经 bypassRejectingOrigin
+@@ -737,6 +821,9 @@ func noteOriginRejection(server types.Server, request *http.Request, cause error
  // 源站不接受 sniffy 代为握手时（常见于要求客户端证书，判定见 originRejected），之后要由应用
  // 自己与它握手：把请求所连的主机记入直通名单并返回 true。
  func bypassRejectingOrigin(server types.Server, request *http.Request, cause error) bool {
@@ -746,6 +868,27 @@ index 7e44e14..c90a3d2 100644
  
  	nf.State = flow.StateAwaitingResponse
  	resp, err := a.Engine.UpstreamClient().Do(req)
+diff --git a/internal/app/tun.go b/internal/app/tun.go
+index d2496bf..d61a19d 100644
+--- a/internal/app/tun.go
++++ b/internal/app/tun.go
+@@ -3,6 +3,7 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by FlowLens to report application-specific TLS bypass entries.
+ package app
+ 
+ import (
+@@ -152,7 +153,7 @@ func (b *tunBackend) DecryptBypass() []service.DecryptBypassEntry {
+ 	hosts := b.engine.BypassHosts()
+ 	list := make([]service.DecryptBypassEntry, len(hosts))
+ 	for i, h := range hosts {
+-		list[i] = service.DecryptBypassEntry{Host: h.Host, Reason: h.Reason, Since: h.Since.UTC().Format(time.RFC3339)}
++		list[i] = service.DecryptBypassEntry{Host: h.Host, Process: h.Process, Reason: h.Reason, Since: h.Since.UTC().Format(time.RFC3339)}
+ 	}
+ 	return list
+ }
 diff --git a/internal/core/engine.go b/internal/core/engine.go
 index 2678e89..a04b405 100644
 --- a/internal/core/engine.go
@@ -893,6 +1036,26 @@ index f0c0d82..cecaf6c 100644
  	if err != nil || base == "" {
  		base = ".sniffy-fallback"
  	}
+diff --git a/internal/service/tun.go b/internal/service/tun.go
+index 9e74433..97cbfd1 100644
+--- a/internal/service/tun.go
++++ b/internal/service/tun.go
+@@ -3,6 +3,7 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++// Modified by FlowLens to report application-specific TLS bypass entries.
+ package service
+ 
+ import (
+@@ -149,6 +150,7 @@ type TunDevice interface {
+ 
+ // DecryptBypassEntry 是直通名单里的一条记录：到这个主机的透明连接不解密、直接盲转发。
+ type DecryptBypassEntry struct {
++	Process string `json:"process,omitempty"`
+ 	// Host 是小写的 host:port。
+ 	Host string `json:"host"`
+ 	// Reason 取值 cert_rejected（应用在握手时拒绝了证书）、closed_after_handshake（握手后一个
 diff --git a/internal/sysproxy/sysproxy_windows.go b/internal/sysproxy/sysproxy_windows.go
 index af3d7e8..ac9e4da 100644
 --- a/internal/sysproxy/sysproxy_windows.go

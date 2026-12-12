@@ -3,6 +3,7 @@ package engine
 import (
 	"container/list"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,11 +16,12 @@ import (
 const tlsDiagnosticLimit = 500
 
 type tlsDiagnostic struct {
-	At     int64  `json:"at"`
-	Host   string `json:"host"`
-	Code   string `json:"code"`
-	Reason string `json:"reason"`
-	route  uint64
+	Process string `json:"process,omitempty"`
+	At      int64  `json:"at"`
+	Host    string `json:"host"`
+	Code    string `json:"code"`
+	Reason  string `json:"reason"`
+	route   uint64
 }
 
 type tlsDiagnostics struct {
@@ -71,6 +73,21 @@ func diagnosticHost(authority string) string {
 	return net.JoinHostPort(strings.ToLower(host), strconv.Itoa(int(n)))
 }
 
+var packageNamePattern = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$")
+
+// ProcsTLSOwner scopes client trust decisions to the verified package returned
+// by Android. Shared UIDs and missing owners use a separate, anonymous bucket.
+// Never derive an owner from a request header or a remote client address.
+func (s source) ProcsTLSOwner() (string, bool) {
+	if !s.androidTun {
+		return "", false
+	}
+	if s.md != nil && len(s.md.Process) <= 255 && packageNamePattern.MatchString(s.md.Process) {
+		return s.md.Process, true
+	}
+	return "", true
+}
+
 // ProcsTLS is called on the original RemoteAddr by the embedded Sniffy engine.
 // Later events inherit the SNI from this connection, not the HTTP Host header.
 func (s source) ProcsTLS(host, code string) {
@@ -95,7 +112,8 @@ func (s source) ProcsTLS(host, code string) {
 		if host == "" && s.md != nil {
 			host = s.md.RemoteAddress()
 		}
-		el = d.recent.PushFront(&tlsDiagnostic{route: s.id, Host: diagnosticHost(host)})
+		process, _ := s.ProcsTLSOwner()
+		el = d.recent.PushFront(&tlsDiagnostic{route: s.id, Host: diagnosticHost(host), Process: process})
 		d.byRoute[s.id] = el
 	} else {
 		d.recent.MoveToFront(el)

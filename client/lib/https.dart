@@ -58,6 +58,7 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
   int generation = 0;
   bool get enabled => config?['enabled'] == true;
   bool get capturing => widget.running && widget.capture != 'off';
+  bool get android => Platform.isAndroid || ca?['android'] == true;
 
   @override
   void initState() {
@@ -117,6 +118,8 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
       busy = true;
       generation++;
       error = '';
+      // The installed certificate may have changed in Android settings.
+      ca = null;
     });
     final failures = <String>[];
     Future<void> fetch(String label, Future<void> Function() get) async {
@@ -329,16 +332,31 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
                   ),
                 ],
               ),
-              Text('移出名单后，下次新连接会按当前解密范围重试。', style: context.fl.compact),
+              Text(
+                android && direct.isNotEmpty
+                    ? '直通时无法查看 HTTPS 明文。修复后点「重试」，移除所有应用对该主机和端口的直通记录，再从应用发起新请求。'
+                    : android && diagnostics.any((r) => r['code'] == 'bypass')
+                    ? '最近诊断中有直通记录，当前名单已空。请在应用中新建连接。'
+                    : '移出名单后，下次新连接会按当前解密范围重试。',
+                style: context.fl.compact,
+              ),
               if (direct.isNotEmpty)
                 entries(
                   direct,
                   (r) => ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(r['host'], style: mono),
-                    subtitle: Text(
-                      '${_bypassLabels[r['reason']] ?? r['reason']}\n${_tlsTime(r['since'])}',
-                      style: context.fl.compact,
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (r['process'] case String name when name.isNotEmpty)
+                          Text(name, style: context.fl.compact),
+                        Text(
+                          '${_bypassLabels[r['reason']] ?? r['reason']}\n${_tlsTime(r['since'])}',
+                          style: context.fl.compact,
+                        ),
+                      ],
                     ),
                     trailing: TextButton(
                       onPressed: busy ? null : () => retry(r['host']),
@@ -381,6 +399,8 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
                             Text(_tlsTime(r['at']), style: context.fl.compact),
                           ],
                         ),
+                        if (r['process'] case String name when name.isNotEmpty)
+                          Text(name, style: context.fl.compact),
                         Text(
                           r['reason'] ?? '',
                           style: context.fl.compact.copyWith(color: color),
@@ -499,6 +519,41 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
     Text('仅解密同时符合抓包与解密范围的连接。内核退出后保留范围，解密开关恢复关闭。', style: context.fl.compact),
   ]);
 
+  List<Widget> androidTrustHelp() {
+    // Bypass can also result from upstream or protocol errors. Only attribute
+    // rejection to a client when the engine reported it for this host:port.
+    final rejected = {
+      for (final row in direct)
+        if (row['reason'] == 'cert_rejected') row['host'],
+      for (final row in diagnostics)
+        if (row['code'] == 'client_rejected') row['host'],
+    };
+    if (rejected.isEmpty) return [];
+    final mixed = diagnostics.where((row) {
+      final host = row['host'];
+      return row['code'] == 'decrypted' &&
+          host is String &&
+          host.contains(':') &&
+          rejected.contains(host);
+    }).firstOrNull;
+    return [
+      space,
+      Text(
+        '近期有应用拒绝了代理证书',
+        style: context.fl.compact.copyWith(color: context.fl.danger),
+      ),
+      if (mixed != null)
+        Text(
+          '${mixed['host']} 也曾成功解密。访问同一目标的连接可能来自不同客户端。',
+          style: context.fl.compact,
+        ),
+      Text(
+        '核对这台手机上的 SHA-256 指纹。仅在自有应用的调试版本中信任本机导出的公开根证书，正式版保留证书校验。',
+        style: context.fl.compact,
+      ),
+    ];
+  }
+
   Widget trust() {
     final current = ca;
     if (current == null) {
@@ -513,9 +568,9 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
     final label = !valid
         ? '证书无效或已过期'
         : trusted
-        ? '本机已信任'
+        ? (android ? '手机已安装' : '本机已信任')
         : current['trusted'] == false
-        ? '本机未信任'
+        ? (android ? '手机未检测到此证书' : '本机未信任')
         : '信任状态未知';
     return box([
       Wrap(
@@ -548,7 +603,13 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
       space,
       if ((current['detail'] ?? '').isNotEmpty)
         Text(current['detail'], style: context.fl.compact),
-      Text('目标应用也需信任此证书。使用独立证书库的应用可能仍会拒绝连接。', style: context.fl.compact),
+      if (!android)
+        Text('目标应用也需信任此证书。使用独立证书库的应用可能仍会拒绝连接。', style: context.fl.compact)
+      else if (valid) ...[
+        if ((current['detail'] ?? '').isEmpty)
+          Text('即使系统已安装根证书，应用仍可能拒绝它。', style: context.fl.compact),
+        ...androidTrustHelp(),
+      ],
       space,
       Wrap(
         spacing: 10,

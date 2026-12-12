@@ -97,6 +97,10 @@ class _LiveGateway extends Gateway {
         return filters;
       case '/procs/history':
         return [...history];
+      case '/procs/timing':
+        return <String, dynamic>{
+          'ips': ['192.0.2.99'],
+        };
       case '/api/sessions':
         if (Uri.parse(path).queryParameters['page'] == '2') {
           return [...secondPage];
@@ -195,20 +199,46 @@ void main() {
     await t.pumpAndSettle();
     await _tap(t, 'https://trustedtun.flowlens.test/view');
     expect(find.textContaining('192.0.2.15'), findsWidgets);
+    await t.tap(find.byTooltip('路由与时序'));
+    await t.pumpAndSettle();
+    Finder inDialog(String text) => find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.textContaining(text),
+    );
+    expect(inDialog('192.0.2.99'), findsOneWidget);
     phone.emit('tls', {'id': '11', 'tls': '错误的连接'});
     phone.emit('tls', {'id': 12, 'tls': '错误的连接'});
     phone.emit('tls', {'id': 11, 'tls': '客户端拒绝了代理证书'});
     await _drain(t);
     expect(find.textContaining('错误的连接'), findsNothing);
     expect(find.text('TLS · 客户端拒绝了代理证书'), findsOneWidget);
-    expect(find.textContaining('请核对手机'), findsOneWidget);
+    expect(inDialog('客户端拒绝了代理证书'), findsOneWidget);
+    expect(inDialog('请核对手机'), findsOneWidget);
+    expect(inDialog('该应用也可能不信任用户证书'), findsOneWidget);
+    phone.history.last['tls'] = '命中自动直通名单，透传';
+    phone.emit('reset');
+    await _drain(t);
+    expect(inDialog('客户端拒绝了代理证书'), findsNothing);
+    expect(inDialog('暂时直通'), findsOneWidget);
+    expect(inDialog('手机端「HTTPS 调试 → 自动直通」'), findsOneWidget);
+    expect(inDialog('「重试」并重新发起请求'), findsOneWidget);
+    expect(find.textContaining('暂停解密以避免反复失败'), findsWidgets);
+    await _tap(t, '关闭');
     await t.enterText(find.byType(TextField).first, '');
+    await t.pumpAndSettle();
+    await _tap(t, 'https://trustedtun.flowlens.test/view');
+    await t.tap(find.byTooltip('路由与时序'));
+    await t.pumpAndSettle();
     phone.history.last['tls'] = '客户端拒绝了代理证书';
     local.filters = {
       'excludeHosts': ['192.0.2.15'],
     };
     phone.emit('reset');
     await _drain(t);
+    expect(inDialog('记录已过期或不再符合显示策略'), findsOneWidget);
+    expect(inDialog('192.0.2.99'), findsNothing);
+    expect(inDialog('暂时直通'), findsNothing);
+    await _tap(t, '关闭');
     await _tap(t, 'https://trustedtun.flowlens.test/view');
     expect(find.textContaining('dev.flowlens.localprobe'), findsNothing);
     expect(find.text('排除域名或 IP · 192.0.2.15'), findsOneWidget);
@@ -295,6 +325,31 @@ void main() {
       t.getTopLeft(tls).dy,
       greaterThanOrEqualTo(t.getBottomLeft(name).dy),
     );
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('窄屏从行菜单打开路由时同步自动直通，不跟随相同 flow 换到其他连接', (t) async {
+    final api = await _start(t);
+    t.view.physicalSize = const Size(360, 600);
+    api.history = [
+      {...api.route(), 'flow': 'f'},
+    ];
+    api.requestsHTTP = [api.http('allowed.test')];
+    await _tap(t, 'HTTP');
+    await t.tap(find.byTooltip('路由操作'));
+    await t.pumpAndSettle();
+    await _tap(t, '路由与时序');
+    expect(find.text('192.0.2.99'), findsOneWidget);
+    api.emit('tls', {'id': 11, 'tls': '命中自动直通名单，透传'});
+    await _drain(t);
+    expect(find.text('重试方式'), findsOneWidget);
+    expect(find.textContaining('「重试」并重新发起请求'), findsOneWidget);
+    api.emit('route', {...api.history.single, 'id': 12, 'tls': '其他连接'});
+    await _drain(t);
+    expect(find.text('记录已过期或不再符合显示策略'), findsOneWidget);
+    expect(find.text('192.0.2.99'), findsNothing);
+    expect(find.text('重试方式'), findsNothing);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
   });
@@ -528,13 +583,22 @@ void main() {
     api.emit('route', api.history.single);
     await _drain(t);
     await _tap(t, 'allowed.test:443');
+    await t.tap(find.byTooltip('路由与时序'));
+    await t.pumpAndSettle();
     api.emit('tls', {'id': 11, 'tls': 'live-tls'});
     await _drain(t);
     expect(find.text('TLS · live-tls'), findsOneWidget);
+    expect(find.text('live-tls'), findsOneWidget);
     api.history = [api.route(tls: true)];
     api.emit('reset');
     await _drain(t);
     expect(find.text('TLS · fixture-tls'), findsOneWidget);
+    expect(find.text('live-tls'), findsNothing);
+    expect(find.text('fixture-tls'), findsOneWidget);
+    api.emit('route', {...api.route(), 'flow': 'other', 'tls': 'other-tls'});
+    await _drain(t);
+    expect(find.text('记录已过期或不再符合显示策略'), findsOneWidget);
+    expect(find.text('fixture-tls'), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
 

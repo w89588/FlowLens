@@ -186,6 +186,7 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
   bool applyingScene = false;
   String error = '', search = '', app = '', viewID = '';
   final detailsVersion = ValueNotifier<int>(0);
+  bool routeDialogOpen = false;
   final filter = TextEditingController();
   int view = 0, page = 0, requestTab = 0, generation = 0;
   int? usb;
@@ -319,6 +320,7 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
     requestTab = 0;
     filter.clear();
     generation++;
+    if (routeDialogOpen) detailsVersion.value++;
   }
 
   Future<void> openSmartRouting() async {

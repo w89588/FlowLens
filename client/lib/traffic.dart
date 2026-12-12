@@ -157,6 +157,7 @@ extension _Traffic on _Desk {
       route?['rule'],
       r['error'],
       route?['tls'],
+      if (route?['tls'] == _tlsBypass) _tlsLabel(route),
       if (route != null) ...[
         route['host'],
         route['ip'],
@@ -191,7 +192,9 @@ extension _Traffic on _Desk {
   void syncFilter(CaptureFilter? next) {
     final changed = next?.signature != policy?.signature;
     policy = next;
-    if (changed && viewID.isEmpty) detailsVersion.value++;
+    // A row menu can open a route dialog without selecting the row. For
+    // HTTP, a snapshot can also replace the route without changing status.
+    if (routeDialogOpen || changed && viewID.isEmpty) detailsVersion.value++;
     if (changed ||
         next == null ||
         viewID.isNotEmpty &&
@@ -774,7 +777,7 @@ extension _Traffic on _Desk {
         ? endpoint.primary
         : destination(r);
     final compact = mobile;
-    final tls = route?['tls'];
+    final tls = _tlsLabel(route);
     final rawName = _owner(r, route);
     final name = _processLabel(rawName);
     final String method = view == 0
@@ -784,14 +787,13 @@ extension _Traffic on _Desk {
         ? name
         : '${r['response']?['status'] ?? r['statusCode'] ?? r['status'] ?? ''}';
     final sub = [
+      if (!compact) tls,
       if (view == 0) ...[
         ...?endpoint?.secondary,
         if (endpoint?.ipOnly == true) '未获取域名',
-        if (!compact) tls,
         r['protocol']?.toString().toUpperCase(),
         chain(r),
       ] else ...[
-        if (!compact) tls,
         '${r['duration'] ?? 0} ms',
         if (!compact) name,
         r['messageCount']?.toString(),
@@ -1149,23 +1151,13 @@ extension _Traffic on _Desk {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: Text(
-              'TLS · ${route!['tls']}',
+              'TLS · ${_tlsLabel(route)}',
               style: context.fl.compact.copyWith(
-                color: advice == null
+                color: advice == null || route?['tls'] == _tlsBypass
                     ? context.fl.secondary
                     : context.fl.danger,
               ),
               maxLines: smallHeight ? 1 : 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        if (advice != null && !smallHeight)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              advice,
-              style: context.fl.compact,
-              maxLines: 3,
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -1214,9 +1206,19 @@ extension _Traffic on _Desk {
                 )
               : SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
-                  child: SelectableText(
-                    text,
-                    style: mono.copyWith(color: context.fl.secondary),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (advice != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Text(advice, style: context.fl.compact),
+                        ),
+                      SelectableText(
+                        text,
+                        style: mono.copyWith(color: context.fl.secondary),
+                      ),
+                    ],
                   ),
                 ),
         ),

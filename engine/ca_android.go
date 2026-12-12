@@ -7,6 +7,7 @@ import (
 
 // The AndroidCAStore provider is only available to the native Android host.
 func checkRootTrust(_ *x509.Certificate, report *caReport) {
+	report.Android = true
 	report.Detail = "请在本机检查 Android 证书存储"
 }
 
