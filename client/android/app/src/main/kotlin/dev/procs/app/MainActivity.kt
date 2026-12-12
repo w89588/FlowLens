@@ -21,6 +21,7 @@ class MainActivity : FlutterActivity() {
     private var profileInput = false
     private var waiting: MethodChannel.Result? = null
     private var localPermission: MethodChannel.Result? = null
+    private var installPermission: (() -> Unit)? = null
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         MethodChannel(engine.dartExecutor.binaryMessenger, "dev.procs/core").setMethodCallHandler { call, result ->
@@ -75,7 +76,7 @@ class MainActivity : FlutterActivity() {
                     startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/w89588/FlowLens/releases/latest")))
                     result.success(null)
                 }.onFailure { result.error("page", "无法打开浏览器", null) }
-                "installUpdate" -> installUpdate(call.argument<String>("path").orEmpty(), result)
+                "installUpdate" -> installUpdate(call.argument<String>("apkName").orEmpty(), result)
                 "save" -> {
                     val bytes = call.argument<ByteArray>("data")!!
                     val name = call.argument<String>("name")!!
@@ -144,8 +145,20 @@ class MainActivity : FlutterActivity() {
             r.error("vpn","系统未能启动 VPN 服务，请检查权限",null)
         }
     }
+    internal fun requestInstallPermission(intent: Intent, onReturn: () -> Unit) {
+        check(installPermission == null)
+        startActivityForResult(intent, 40)
+        installPermission = onReturn
+    }
+
     override fun onActivityResult(code:Int,status:Int,data:Intent?) {
         super.onActivityResult(code,status,data)
+        if (code == 40) {
+            val resume = installPermission
+            installPermission = null
+            resume?.invoke()
+            return
+        }
         if (code==39) {
             val reply = archive ?: return
             val limitMiB = inputSizeMiB

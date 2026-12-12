@@ -433,7 +433,9 @@ func (e *Engine) runUpdate(ctx context.Context, action string, viaGH, confirmed 
 		return state.status, nil
 	}
 	if old.Target == "android-arm64" {
-		return map[string]string{"path": path}, nil
+		// Android resolves the verified asset under its own private filesDir.
+		// Do not pass a filesystem path through Flutter to the installer.
+		return map[string]string{"apkName": old.Name}, nil
 	}
 	return old, openAppUpdate(path)
 }

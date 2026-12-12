@@ -1,61 +1,227 @@
 part of 'main.dart';
 
-class AppUpdatePage extends StatefulWidget {
-  const AppUpdatePage({super.key, required this.gateway});
+// The user's one-off approval belongs to the local download, not the page.
+// Keep polling when navigating away, but never launch over another app.
+class _UpdateSession extends ChangeNotifier with WidgetsBindingObserver {
+  _UpdateSession(this.gateway, {this.onError}) {
+    WidgetsBinding.instance.addObserver(this);
+  }
   final Gateway gateway;
+  final ValueChanged<String>? onError;
+  static const endpoint = '/procs/app-update';
+  Json status = {};
+  Timer? poll;
+  bool busy = false, polling = false, closed = false;
+  int revision = 0, failedPolls = 0;
+  String issue = '', note = '';
+  ({String name, String digest})? pending;
+  bool get android => status['target'] == 'android-arm64';
+  bool get working =>
+      const {'checking', 'downloading', 'verifying'}.contains(status['stage']);
+  bool get foreground => switch (WidgetsBinding.instance.lifecycleState) {
+    null || AppLifecycleState.resumed => true,
+    _ => false,
+  };
+
+  @override
+  void dispose() {
+    closed = true;
+    poll?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!android) return;
+    if (state == AppLifecycleState.resumed &&
+        (pending != null || hasListeners && status['stage'] != 'ready')) {
+      unawaited(refresh());
+    } else {
+      poll?.cancel();
+    }
+  }
+
+  void schedule() {
+    poll?.cancel();
+    if (closed || busy || android && !foreground) return;
+    final active = pending != null || working;
+    if (pending == null &&
+        (!hasListeners ||
+            status['stage'] == 'ready' ||
+            !active && status['automatic'] != true)) {
+      return;
+    }
+    poll = Timer(Duration(seconds: active ? 1 : 30), refresh);
+  }
+
+  Future<void> refresh() async {
+    if (closed || gateway.remote || busy || polling) return;
+    polling = true;
+    final started = revision;
+    try {
+      final Json data = await gateway.read(endpoint);
+      if (closed || started != revision) return;
+      status = data;
+      failedPolls = 0;
+      issue = '';
+      notifyListeners();
+    } catch (e) {
+      if (closed || started != revision) return;
+      issue = e.toString().replaceFirst('Exception: ', '');
+      notifyListeners();
+      if (pending != null) {
+        if (++failedPolls < 3) {
+          schedule();
+        } else {
+          pending = null;
+          if (!hasListeners) onError?.call(issue);
+        }
+      }
+      return;
+    } finally {
+      polling = false;
+    }
+    continueDownload();
+  }
+
+  void continueDownload() {
+    if (closed || busy) return;
+    final approved = pending;
+    if (approved != null) {
+      if (!android ||
+          status['name'] != approved.name ||
+          status['sha256'] != approved.digest ||
+          status['viaGH'] == true ||
+          !const {'downloading', 'ready'}.contains(status['stage'])) {
+        pending = null;
+        if (!hasListeners && status['message'] is String) {
+          onError?.call(status['message']);
+        }
+      } else if (status['stage'] == 'ready' && foreground) {
+        pending = null;
+        unawaited(submit('install', approved.name, approved.digest, false));
+        return;
+      }
+    }
+    schedule();
+  }
+
+  Future<void> submit(
+    String name,
+    String file,
+    String? digest,
+    bool viaGH,
+  ) async {
+    if (closed || gateway.remote || busy) return;
+    // A response from a poll that predates cancellation must not revive it.
+    revision++;
+    failedPolls = 0;
+    if (const {'download', 'cancel', 'install', 'check'}.contains(name)) {
+      pending = null;
+    }
+    poll?.cancel();
+    busy = true;
+    issue = '';
+    note = '';
+    notifyListeners();
+    try {
+      if (android && name == 'page') {
+        await Gateway.platform.invokeMethod<dynamic>('openReleasePage');
+        return;
+      }
+      final Json data = await gateway.post(endpoint, {
+        'action': name,
+        'viaGH': viaGH,
+        'confirmed': true,
+        if (digest != null &&
+            const {'download', 'install', 'folder'}.contains(name))
+          'sha256': digest,
+      });
+      if (closed) return;
+      if (name == 'install' && android && !data.containsKey('stage')) {
+        final apk = data['apkName'];
+        if (apk is! String || apk.isEmpty || apk != file || digest == null) {
+          throw Exception('安装包与已确认的版本不一致，请重新检查更新');
+        }
+        if (!foreground) {
+          pending = (name: file, digest: digest);
+          return;
+        }
+        final result = await Gateway.platform.invokeMethod<String>(
+          'installUpdate',
+          {'apkName': apk},
+        );
+        note = result ?? '请在系统安装器中确认。';
+      } else {
+        status = data;
+        if (name == 'download' && android && digest != null && !viaGH) {
+          pending = (name: file, digest: digest);
+        }
+        if (name == 'install' &&
+            android &&
+            status['message'] is String &&
+            !hasListeners) {
+          onError?.call(status['message']);
+        } else if (name == 'install' &&
+            status['stage'] == 'ready' &&
+            !android) {
+          note = '已打开安装程序，请按系统提示操作。';
+        }
+      }
+    } on PlatformException catch (e) {
+      issue = e.message ?? '系统无法执行操作，请通过 GitHub 发布页手动更新。';
+    } catch (e) {
+      issue = e.toString().replaceFirst('Exception: ', '');
+    } finally {
+      busy = false;
+      if (!closed) {
+        if (!hasListeners && issue.isNotEmpty) onError?.call(issue);
+        notifyListeners();
+        continueDownload();
+      }
+    }
+  }
+}
+
+class AppUpdatePage extends StatefulWidget {
+  const AppUpdatePage({super.key, required this.gateway}) : _session = null;
+  AppUpdatePage._shared(_UpdateSession session)
+    : gateway = session.gateway,
+      _session = session;
+  final Gateway gateway;
+  final _UpdateSession? _session;
   @override
   State<AppUpdatePage> createState() => _AppUpdateState();
 }
 
 class _AppUpdateState extends State<AppUpdatePage> {
-  Json status = {};
-  Timer? poll;
-  bool busy = false, polling = false;
-  String issue = '', note = '';
+  late final session = widget._session ?? _UpdateSession(widget.gateway);
+  Json get status => session.status;
+  bool get busy => session.busy;
+  bool get android => session.android;
   bool get windows => status['target'] == 'windows-x64';
-  bool get android => status['target'] == 'android-arm64';
   String get stage => status['stage'] ?? 'idle';
-  bool get working =>
-      const {'checking', 'downloading', 'verifying'}.contains(stage);
   bool get ready => stage == 'ready';
-  static const endpoint = '/procs/app-update';
+
   @override
   void initState() {
     super.initState();
-    refresh();
+    session.addListener(changed);
+    session.refresh();
   }
+
+  void changed() => setState(() {});
 
   @override
   void dispose() {
-    poll?.cancel();
-    super.dispose();
-  }
-
-  void schedule() {
-    poll?.cancel();
-    if (!mounted || !working && status['automatic'] != true) return;
-    poll = Timer(Duration(seconds: working ? 1 : 30), refresh);
-  }
-
-  Future<void> refresh() async {
-    if (widget.gateway.remote || busy || polling) return;
-    polling = true;
-    try {
-      final Json data = await widget.gateway.read(endpoint);
-      if (mounted && !busy) {
-        setState(() {
-          status = data;
-          issue = '';
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => issue = e.toString().replaceFirst('Exception: ', ''));
-      }
-    } finally {
-      polling = false;
-      if (issue.isEmpty) schedule();
+    session.removeListener(changed);
+    if (widget._session == null) {
+      session.dispose();
+    } else {
+      session.schedule();
     }
+    super.dispose();
   }
 
   Future<bool> confirm(String title, String detail, String label) async {
@@ -84,12 +250,17 @@ class _AppUpdateState extends State<AppUpdatePage> {
     if (widget.gateway.remote || busy) return;
     final viaGH = useGH ?? status['viaGH'] == true;
     final file = status['name'] ?? '';
-    final digest = status['sha256'];
+    final digest = status['sha256'] as String?;
     final prompt = switch (name) {
       'check' when viaGH => (
         '使用 GitHub CLI 检查？',
         '本次将运行本机的 gh，使用已有登录状态读取 w89588/FlowLens 最新正式发布。FlowLens 不读取或保存令牌。',
         '使用 gh 检查',
+      ),
+      'download' when android => (
+        '下载并安装更新？',
+        '$file\n\n校验通过后，将自动打开系统安装器，由你确认安装。离开此页面后下载仍会继续。首次安装请按系统提示授权后返回。',
+        '确认下载',
       ),
       'download' => (
         '下载并校验安装包？',
@@ -117,44 +288,7 @@ class _AppUpdateState extends State<AppUpdatePage> {
       return;
     }
     if (!mounted) return;
-    poll?.cancel();
-    setState(() {
-      busy = true;
-      issue = '';
-      note = '';
-    });
-    try {
-      if (android && name == 'page') {
-        await Gateway.platform.invokeMethod<dynamic>('openReleasePage');
-        return;
-      }
-      final Json data = await widget.gateway.post(endpoint, {
-        'action': name,
-        'viaGH': viaGH,
-        'confirmed': true,
-        if (digest != null &&
-            const {'download', 'install', 'folder'}.contains(name))
-          'sha256': digest,
-      });
-      if (!mounted) return;
-      if (name == 'install' && android && data['path'] is String) {
-        final result = await Gateway.platform.invokeMethod<dynamic>(
-          'installUpdate',
-          {'path': data['path']},
-        );
-        note = result is String ? result : '请在系统安装器中确认。';
-      } else {
-        status = data;
-        if (name == 'install' && ready) note = '已打开安装程序，请按系统提示操作。';
-      }
-    } on PlatformException catch (e) {
-      issue = e.message ?? '系统无法执行操作，请通过 GitHub 发布页手动更新。';
-    } catch (e) {
-      issue = e.toString().replaceFirst('Exception: ', '');
-    } finally {
-      if (mounted) setState(() => busy = false);
-      schedule();
-    }
+    await session.submit(name, file, digest, viaGH);
   }
 
   String localTime(dynamic raw) {
@@ -168,6 +302,8 @@ class _AppUpdateState extends State<AppUpdatePage> {
   String mb(num n) => (n / 1048576).toStringAsFixed(1);
   @override
   Widget build(BuildContext context) {
+    final issue = session.issue, note = session.note;
+    final working = session.working;
     final num size = status['size'] ?? 0, received = status['received'] ?? 0;
     final name = '${status['name'] ?? ''}';
     final problem = issue.isEmpty ? status['message'] ?? '' : issue;
@@ -288,7 +424,7 @@ class _AppUpdateState extends State<AppUpdatePage> {
                                     ? null
                                     : () => action('download'),
                                 icon: const Icon(Icons.download_outlined),
-                                label: const Text('下载并校验'),
+                                label: Text(android ? '下载并安装' : '下载并校验'),
                               ),
                             if (stage == 'downloading')
                               OutlinedButton(
@@ -309,7 +445,7 @@ class _AppUpdateState extends State<AppUpdatePage> {
                               ),
                             if (status.isEmpty || issue.isNotEmpty)
                               TextButton(
-                                onPressed: busy ? null : refresh,
+                                onPressed: busy ? null : session.refresh,
                                 child: const Text('刷新状态'),
                               ),
                           ],

@@ -158,11 +158,16 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
   Timer? timer;
   String dismissedVersion = '';
   String get availableVersion => status['appUpdate'] as String? ?? '';
+  _UpdateSession? updates;
   Future<void> openUpdatePage() async {
     if (remote || local == null || widget.captureOnly) return;
+    if (updates?.gateway != local) {
+      updates?.dispose();
+      updates = _UpdateSession(local!, onError: notify);
+    }
     await Navigator.push<void>(
       context,
-      MaterialPageRoute(builder: (_) => AppUpdatePage(gateway: local!)),
+      MaterialPageRoute(builder: (_) => AppUpdatePage._shared(updates!)),
     );
     if (mounted) await refresh(force: true);
   }
@@ -232,6 +237,7 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
     feed.stop();
     batch.cancel();
     timer?.cancel();
+    updates?.dispose();
     disposeResident();
     unawaited(parentMessages?.cancel());
     unawaited(captureWindow.close());
