@@ -19,6 +19,7 @@ type linkAdapter struct {
 	index            uint32
 	metric4, metric6 uint32
 	kind, signature  string
+	privateIPv4      string
 	tunnel, ours     bool
 }
 type linkRoute struct {
@@ -36,6 +37,7 @@ func selectLink(adapters map[uint32]linkAdapter, routes []linkRoute, ownTun bool
 	var best [2]uint32
 	var chosen [2]string
 	var gateways [2]windows.RawSockaddrInet
+	var bestLAN uint64
 	for _, a := range adapters {
 		if a.ours && !ownTun || a.tunnel && !a.ours {
 			snapshot.external = true
@@ -57,6 +59,9 @@ func selectLink(adapters map[uint32]linkAdapter, routes []linkRoute, ownTun bool
 			family, metric = 1, a.metric6
 		}
 		score := uint64(r.metric) + uint64(metric)
+		if !r.ipv6 && !a.tunnel && a.privateIPv4 != "" && (snapshot.preferredIPv4 == "" || score < bestLAN) {
+			snapshot.preferredIPv4, bestLAN = a.privateIPv4, score
+		}
 		if best[family] != 0 && (score > cost[family] || score == cost[family] && r.index >= best[family]) {
 			continue
 		}
@@ -131,6 +136,9 @@ func readLink(ownTun bool) linkObservation {
 		for ip := a.FirstUnicastAddress; ip != nil; ip = ip.Next {
 			if v := ip.Address.IP(); v != nil && !v.IsLinkLocalUnicast() {
 				ips = append(ips, v.String())
+				if v.To4() != nil && v.IsPrivate() && u.privateIPv4 == "" {
+					u.privateIPv4 = v.String()
+				}
 			}
 		}
 		slices.Sort(ips)

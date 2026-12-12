@@ -158,6 +158,11 @@ Future<_ConfigMock> _start(
   final api = mock ?? _ConfigMock();
   await t.pumpWidget(FlowLensApp(gateway: api));
   await t.pumpAndSettle();
+  final configCard = find.text('当前配置').first;
+  await t.ensureVisible(configCard);
+  await t.pumpAndSettle();
+  await t.tap(configCard);
+  await t.pumpAndSettle();
   expect(find.text('订阅配置'), findsOneWidget);
   expect(find.text('更新订阅'), findsOneWidget);
   expect(find.text('高级 YAML'), findsOneWidget);
@@ -534,7 +539,9 @@ void main() {
     final List rules = api.requests.single['changes']['rules'];
     expect(rules.last, 'MATCH,DIRECT');
     expect(
-      rules.where((r) => r == 'DOMAIN-SUFFIX,example.test,FlowLens 快速策略').length,
+      rules
+          .where((r) => r == 'DOMAIN-SUFFIX,example.test,FlowLens 快速策略')
+          .length,
       1,
     );
     expect(t.takeException(), isNull);

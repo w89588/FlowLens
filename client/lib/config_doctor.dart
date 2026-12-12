@@ -48,14 +48,16 @@ class _SubscriptionUsage extends StatelessWidget {
         children: [
           Text(
             details.join('  ·  '),
-            style: compact.copyWith(color: alert ? Colors.orangeAccent : mint),
+            style: context.fl.compact.copyWith(
+              color: alert ? context.fl.warning : context.fl.primary,
+            ),
           ),
           if (ratio != null) ...[
             const SizedBox(height: 7),
             LinearProgressIndicator(
               value: ratio.clamp(0.0, 1.0),
-              color: alert ? Colors.orangeAccent : mint,
-              backgroundColor: line,
+              color: alert ? context.fl.warning : context.fl.primary,
+              backgroundColor: context.fl.border,
             ),
           ],
           if (checked is int && checked >= 0 && checked <= 253402300799000)
@@ -63,7 +65,7 @@ class _SubscriptionUsage extends StatelessWidget {
               padding: const EdgeInsets.only(top: 5),
               child: Text(
                 '订阅方提供  ·  ${DateTime.fromMillisecondsSinceEpoch(checked).toString().substring(0, 16)} 更新',
-                style: compact,
+                style: context.fl.compact,
               ),
             ),
         ],
@@ -98,14 +100,14 @@ extension _ConfigDoctor on _MihomoState {
               Text(
                 draft.checked ? '内核预检通过' : '内核预检失败',
                 style: TextStyle(
-                  color: draft.checked ? mint : red,
+                  color: draft.checked ? context.fl.primary : context.fl.danger,
                   fontSize: 17,
                 ),
               ),
               const SizedBox(height: 6),
               Text(
                 '${draft.dirty ? '包含未应用的修改' : '当前配置'}  ·  ${proxies.length} 个节点  ·  ${groups.length} 个策略组  ·  ${rules.length} 条规则',
-                style: compact,
+                style: context.fl.compact,
               ),
               space,
               if (issues.isEmpty) const Text('未发现常见配置问题。连通性可在网络诊断中单独测试。'),
@@ -117,9 +119,9 @@ extension _ConfigDoctor on _MihomoState {
                         ? Icons.info_outline
                         : Icons.warning_amber_rounded,
                     color: switch (row['level']) {
-                      'error' => red,
-                      'warning' => Colors.orangeAccent,
-                      _ => mint,
+                      'error' => context.fl.danger,
+                      'warning' => context.fl.warning,
+                      _ => context.fl.primary,
                     },
                   ),
                   title: Text(
@@ -131,7 +133,7 @@ extension _ConfigDoctor on _MihomoState {
                       _miSections[row['section']],
                       if (row['row'] >= 0) '第 ${row['row'] + 1} 项',
                     ].join('  ·  '),
-                    style: compact,
+                    style: context.fl.compact,
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.pop(c, row),
@@ -139,7 +141,7 @@ extension _ConfigDoctor on _MihomoState {
               if (count > issues.length)
                 Text(
                   '共 $count 项，先显示 ${issues.length} 项。修改后可再次检查。',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
             ],
           ),
@@ -267,9 +269,9 @@ class _SimulationDialogState extends State<_SimulationDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          Text(
             '按配置顺序离线匹配，不发起请求或 DNS 查询。若有 IP 或进程规则，可补充相应信息。',
-            style: compact,
+            style: context.fl.compact,
           ),
           if (widget.sample == null) ...[
             input('目标域名或 IP', (s) => host = s),
@@ -298,7 +300,8 @@ class _SimulationDialogState extends State<_SimulationDialog> {
           ],
           space,
           if (busy) const LinearProgressIndicator(),
-          if (error.isNotEmpty) Text(error, style: const TextStyle(color: red)),
+          if (error.isNotEmpty)
+            Text(error, style: TextStyle(color: context.fl.danger)),
           if (result != null) _TraceResult(data: result!),
         ],
       ),
@@ -333,15 +336,20 @@ class _TraceResult extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (before != null) ...[
-          Text('生效中  ·  ${_traceChain(before)}', style: compact),
-          if (before['complete'] == false) Text(before['note'], style: compact),
+          Text('生效中  ·  ${_traceChain(before)}', style: context.fl.compact),
+          if (before['complete'] == false)
+            Text(before['note'], style: context.fl.compact),
           space,
         ],
         Text(
           '${before == null ? '预计出口' : '草稿出口'}  ·  ${_traceChain(data)}',
-          style: const TextStyle(color: mint, fontWeight: FontWeight.w600),
+          style: TextStyle(
+            color: context.fl.primary,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-        if ((data['note'] ?? '') != '') Text(data['note'], style: compact),
+        if ((data['note'] ?? '') != '')
+          Text(data['note'], style: context.fl.compact),
         if (steps.isNotEmpty)
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
@@ -352,7 +360,7 @@ class _TraceResult extends StatelessWidget {
             children: [
               for (final s in steps) ...[
                 if (s['row'] > 41)
-                  Text('省略中间 ${s['row'] - 41} 条', style: compact),
+                  Text('省略中间 ${s['row'] - 41} 条', style: context.fl.compact),
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Row(
@@ -363,13 +371,15 @@ class _TraceResult extends StatelessWidget {
                           style: mono,
                         ),
                       ),
-                      Flexible(child: Text(s['state'], style: compact)),
+                      Flexible(
+                        child: Text(s['state'], style: context.fl.compact),
+                      ),
                     ],
                   ),
                 ),
               ],
               if (data['evaluated'] > steps.length && steps.last['row'] == 40)
-                const Text('仅展示前 40 条。', style: compact),
+                Text('仅展示前 40 条。', style: context.fl.compact),
             ],
           ),
       ],

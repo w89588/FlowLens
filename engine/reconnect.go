@@ -18,6 +18,7 @@ type linkObservation struct {
 	manual                  bool
 	known, online, external bool
 	kind                    string
+	preferredIPv4           string
 	identity                [32]byte
 }
 

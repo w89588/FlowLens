@@ -195,6 +195,7 @@ func (e *Engine) applyLibrary(p Profile, persist bool, library *profileLibrary) 
 func (e *Engine) activateProfile(cfg *config.Config, p Profile, reuse bool) error {
 	e.smartReset()
 	e.health.resetNodeHistory()
+	e.dashboard.catalog = nil
 	if !reuse {
 		e.bindRuleLabels(cfg, p)
 	}

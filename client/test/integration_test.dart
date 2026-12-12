@@ -27,7 +27,15 @@ void main() {
         expect(status['https']['enabled'], false);
         expect(status['preferredPort'], 17891);
         expect(status['startup'], isA<bool>());
-        expect((await g.read('/procs/report'))['version'], '0.13.0');
+        expect(status['theme'], 'system');
+        expect(status['preferredLan'], false);
+        expect(status['lan'], false);
+        final overview = await g.read('/procs/dashboard');
+        expect(overview['uptime'], 0);
+        expect(overview['connections'], 0);
+        expect(overview['recent'], isEmpty);
+        await g.post('/procs/theme', {'mode': 'dark'});
+        expect((await g.read('/procs/report'))['version'], '0.14.0');
         expect((await g.read('/procs/app-update'))['stage'], 'idle');
         final broker = await g.read('/procs/tun-service');
         expect(broker['tun'], isFalse);
@@ -236,6 +244,12 @@ rules:
         expect(await g.list('/procs/history'), isEmpty);
         await g.post('/procs/stop');
         expect((await g.read('/procs/status'))['port'], 0);
+        // Persist the preference with the listener stopped. Do not expose a
+        // live LAN proxy on the host during a packaged integration test.
+        await g.post('/procs/lan', {'enabled': true});
+        final stopped = await g.read('/procs/status');
+        expect(stopped['preferredLan'], true);
+        expect(stopped['lan'], false);
       } finally {
         g.close();
         expect(
@@ -248,6 +262,13 @@ rules:
         isolatedHome: temp,
       );
       try {
+        final restored = await restarted.read('/procs/status');
+        expect(restored['theme'], 'dark');
+        expect(restored['preferredLan'], true);
+        expect(restored['port'], 0);
+        expect(restored['lan'], false);
+        await restarted.post('/procs/lan', {'enabled': false});
+        expect((await restarted.read('/procs/status'))['preferredLan'], false);
         final net = await restarted.read('/procs/network');
         expect(net['settings']['exclude'], ['192.168.1.0/24']);
         expect(net['settings']['mtu'], 1420);

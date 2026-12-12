@@ -29,7 +29,7 @@ extension _Controls on _Desk {
                   if (hint != null) ...[
                     Text(
                       hint,
-                      style: const TextStyle(color: muted, height: 1.65),
+                      style: TextStyle(color: context.fl.muted, height: 1.65),
                     ),
                     space,
                   ],
@@ -42,7 +42,7 @@ extension _Controls on _Desk {
                         onChanged: (b) => change(() => values[entry.key] = b),
                       )
                     else ...[
-                      Text(entry.key, style: compact),
+                      Text(entry.key, style: context.fl.compact),
                       const SizedBox(height: 5),
                       TextFormField(
                         key: entry.key == '进程名或包名'
@@ -134,7 +134,7 @@ extension _Controls on _Desk {
                 mode == opt.$1
                     ? Icons.radio_button_checked
                     : Icons.radio_button_off,
-                color: mint,
+                color: context.fl.primary,
               ),
               title: Text(opt.$2),
               subtitle: Text(opt.$3),
@@ -142,9 +142,9 @@ extension _Controls on _Desk {
             ),
           divider,
           ListTile(
-            leading: const Icon(Icons.https_outlined, color: mint),
+            leading: Icon(Icons.https_outlined, color: context.fl.primary),
             title: const Text('HTTPS 调试'),
-            subtitle: Text(https, style: compact),
+            subtitle: Text(https, style: context.fl.compact),
             onTap: () => Navigator.pop(c, 'https'),
           ),
         ],
@@ -341,9 +341,9 @@ extension _Controls on _Desk {
         box([
           const Text('使用自己的代理节点'),
           space,
-          const Text(
+          Text(
             '初次启动使用直连配置。支持粘贴 Clash YAML 或导入 HTTPS 订阅。',
-            style: compact,
+            style: context.fl.compact,
           ),
           space,
           Wrap(
@@ -365,7 +365,7 @@ extension _Controls on _Desk {
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
-              Text(g.value['type'] ?? '', style: compact),
+              Text(g.value['type'] ?? '', style: context.fl.compact),
             ],
           ),
           space,
@@ -380,7 +380,9 @@ extension _Controls on _Desk {
                 children: [
                   for (final n in listedNodes(g.value))
                     Material(
-                      color: g.value['now'] == n ? selected : ink,
+                      color: g.value['now'] == n
+                          ? context.fl.accentFill
+                          : context.fl.canvas,
                       borderRadius: BorderRadius.circular(9),
                       child: InkWell(
                         onTap: () => command('/procs/select', {
@@ -409,8 +411,8 @@ extension _Controls on _Desk {
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           color: g.value['now'] == n
-                                              ? mint
-                                              : white,
+                                              ? context.fl.primary
+                                              : context.fl.text,
                                           fontSize: 13,
                                         ),
                                       ),
@@ -420,7 +422,7 @@ extension _Controls on _Desk {
                                             : speeds[n] == -1
                                             ? '超时'
                                             : '${speeds[n]} ms',
-                                        style: compact,
+                                        style: context.fl.compact,
                                       ),
                                     ],
                                   ),
@@ -468,19 +470,23 @@ extension _Controls on _Desk {
   Widget settings() => pageBody([
     if (!remote)
       ListTile(
-        leading: const Icon(Icons.monitor_heart_outlined, color: mint),
+        leading: Icon(Icons.monitor_heart_outlined, color: context.fl.primary),
         title: const Text('网络诊断'),
-        subtitle: const Text('检查连接、对比节点和查看应用流量', style: compact),
+        subtitle: Text('检查连接、对比节点和查看应用流量', style: context.fl.compact),
         trailing: const Icon(Icons.chevron_right),
         onTap: openNetworkHealth,
       ),
+    if (!remote) appearanceSettings(),
     heading('网络入口'),
     box([
       ListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('HTTP / SOCKS 端口'),
         trailing: Text('$port', style: mono),
-        subtitle: Text(running ? '停止代理后可修改' : '下次启动时沿用此端口', style: compact),
+        subtitle: Text(
+          running ? '停止代理后可修改' : '下次启动时沿用此端口',
+          style: context.fl.compact,
+        ),
         onTap: running
             ? null
             : () async {
@@ -497,27 +503,20 @@ extension _Controls on _Desk {
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('允许局域网连接'),
-        subtitle: const Text('仅限可信网络。允许私网设备使用本机代理，管理接口保持本机访问。', style: compact),
+        subtitle: Text(
+          '允许私网设备使用本机代理。保存后重启仍然生效，与系统代理和 TUN 独立。',
+          style: context.fl.compact,
+        ),
         value: lan,
-        onChanged: running
-            ? null
-            : (b) async {
-                if (b &&
-                    Platform.isAndroid &&
-                    await Gateway.platform.invokeMethod('lan') != true) {
-                  notify('局域网权限未授予');
-                  return;
-                }
-                update(() => lan = b);
-              },
+        onChanged: working ? null : changeLan,
       ),
       if (Platform.isWindows)
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('开机自启'),
-          subtitle: const Text(
-            '登录后默认仅打开 FlowLens。授权记住代理状态后，按上次运行状态恢复。',
-            style: compact,
+          subtitle: Text(
+            '登录时打开 FlowLens。首次启用默认记住代理状态，可在下方单独关闭。',
+            style: context.fl.compact,
           ),
           value: status['startup'] == true,
           onChanged: working
@@ -532,7 +531,7 @@ extension _Controls on _Desk {
         ListTile(
           leading: const Icon(Icons.admin_panel_settings_outlined),
           title: const Text('TUN 系统服务'),
-          subtitle: const Text('查看服务状态，安装、修复或卸载服务', style: compact),
+          subtitle: Text('查看服务状态，安装、修复或卸载服务', style: context.fl.compact),
           onTap: () => Navigator.push<void>(
             context,
             MaterialPageRoute(builder: (_) => TunServicePage(gateway: local!)),
@@ -543,7 +542,7 @@ extension _Controls on _Desk {
       ListTile(
         leading: const Icon(Icons.dns_outlined),
         title: const Text('TUN 和地理数据库'),
-        subtitle: const Text('协议栈、MTU、排除网段、离线数据更新与回退', style: compact),
+        subtitle: Text('协议栈、MTU、排除网段、离线数据更新与回退', style: context.fl.compact),
         onTap: () => Navigator.push<void>(
           context,
           MaterialPageRoute(
@@ -555,7 +554,7 @@ extension _Controls on _Desk {
       ListTile(
         leading: const Icon(Icons.monitor_heart_outlined),
         title: const Text('日志与诊断报告'),
-        subtitle: const Text('查看最近的操作、清理日志或导出脱敏报告', style: compact),
+        subtitle: Text('查看最近的操作、清理日志或导出脱敏报告', style: context.fl.compact),
         onTap: () => Navigator.push<void>(
           context,
           MaterialPageRoute(
@@ -570,16 +569,16 @@ extension _Controls on _Desk {
           availableVersion.isEmpty
               ? '自动检查 GitHub Release、校验安装包'
               : '发现新版 $availableVersion，点击查看',
-          style: compact,
+          style: context.fl.compact,
         ),
         onTap: openUpdatePage,
       ),
       ListTile(
         leading: const Icon(Icons.lock_outline),
         title: const Text('导出加密配置库'),
-        subtitle: const Text(
+        subtitle: Text(
           '包含订阅、节点、规则、DNS 和历史版本，不含证书、流量与设备授权。',
-          style: compact,
+          style: context.fl.compact,
         ),
         onTap: working ? null : () => backupLibrary(false),
       ),
@@ -588,7 +587,7 @@ extension _Controls on _Desk {
         title: const Text('恢复加密备份'),
         subtitle: Text(
           running ? '请先停止代理' : '从 .flowlens 或旧版 .procs 备份恢复到本机。',
-          style: compact,
+          style: context.fl.compact,
         ),
         onTap: running || working ? null : () => backupLibrary(true),
       ),
@@ -598,7 +597,10 @@ extension _Controls on _Desk {
       ListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('HTTPS 调试与证书'),
-        subtitle: const Text('选择解密范围、检测或导出根证书，查看握手诊断与自动直通名单。', style: compact),
+        subtitle: Text(
+          '选择解密范围、检测或导出根证书，查看握手诊断与自动直通名单。',
+          style: context.fl.compact,
+        ),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => selectPage(httpsPage),
       ),
@@ -606,7 +608,7 @@ extension _Controls on _Desk {
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('本机 MCP · 只读'),
-        subtitle: const Text('默认脱敏。关闭后凭据立即失效。', style: compact),
+        subtitle: Text('默认脱敏。关闭后凭据立即失效。', style: context.fl.compact),
         value: status['mcp'] == true,
         onChanged: (v) => perform(() async {
           final result = await api.post('/procs/mcp', {'enabled': v});
@@ -633,7 +635,7 @@ extension _Controls on _Desk {
     ]),
     Text(
       'FlowLens  ${status["version"] ?? ""}  ·  GPL-3.0    /    FlClash 0.9.5  ·  Sniffy 1.0.0',
-      style: compact,
+      style: context.fl.compact,
     ),
   ]);
 }

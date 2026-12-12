@@ -64,6 +64,9 @@ type networkHealth struct {
 	next              time.Time
 	nodeGeneration    uint64
 	records           map[string][]C.DelayHistory
+	recent            [6]dashboardSlot
+	nextRecent        int
+	activeConnections int
 }
 
 func (e *Engine) startNetworkHealth(ctx context.Context) {
@@ -116,6 +119,11 @@ func (h *networkHealth) join(id string, info *statistic.TrackerInfo) {
 		h.flows = make(map[string]*flowCounter)
 		h.applications = make(map[string]*appCounter)
 	}
+	if info.Metadata != nil && info.Metadata.Type != C.INNER {
+		h.recent[h.nextRecent] = dashboardSlot{id: id, info: info}
+		h.nextRecent = (h.nextRecent + 1) % len(h.recent)
+		h.activeConnections++
+	}
 	if len(h.flows) >= 16384 {
 		h.truncated = true
 		return
@@ -140,6 +148,7 @@ func (h *networkHealth) sample(now time.Time, active func(string) bool) {
 		return
 	}
 	h.sampleTime = now
+	h.activeConnections = 0
 	for _, a := range h.applications {
 		a.Up = 0
 		a.Down = 0
@@ -153,11 +162,21 @@ func (h *networkHealth) sample(now time.Time, active func(string) bool) {
 		flow.up, flow.down = up, down
 		if active(id) {
 			a.Active++
+			if flow.info.Metadata != nil && flow.info.Metadata.Type != C.INNER {
+				h.activeConnections++
+			}
 			flow.missing = false
 		} else if flow.missing {
 			delete(h.flows, id)
 		} else {
 			flow.missing = true
+		}
+	}
+	// Once a tracker has left, keep only its small display summary.
+	for i := range h.recent {
+		slot := &h.recent[i]
+		if slot.info != nil && h.flows[slot.id] == nil && (!h.truncated || !active(slot.id)) {
+			*slot = dashboardSlot{final: dashboardConnectionOf(slot.info)}
 		}
 	}
 	for _, a := range h.applications {
@@ -293,7 +312,7 @@ func (e *Engine) healthOverview() map[string]any {
 	if s.Listening {
 		s.Port = int(e.proxyPort.Load())
 		s.Entry = "手动代理"
-		s.LAN = strings.HasPrefix(e.listener.Address(), "0.0.0.0:") || strings.HasPrefix(e.listener.Address(), "[::]:")
+		s.LAN = e.lanActive()
 		if e.platform.system {
 			s.Entry = "系统代理"
 		}

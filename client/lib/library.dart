@@ -110,7 +110,7 @@ class _LibraryPageState extends State<LibraryPage> {
             ),
             FilledButton(
               style: danger
-                  ? FilledButton.styleFrom(backgroundColor: red)
+                  ? FilledButton.styleFrom(backgroundColor: context.fl.danger)
                   : null,
               onPressed: () => Navigator.pop(c, true),
               child: Text(primary),
@@ -194,9 +194,9 @@ class _LibraryPageState extends State<LibraryPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (clone) ...[
-                      const Text(
+                      Text(
                         '复制当前配置和本地修改。新场景独立保存，默认关闭自动更新，不影响当前连接。',
-                        style: compact,
+                        style: context.fl.compact,
                       ),
                       space,
                       Wrap(
@@ -275,15 +275,15 @@ class _LibraryPageState extends State<LibraryPage> {
                           ),
                         ),
                       space,
-                      const Text(
+                      Text(
                         '只添加可信来源。校验通过后保存，当前使用的配置保持不变。',
-                        style: compact,
+                        style: context.fl.compact,
                       ),
                     ],
                     if (merge) ...[
                       Text(
                         '主配置 · ${item!['name']}',
-                        style: const TextStyle(color: mint),
+                        style: TextStyle(color: context.fl.primary),
                       ),
                       space,
                       DropdownButtonFormField<String>(
@@ -307,13 +307,13 @@ class _LibraryPageState extends State<LibraryPage> {
                         '保留主配置的策略组、规则和 DNS，追加另一份的节点与节点提供方。重名且相同的条目会去重，内容冲突时取消合并。',
                       ),
                       space,
-                      const Text(
+                      Text(
                         '两份来源仍独立更新。副本可用「重新汇入」获取最新内容。选择全部节点的策略组会自动包含新节点。',
-                        style: compact,
+                        style: context.fl.compact,
                       ),
                     ],
                     if (error.isNotEmpty)
-                      Text(error, style: const TextStyle(color: red)),
+                      Text(error, style: TextStyle(color: context.fl.danger)),
                   ],
                 ),
               ),
@@ -357,14 +357,17 @@ class _LibraryPageState extends State<LibraryPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('自动保留最近 10 次修改前的配置。选择版本，比较差异后可回滚。', style: compact),
+                Text(
+                  '自动保留最近 10 次修改前的配置。选择版本，比较差异后可回滚。',
+                  style: context.fl.compact,
+                ),
                 space,
                 if (versions.isEmpty) const Text('还没有历史版本。'),
                 for (final v in versions)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text('${v['reason']}前'),
-                    subtitle: Text(time(v['at']), style: compact),
+                    subtitle: Text(time(v['at']), style: context.fl.compact),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.pop(c, v),
                   ),
@@ -377,7 +380,7 @@ class _LibraryPageState extends State<LibraryPage> {
             TextButton(
               onPressed: () =>
                   Navigator.pop(c, <String, dynamic>{'clear': true}),
-              child: const Text('清空历史', style: TextStyle(color: red)),
+              child: Text('清空历史', style: TextStyle(color: context.fl.danger)),
             ),
           TextButton(
             onPressed: () => Navigator.pop(c),
@@ -416,7 +419,7 @@ class _LibraryPageState extends State<LibraryPage> {
               children: [
                 Text(
                   '${item['name']}  ·  ${time(selected['at'])}',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
                 space,
                 if (rows.isEmpty) const Text('内容一致，无需回滚。'),
@@ -425,15 +428,15 @@ class _LibraryPageState extends State<LibraryPage> {
                   space,
                   Text(
                     row['field'],
-                    style: const TextStyle(
-                      color: mint,
+                    style: TextStyle(
+                      color: context.fl.primary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                   Text('当前　${row['current']}'),
                   Text(
                     '历史　${row['previous']}',
-                    style: const TextStyle(color: muted),
+                    style: TextStyle(color: context.fl.muted),
                   ),
                   space,
                 ],
@@ -442,7 +445,7 @@ class _LibraryPageState extends State<LibraryPage> {
                     active(item)
                         ? '回滚会先保存当前版本，校验后立即重新应用。'
                         : '回滚会先保存当前版本，不影响使用中的配置。',
-                    style: compact,
+                    style: context.fl.compact,
                   ),
               ],
             ),
@@ -525,8 +528,10 @@ class _LibraryPageState extends State<LibraryPage> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
-        color: current ? selected : panel,
-        border: Border.all(color: current ? const Color(0xff427969) : line),
+        color: current ? context.fl.accentFill : context.fl.surface,
+        border: Border.all(
+          color: current ? context.fl.primary : context.fl.border,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -539,7 +544,7 @@ class _LibraryPageState extends State<LibraryPage> {
                     : sub
                     ? Icons.cloud_outlined
                     : Icons.description_outlined,
-                color: current ? mint : muted,
+                color: current ? context.fl.primary : context.fl.muted,
               ),
               gap,
               Expanded(
@@ -551,7 +556,8 @@ class _LibraryPageState extends State<LibraryPage> {
                   ),
                 ),
               ),
-              if (current) const Text('使用中', style: TextStyle(color: mint)),
+              if (current)
+                Text('使用中', style: TextStyle(color: context.fl.primary)),
               PopupMenuButton<String>(
                 enabled: !busy,
                 tooltip: '管理 ${item['name']}',
@@ -562,15 +568,18 @@ class _LibraryPageState extends State<LibraryPage> {
                   if (entries.length > 1)
                     const PopupMenuItem(value: 'merge', child: Text('合并为新配置')),
                   if (!current)
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'delete',
-                      child: Text('删除配置', style: TextStyle(color: red)),
+                      child: Text(
+                        '删除配置',
+                        style: TextStyle(color: context.fl.danger),
+                      ),
                     ),
                 ],
               ),
             ],
           ),
-          Text('$kind  ·  ${time(item['updated'])}', style: compact),
+          Text('$kind  ·  ${time(item['updated'])}', style: context.fl.compact),
           if (sub && item['usage'] is Json)
             _SubscriptionUsage(data: item['usage']),
           if (sub && (item['notice'] ?? '') != '')
@@ -578,10 +587,11 @@ class _LibraryPageState extends State<LibraryPage> {
               padding: const EdgeInsets.only(top: 6),
               child: Text(
                 item['notice'],
-                style: compact.copyWith(color: Colors.orangeAccent),
+                style: context.fl.compact.copyWith(color: context.fl.warning),
               ),
             ),
-          if (sources.isNotEmpty) Text(sources.join('  +  '), style: compact),
+          if (sources.isNotEmpty)
+            Text(sources.join('  +  '), style: context.fl.compact),
           if (sub)
             Row(
               children: [
@@ -590,20 +600,25 @@ class _LibraryPageState extends State<LibraryPage> {
                   onChanged: busy ? null : (_) => action(item, 'auto'),
                 ),
                 gap,
-                const Expanded(child: Text('每 6 小时自动更新', style: compact)),
+                Expanded(child: Text('每 6 小时自动更新', style: context.fl.compact)),
               ],
             ),
           if (sub && (item['lastSuccess'] ?? 0) > 0)
-            Text('上次更新成功  ·  ${time(item['lastSuccess'])}', style: compact),
+            Text(
+              '上次更新成功  ·  ${time(item['lastSuccess'])}',
+              style: context.fl.compact,
+            ),
           if (sub && item['auto'] == true && (item['nextRefresh'] ?? 0) > 0)
             Text(
               '${item['retrying'] == true ? '第 ${item['failures']} 次重试' : '下次自动更新'}  ·  ${time(item['nextRefresh'])}',
-              style: compact.copyWith(
-                color: item['retrying'] == true ? Colors.orangeAccent : muted,
+              style: context.fl.compact.copyWith(
+                color: item['retrying'] == true
+                    ? context.fl.warning
+                    : context.fl.muted,
               ),
             ),
           if ((item['problem'] ?? '') != '')
-            Text(item['problem'], style: const TextStyle(color: red)),
+            Text(item['problem'], style: TextStyle(color: context.fl.danger)),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -699,7 +714,10 @@ class _LibraryPageState extends State<LibraryPage> {
                       horizontal: 16,
                       vertical: 8,
                     ),
-                    child: Text(issue, style: const TextStyle(color: red)),
+                    child: Text(
+                      issue,
+                      style: TextStyle(color: context.fl.danger),
+                    ),
                   ),
                 Expanded(
                   child: ListView.builder(

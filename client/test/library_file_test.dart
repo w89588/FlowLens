@@ -111,6 +111,13 @@ Future<_ImportGateway> _start(
         : FlowLensApp(gateway: api),
   );
   await t.pumpAndSettle();
+  if (!library) {
+    final configCard = find.text('当前配置').first;
+    await t.ensureVisible(configCard);
+    await t.pumpAndSettle();
+    await t.tap(configCard);
+    await t.pumpAndSettle();
+  }
   return api;
 }
 

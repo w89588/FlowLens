@@ -237,23 +237,23 @@ class _RequestCollectionState extends State<_RequestCollection> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: compact),
+                Text(label, style: context.fl.compact),
                 space,
                 SelectableText(
                   '$method  $target',
-                  style: mono.copyWith(color: mint),
+                  style: mono.copyWith(color: context.fl.primary),
                 ),
                 space,
                 divider,
                 space,
-                const Text(
+                Text(
                   '不附带原始请求头、Cookie 或正文。当前调试规则可能修改请求，已开启的本地历史会按独立策略存档。',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
                 space,
-                const Text(
+                Text(
                   '仅向已获授权的服务发送。此操作可能改变服务端数据。',
-                  style: TextStyle(color: red),
+                  style: TextStyle(color: context.fl.danger),
                 ),
               ],
             ),
@@ -361,7 +361,7 @@ class _RequestCollectionState extends State<_RequestCollection> {
       ),
       subtitle: Text(
         row['url'],
-        style: compact,
+        style: context.fl.compact,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
@@ -422,9 +422,9 @@ class _RequestCollectionState extends State<_RequestCollection> {
             child: ListView(
               padding: const EdgeInsets.all(14),
               children: [
-                const Text(
+                Text(
                   '仅限本机授权调试。模板和环境加密保存，不保留请求头、正文或响应。选中环境后仍需逐次确认发送。',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
                 space,
                 Row(
@@ -484,7 +484,9 @@ class _RequestCollectionState extends State<_RequestCollection> {
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(
                       '${env!['baseUrl']} · ${env!['version']} · ${env!['locale']} · 第 ${env!['page']} 页，每页 ${env!['pageSize']} 条',
-                      style: compact.copyWith(color: mint),
+                      style: context.fl.compact.copyWith(
+                        color: context.fl.primary,
+                      ),
                     ),
                   ),
                 if (widget.seed != null)
@@ -503,7 +505,7 @@ class _RequestCollectionState extends State<_RequestCollection> {
                   for (final e in receipts.indexed)
                     Text(
                       '${e.$1 == 0 ? 'A' : 'B'}  ·  ${e.$2.$2}',
-                      style: compact,
+                      style: context.fl.compact,
                     ),
                   Align(
                     alignment: Alignment.centerLeft,
@@ -513,7 +515,10 @@ class _RequestCollectionState extends State<_RequestCollection> {
                       label: const Text('比较最近两次响应'),
                     ),
                   ),
-                  const Text('仅引用本页最近两次手动发送的会话。退出页面即清除引用。', style: compact),
+                  Text(
+                    '仅引用本页最近两次手动发送的会话。退出页面即清除引用。',
+                    style: context.fl.compact,
+                  ),
                 ],
                 space,
                 if (busy && !confirming)
@@ -521,7 +526,10 @@ class _RequestCollectionState extends State<_RequestCollection> {
                 if (issue.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text(issue, style: const TextStyle(color: red)),
+                    child: Text(
+                      issue,
+                      style: TextStyle(color: context.fl.danger),
+                    ),
                   ),
                 TextField(
                   autocorrect: false,
@@ -542,7 +550,7 @@ class _RequestCollectionState extends State<_RequestCollection> {
                         entries.isEmpty
                             ? '还没有模板。新建请求，或从 HTTP 详情提取站点。'
                             : '没有匹配的请求。',
-                        style: compact,
+                        style: context.fl.compact,
                       ),
                     ),
                   ),
@@ -556,8 +564,8 @@ class _RequestCollectionState extends State<_RequestCollection> {
                       ),
                       child: Text(
                         results[i]['group'],
-                        style: const TextStyle(
-                          color: mint,
+                        style: TextStyle(
+                          color: context.fl.primary,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -661,11 +669,11 @@ class _BookEditorState extends State<_BookEditor> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('只填写非敏感的调试参数，不要输入账号、口令、令牌或个人信息。', style: compact),
+            Text('只填写非敏感的调试参数，不要输入账号、口令、令牌或个人信息。', style: context.fl.compact),
             if (widget.seed != null)
-              const Text(
+              Text(
                 '仅提取方法和站点。原路径、查询、片段、请求头和正文均已移除。',
-                style: TextStyle(color: mint),
+                style: TextStyle(color: context.fl.primary),
               ),
             space,
             field('name', env ? '环境名称' : '请求名称'),
@@ -692,9 +700,9 @@ class _BookEditorState extends State<_BookEditor> {
               ),
               space,
               field('url', '地址模板'),
-              const Text(
+              Text(
                 '使用固定 HTTP(S) 地址或 {{baseUrl}}。版本变量占完整路径段。仅允许 page、pageSize、size、limit、offset、lang、locale 参数。模板不附带正文。',
-                style: compact,
+                style: context.fl.compact,
               ),
               space,
               const SelectableText(
@@ -702,7 +710,8 @@ class _BookEditorState extends State<_BookEditor> {
                 style: mono,
               ),
             ],
-            if (issue != null) Text(issue!, style: const TextStyle(color: red)),
+            if (issue != null)
+              Text(issue!, style: TextStyle(color: context.fl.danger)),
           ],
         ),
       ),

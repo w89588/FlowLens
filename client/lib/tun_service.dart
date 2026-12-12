@@ -126,18 +126,21 @@ class _TunServiceState extends State<TunServicePage> {
             if (loading) ...[
               const LinearProgressIndicator(),
               space,
-              Text(progress, style: compact),
+              Text(progress, style: context.fl.compact),
               space,
             ],
             if (issue.isNotEmpty) ...[
-              Text(issue, style: const TextStyle(color: red)),
+              Text(issue, style: TextStyle(color: context.fl.danger)),
               space,
             ],
             if (s != null)
               box([
                 Row(
                   children: [
-                    Icon(Icons.shield_outlined, color: ready ? mint : cyan),
+                    Icon(
+                      Icons.shield_outlined,
+                      color: ready ? context.fl.primary : context.fl.secondary,
+                    ),
                     gap,
                     Expanded(
                       child: Text(
@@ -158,7 +161,7 @@ class _TunServiceState extends State<TunServicePage> {
                     active
                         ? 'TUN 正在使用。请先在主窗口关闭 TUN，再刷新本页。'
                         : '已有服务操作正在进行，请稍后刷新。',
-                    style: const TextStyle(color: cyan),
+                    style: TextStyle(color: context.fl.secondary),
                   ),
                 ],
                 if (manageable) ...[
@@ -200,9 +203,9 @@ class _TunServiceState extends State<TunServicePage> {
               space,
               const Text('希望日常以普通权限开启 TUN 时，可以安装此服务。只用系统代理或手动代理时无需安装。'),
               space,
-              const Text(
+              Text(
                 '安装版的内核和服务文件位于系统 Program Files 下的 Procs Runtime 目录。服务只负责创建虚拟网卡。管理服务不会自动切换网络入口。',
-                style: compact,
+                style: context.fl.compact,
               ),
             ]),
           ],

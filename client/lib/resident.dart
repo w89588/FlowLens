@@ -345,9 +345,9 @@ extension _ResidentControls on _Desk {
         value: resident.shortcut,
         onChanged: resident.active ? setGlobalShortcut : null,
         title: const Text('全局快捷键 Ctrl + Alt + K'),
-        subtitle: const Text(
+        subtitle: Text(
           '仅本次运行有效，最小化时也能打开快捷操作。主窗口内可用 Ctrl + K 搜索、Ctrl + Shift + P 启停代理。',
-          style: compact,
+          style: context.fl.compact,
         ),
       ),
     ]),
@@ -357,7 +357,7 @@ extension _ResidentControls on _Desk {
         title: const Text('关闭窗口时最小化到托盘'),
         subtitle: Text(
           resident.unavailable ?? '左键托盘图标打开主窗口，右键切换节点、模式和入口，或退出程序。',
-          style: compact,
+          style: context.fl.compact,
         ),
         value: residentInfo['hide'] == true,
         onChanged: working
@@ -368,9 +368,9 @@ extension _ResidentControls on _Desk {
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('记住代理运行状态'),
-        subtitle: const Text(
-          '下次打开时恢复代理端口与所选入口。默认关闭，不自动恢复局域网访问、抓包或 HTTPS 解密。',
-          style: compact,
+        subtitle: Text(
+          '恢复上次运行状态、端口和入口。手动停止后保持停止。局域网沿用已保存的开关，抓包和 HTTPS 解密不自动恢复。',
+          style: context.fl.compact,
         ),
         value: residentInfo['remember'] == true,
         onChanged: working
@@ -407,7 +407,7 @@ extension _ResidentControls on _Desk {
     final portIssue = info['portConflict'] == true && recovery.isEmpty;
     final retry = recovery.isNotEmpty || info['retry'] == true;
     return Material(
-      color: const Color(0xff472f29),
+      color: context.fl.dangerFill,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         child: Row(
@@ -427,7 +427,7 @@ extension _ResidentControls on _Desk {
                     : () async {
                         if (!await confirm(
                           '更换监听端口？',
-                          '自动查找可同时监听 TCP 与 UDP 的空闲端口并保存，启动仅本机可用的手动代理。请同步更新测试应用里的代理地址。',
+                          '自动查找可同时监听 TCP 与 UDP 的空闲端口并保存，按当前局域网设置启动手动代理。请同步更新测试应用里的代理地址。',
                           '换端口并启动',
                         )) {
                           return;

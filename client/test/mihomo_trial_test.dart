@@ -104,6 +104,11 @@ Future<_TrialMock> _start(WidgetTester t, double width) async {
   addTearDown(api.close);
   await t.pumpWidget(FlowLensApp(gateway: api));
   await t.pumpAndSettle();
+  final configCard = find.text('当前配置').first;
+  await t.ensureVisible(configCard);
+  await t.pumpAndSettle();
+  await t.tap(configCard);
+  await t.pumpAndSettle();
   return api;
 }
 

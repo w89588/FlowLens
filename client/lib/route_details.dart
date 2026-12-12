@@ -228,9 +228,9 @@ extension _RouteDetails on _Desk {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
+                  Text(
                     '根据当前生效配置离线模拟。历史记录中的配置或节点选择可能已改变。',
-                    style: compact,
+                    style: context.fl.compact,
                   ),
                   space,
                   Text('记录命中　${route['rule']}'),
@@ -239,19 +239,21 @@ extension _RouteDetails on _Desk {
                   if (valid) ...[
                     Text(
                       'Mihomo 配置 › 分流规则 › 第 ${index + 1} 条',
-                      style: const TextStyle(color: mint),
+                      style: TextStyle(color: context.fl.primary),
                     ),
                     for (int i = index - 1; i <= index + 1; i++)
                       if (i >= 0 && i < rules.length)
                         Container(
                           color: i == index
-                              ? mint.withValues(alpha: .12)
+                              ? context.fl.primary.withValues(alpha: .12)
                               : null,
                           padding: const EdgeInsets.all(8),
                           child: SelectableText(
                             '${i + 1}　${rules[i]}',
                             style: mono.copyWith(
-                              color: i == index ? mint : muted,
+                              color: i == index
+                                  ? context.fl.primary
+                                  : context.fl.muted,
                             ),
                           ),
                         ),
@@ -458,14 +460,18 @@ class _RouteDialog extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(width: 85, child: Text(v.key, style: compact)),
+                    SizedBox(
+                      width: 85,
+                      child: Text(v.key, style: context.fl.compact),
+                    ),
                     Expanded(child: SelectableText(v.value, style: mono)),
                   ],
                 ),
               ),
             const Divider(),
             if (item['request'] != null || times.isNotEmpty) ...[
-              if (peak > 0) const Text('阶段耗时对比 · 按耗时最长的阶段缩放', style: compact),
+              if (peak > 0)
+                Text('阶段耗时对比 · 按耗时最长的阶段缩放', style: context.fl.compact),
               for (final stage in stages.entries)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
@@ -487,8 +493,10 @@ class _RouteDialog extends StatelessWidget {
                                   value: ((times[stage.key] as num) / peak)
                                       .clamp(0.0, 1.0)
                                       .toDouble(),
-                                  backgroundColor: line,
-                                  color: times[stage.key] == peak ? mint : cyan,
+                                  backgroundColor: context.fl.border,
+                                  color: times[stage.key] == peak
+                                      ? context.fl.primary
+                                      : context.fl.secondary,
                                 ),
                               ),
                           ],
@@ -500,12 +508,12 @@ class _RouteDialog extends StatelessWidget {
                 ),
               if (item['duration'] != null)
                 Text('请求总耗时　${_showTime(item['duration'])}'),
-              const Text(
+              Text(
                 '从发完请求到收到第一个字节计为等待首字节。复用连接、远端解析或未完成的阶段可能没有本机记录。',
-                style: compact,
+                style: context.fl.compact,
               ),
             ] else
-              const Text('此连接没有可关联的 HTTP 时序。', style: compact),
+              Text('此连接没有可关联的 HTTP 时序。', style: context.fl.compact),
             const SizedBox(height: 14),
             Wrap(
               spacing: 8,

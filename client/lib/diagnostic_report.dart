@@ -88,7 +88,8 @@ class _DiagnosticReportPageState extends State<DiagnosticReportPage> {
     if (!mounted || ok != true) return;
     setState(() => busy = true);
     try {
-      final name = 'FlowLens-report-${DateTime.now().millisecondsSinceEpoch}.json';
+      final name =
+          'FlowLens-report-${DateTime.now().millisecondsSinceEpoch}.json';
       final path = await widget.gateway.saveDownload(
         name,
         Uint8List.fromList(utf8.encode(pretty.convert(snapshot))),
@@ -153,12 +154,12 @@ class _DiagnosticReportPageState extends State<DiagnosticReportPage> {
               children: [
                 if (busy) const LinearProgressIndicator(),
                 if (issue.isNotEmpty)
-                  Text(issue, style: const TextStyle(color: red)),
+                  Text(issue, style: TextStyle(color: context.fl.danger)),
                 if (data != null) ...[
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: panel,
+                      color: context.fl.surface,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Column(
@@ -174,12 +175,12 @@ class _DiagnosticReportPageState extends State<DiagnosticReportPage> {
                         space,
                         Text(
                           '代理${data['running'] ? '运行中' : '已停止'}    ${stamp(data['generatedAt'])}',
-                          style: compact,
+                          style: context.fl.compact,
                         ),
                         space,
-                        const Text(
+                        Text(
                           '仅保留最近 200 条操作的名称、时间和结果，退出内核即清空。不包含流量、配置内容、凭据和设备标识。',
-                          style: compact,
+                          style: context.fl.compact,
                         ),
                         space,
                         Wrap(
@@ -213,9 +214,9 @@ class _DiagnosticReportPageState extends State<DiagnosticReportPage> {
                   space,
                   divider,
                   if (rows.isEmpty)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.all(16),
-                      child: Text('暂无匹配的操作记录', style: compact),
+                      child: Text('暂无匹配的操作记录', style: context.fl.compact),
                     ),
                   for (final r in rows)
                     ListTile(
@@ -224,13 +225,19 @@ class _DiagnosticReportPageState extends State<DiagnosticReportPage> {
                         r['success']
                             ? Icons.check_circle_outline
                             : Icons.error_outline,
-                        color: r['success'] ? mint : red,
+                        color: r['success']
+                            ? context.fl.primary
+                            : context.fl.danger,
                       ),
                       title: Text(r['action']),
-                      subtitle: Text(stamp(r['at']), style: compact),
+                      subtitle: Text(stamp(r['at']), style: context.fl.compact),
                       trailing: Text(
                         r['success'] ? '成功' : '失败',
-                        style: TextStyle(color: r['success'] ? mint : red),
+                        style: TextStyle(
+                          color: r['success']
+                              ? context.fl.primary
+                              : context.fl.danger,
+                        ),
                       ),
                     ),
                 ],

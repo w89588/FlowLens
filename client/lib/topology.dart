@@ -141,7 +141,7 @@ class _TopologyPageState extends State<TopologyPage>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(text, style: compact),
+            Text(text, style: context.fl.compact),
             const SizedBox(height: 3),
             FittedBox(
               fit: BoxFit.scaleDown,
@@ -170,38 +170,40 @@ class _TopologyPageState extends State<TopologyPage>
                 if (!tight)
                   Row(
                     children: [
-                      metric('活跃连接', '${data['active']}', white),
+                      metric('活跃连接', '${data['active']}', context.fl.text),
                       metric(
                         '实时上传',
                         data['ready'] == true
                             ? '${_topoBytes(data['up'])}/s'
                             : '—',
-                        mint,
+                        context.fl.primary,
                       ),
                       metric(
                         '实时下载',
                         data['ready'] == true
                             ? '${_topoBytes(data['down'])}/s'
                             : '—',
-                        cyan,
+                        context.fl.secondary,
                       ),
                       if (wide)
                         metric(
                           '活跃连接累计流量',
                           _topoBytes(data['upload'] + data['download']),
-                          white,
+                          context.fl.text,
                         ),
                     ],
                   ),
                 if (!tight) const SizedBox(height: 7),
                 Text(
                   '$mode  ·  $at  ·  $status',
-                  style: compact.copyWith(color: failed ? red : muted),
+                  style: context.fl.compact.copyWith(
+                    color: failed ? context.fl.danger : context.fl.muted,
+                  ),
                 ),
                 if (data['limited'] == true)
-                  const Text(
+                  Text(
                     '规模超过显示上限，部分节点、路径或统计已省略。',
-                    style: TextStyle(color: Color(0xffffcd8a), fontSize: 12),
+                    style: TextStyle(color: context.fl.warning, fontSize: 12),
                   ),
                 if (!wide)
                   Wrap(
@@ -213,14 +215,14 @@ class _TopologyPageState extends State<TopologyPage>
                       ),
                       TextButton.icon(
                         onPressed: () => browse(snap, true),
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.route_outlined,
                           size: 17,
-                          color: cyan,
+                          color: context.fl.secondary,
                         ),
                         label: Text(
                           '活跃路径 ${snap.flows.length}',
-                          style: const TextStyle(color: cyan),
+                          style: TextStyle(color: context.fl.secondary),
                         ),
                       ),
                     ],
@@ -361,7 +363,7 @@ class _TopoBrowserState extends State<_TopoBrowser> {
         .toList();
     final count = paths ? flows.length : groups.length;
     return Material(
-      color: side,
+      color: context.fl.nav,
       child: Column(
         children: [
           Padding(
@@ -372,10 +374,12 @@ class _TopoBrowserState extends State<_TopoBrowser> {
                   Expanded(
                     child: TextButton(
                       style: TextButton.styleFrom(
-                        backgroundColor: pick == paths ? panel : null,
+                        backgroundColor: pick == paths
+                            ? context.fl.surface
+                            : null,
                         foregroundColor: pick == paths
-                            ? (pick ? cyan : mint)
-                            : muted,
+                            ? (pick ? context.fl.secondary : context.fl.primary)
+                            : context.fl.muted,
                       ),
                       onPressed: () => setState(() => paths = pick),
                       child: Text(
@@ -407,7 +411,7 @@ class _TopoBrowserState extends State<_TopoBrowser> {
                           : paths
                           ? '暂无活跃路径'
                           : '暂无策略组',
-                      style: compact,
+                      style: context.fl.compact,
                     ),
                   )
                 : ListView.builder(
@@ -419,8 +423,8 @@ class _TopoBrowserState extends State<_TopoBrowser> {
                         return ListTile(
                           key: ValueKey('flow-${f.id}'),
                           selected: f.id == widget.current,
-                          selectedTileColor: selected,
-                          selectedColor: cyan,
+                          selectedTileColor: context.fl.accentFill,
+                          selectedColor: context.fl.secondary,
                           title: Text(
                             f.route.map(graph.label).join(' → '),
                             maxLines: 2,
@@ -432,7 +436,7 @@ class _TopoBrowserState extends State<_TopoBrowser> {
                           ),
                           subtitle: Text(
                             '${f.active} 条连接\n${live.data['ready'] == true ? f.traffic : f.size}',
-                            style: compact,
+                            style: context.fl.compact,
                           ),
                           onTap: () => widget.onChoose(f.route.first, f.route),
                         );
@@ -442,7 +446,7 @@ class _TopoBrowserState extends State<_TopoBrowser> {
                       return ListTile(
                         key: ValueKey('group-$id'),
                         selected: id == widget.focus && widget.current == null,
-                        selectedTileColor: selected,
+                        selectedTileColor: context.fl.accentFill,
                         title: Text(
                           node.name,
                           maxLines: 1,
@@ -454,13 +458,13 @@ class _TopoBrowserState extends State<_TopoBrowser> {
                         ),
                         subtitle: Text(
                           '${node.type} · ${node.count} 成员',
-                          style: compact,
+                          style: context.fl.compact,
                         ),
                         trailing: active == 0
                             ? null
                             : Text(
                                 '$active 条',
-                                style: const TextStyle(color: cyan),
+                                style: TextStyle(color: context.fl.secondary),
                               ),
                         onTap: () => widget.onChoose(id, null),
                       );
@@ -659,10 +663,10 @@ class _TopoDetailState extends State<_TopoDetail> {
             active: live.edges[(id, child)] ?? 0,
             chosen: next == child,
             color: isActual
-                ? cyan
+                ? context.fl.secondary
                 : isChosen
-                ? mint
-                : line,
+                ? context.fl.primary
+                : context.fl.border,
             canExpand: expand,
             expanded: expanded,
           ),
@@ -679,6 +683,7 @@ class _TopoDetailState extends State<_TopoDetail> {
             wires: wires,
             last: true,
             remaining: remaining,
+            color: context.fl.border,
           ),
         );
       }
@@ -755,13 +760,13 @@ class _TopoDetailState extends State<_TopoDetail> {
             ],
           ],
         ),
-        if (graph.nodes[path.last].group && color == mint) ...[
+        if (graph.nodes[path.last].group && color == context.fl.primary) ...[
           const SizedBox(height: 6),
           Text(
             graph.nodes[path.last].type == '负载均衡'
                 ? '负载均衡按连接选择出口，请查看活跃路径。'
                 : '此组暂无固定出口，或层级过深。',
-            style: compact,
+            style: context.fl.compact,
           ),
         ],
       ],
@@ -787,7 +792,7 @@ class _TopoDetailState extends State<_TopoDetail> {
                   actual == null
                       ? '此路径已不在活跃列表'
                       : '${actual.active} 条连接 · ${actual.size}',
-                  style: const TextStyle(fontSize: 13, color: cyan),
+                  style: TextStyle(fontSize: 13, color: context.fl.secondary),
                 ),
               ),
               TextButton(
@@ -799,15 +804,19 @@ class _TopoDetailState extends State<_TopoDetail> {
           if (actual != null && live.data['ready'] == true)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text('当前路径速率  ${actual.traffic}', style: compact),
+              child: Text(
+                '当前路径速率  ${actual.traffic}',
+                style: context.fl.compact,
+              ),
             ),
-          pathPanel(trace, cyan, '连接实际路径'),
+          pathPanel(trace, context.fl.secondary, '连接实际路径'),
           space,
           divider,
           space,
         ],
-        if (node.group) pathPanel(chosen, mint, '当前选中路径'),
-        if (!node.group && trace == null) pathPanel([id], mint, '独立出口'),
+        if (node.group) pathPanel(chosen, context.fl.primary, '当前选中路径'),
+        if (!node.group && trace == null)
+          pathPanel([id], context.fl.primary, '独立出口'),
         space,
         if (node.group) ...[
           const SizedBox(height: 8),
@@ -822,7 +831,11 @@ class _TopoDetailState extends State<_TopoDetail> {
         ],
         Row(
           children: [
-            const Icon(Icons.account_tree_outlined, color: mint, size: 20),
+            Icon(
+              Icons.account_tree_outlined,
+              color: context.fl.primary,
+              size: 20,
+            ),
             gap,
             Expanded(
               child: Text(
@@ -838,7 +851,7 @@ class _TopoDetailState extends State<_TopoDetail> {
             gap,
             Text(
               '${live.through[id] ?? 0} 条活跃',
-              style: compact.copyWith(color: cyan),
+              style: context.fl.compact.copyWith(color: context.fl.secondary),
             ),
           ],
         ),
@@ -847,7 +860,7 @@ class _TopoDetailState extends State<_TopoDetail> {
           node.group
               ? '${node.type} · ${node.count} 成员 · 点击子组展开'
               : '${node.type} · 直接命中此出口',
-          style: compact,
+          style: context.fl.compact,
         ),
         const SizedBox(height: 6),
       ],
@@ -857,8 +870,8 @@ class _TopoDetailState extends State<_TopoDetail> {
   Widget branch(_TopoBranch b, bool small) {
     final node = graph.nodes[b.id];
     final active = b.active > 0;
-    final color = b.color == line && active
-        ? cyan.withValues(alpha: .48)
+    final color = b.color == context.fl.border && active
+        ? context.fl.secondary.withValues(alpha: .48)
         : b.color;
     final width =
         (small ? 14.0 : 22.0) * (b.wires.length.clamp(0, small ? 4 : 12) + 1);
@@ -868,7 +881,13 @@ class _TopoDetailState extends State<_TopoDetail> {
         SizedBox(
           width: width,
           child: CustomPaint(
-            painter: _TopoWires(b.wires, b.last, color, small),
+            painter: _TopoWires(
+              b.wires,
+              b.last,
+              color,
+              small,
+              context.fl.border,
+            ),
           ),
         ),
         Expanded(
@@ -885,8 +904,8 @@ class _TopoDetailState extends State<_TopoDetail> {
               : Padding(
                   padding: const EdgeInsets.symmetric(vertical: 3),
                   child: Material(
-                    color: b.color == line
-                        ? panel
+                    color: b.color == context.fl.border
+                        ? context.fl.surface
                         : b.color.withValues(alpha: .10),
                     shape: RoundedRectangleBorder(
                       side: BorderSide(color: b.color),
@@ -912,7 +931,9 @@ class _TopoDetailState extends State<_TopoDetail> {
                                         : Icons.chevron_right_rounded)
                                   : Icons.outbound_outlined,
                               size: 19,
-                              color: b.chosen ? mint : muted,
+                              color: b.chosen
+                                  ? context.fl.primary
+                                  : context.fl.muted,
                             ),
                             const SizedBox(width: 7),
                             Expanded(
@@ -937,8 +958,10 @@ class _TopoDetailState extends State<_TopoDetail> {
                                     ].join(' · '),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: compact.copyWith(
-                                      color: b.chosen ? mint : muted,
+                                    style: context.fl.compact.copyWith(
+                                      color: b.chosen
+                                          ? context.fl.primary
+                                          : context.fl.muted,
                                     ),
                                   ),
                                 ],
@@ -949,8 +972,8 @@ class _TopoDetailState extends State<_TopoDetail> {
                                 padding: const EdgeInsets.only(left: 6),
                                 child: Text(
                                   '${b.active} 条',
-                                  style: const TextStyle(
-                                    color: cyan,
+                                  style: TextStyle(
+                                    color: context.fl.secondary,
                                     fontSize: 12,
                                   ),
                                 ),
@@ -993,9 +1016,11 @@ class _TopoDetailState extends State<_TopoDetail> {
                 children: [
                   heading(chosen),
                   if (rows.isEmpty && search.isNotEmpty)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.all(24),
-                      child: Center(child: Text('没有匹配的直接成员', style: compact)),
+                      child: Center(
+                        child: Text('没有匹配的直接成员', style: context.fl.compact),
+                      ),
                     ),
                 ],
               );
@@ -1023,7 +1048,7 @@ class _TopoBranch {
     this.chosen = false,
     this.canExpand = false,
     this.expanded = false,
-    this.color = line,
+    required this.color,
   });
   final int id, remaining, active;
   final String key;
@@ -1033,14 +1058,15 @@ class _TopoBranch {
 }
 
 class _TopoWires extends CustomPainter {
-  _TopoWires(this.wires, this.last, this.color, this.small);
+  _TopoWires(this.wires, this.last, this.color, this.small, this.wire);
+  final Color wire;
   final List<bool> wires;
   final bool last, small;
   final Color color;
   @override
   void paint(Canvas canvas, Size size) {
     final stroke = Paint()
-      ..color = line
+      ..color = wire
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6;
     final step = small ? 14.0 : 22.0;
@@ -1062,12 +1088,13 @@ class _TopoWires extends CustomPainter {
       path,
       stroke
         ..color = color
-        ..strokeWidth = color == line ? 1.6 : 2.3,
+        ..strokeWidth = color == wire ? 1.6 : 2.3,
     );
   }
 
   @override
   bool shouldRepaint(_TopoWires old) =>
+      old.wire != wire ||
       old.color != color ||
       old.last != last ||
       old.small != small ||

@@ -15,7 +15,7 @@ class _FilterTag extends StatelessWidget {
     ),
     child: Text(
       label,
-      style: compact.copyWith(color: tint),
+      style: context.fl.compact.copyWith(color: tint),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     ),
@@ -92,7 +92,7 @@ class _CapturePolicyEditorState extends State<_CapturePolicyEditor> {
                 },
               )
             : null,
-        hintStyle: const TextStyle(color: muted, fontSize: 12),
+        hintStyle: TextStyle(color: context.fl.muted, fontSize: 12),
         hintText: deny ? example.$2 : example.$1,
         labelText: stacked ? '$label · ${CaptureFilter.labels[name]}' : null,
         floatingLabelBehavior: FloatingLabelBehavior.always,
@@ -114,7 +114,7 @@ class _CapturePolicyEditorState extends State<_CapturePolicyEditor> {
     final selected = next == null ? 0 : widget.preview(next);
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-      backgroundColor: panel,
+      backgroundColor: context.fl.surface,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 810),
         child: LayoutBuilder(
@@ -127,7 +127,7 @@ class _CapturePolicyEditorState extends State<_CapturePolicyEditor> {
                   padding: const EdgeInsets.fromLTRB(18, 9, 6, 6),
                   child: Row(
                     children: [
-                      const Icon(Icons.tune, size: 21, color: mint),
+                      Icon(Icons.tune, size: 21, color: context.fl.primary),
                       gap,
                       Expanded(
                         child: Text(
@@ -160,24 +160,30 @@ class _CapturePolicyEditorState extends State<_CapturePolicyEditor> {
                         const SizedBox(height: 5),
                         Text(
                           '多个值用逗号或换行分隔。*.example.com 包括主域和各级子域。路径不含查询参数。${widget.archive ? '只影响后续存档，不更改采集范围和显示策略。' : '只影响显示，不更改采集范围和保存策略。'}',
-                          style: compact,
+                          style: context.fl.compact,
                         ),
                         space,
                         if (!stacked) ...[
-                          const Row(
+                          Row(
                             children: [
                               SizedBox(width: 109),
                               Expanded(
                                 child: Text(
                                   '包含',
-                                  style: TextStyle(fontSize: 13, color: mint),
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: context.fl.primary,
+                                  ),
                                 ),
                               ),
                               gap,
                               Expanded(
                                 child: Text(
                                   '排除',
-                                  style: TextStyle(fontSize: 13, color: red),
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: context.fl.danger,
+                                  ),
                                 ),
                               ),
                             ],
@@ -220,7 +226,10 @@ class _CapturePolicyEditorState extends State<_CapturePolicyEditor> {
                       if (error != null)
                         Text(
                           error,
-                          style: const TextStyle(color: red, fontSize: 12),
+                          style: TextStyle(
+                            color: context.fl.danger,
+                            fontSize: 12,
+                          ),
                         ),
                       Row(
                         children: [
@@ -229,7 +238,7 @@ class _CapturePolicyEditorState extends State<_CapturePolicyEditor> {
                               widget.total < 0
                                   ? '已填 ${next?.count ?? 0} 项'
                                   : '${widget.archive ? '样本' : ''}匹配 $selected / ${widget.total}',
-                              style: compact,
+                              style: context.fl.compact,
                             ),
                           ),
                           TextButton(

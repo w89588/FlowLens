@@ -204,7 +204,7 @@ extension _NodeTests on _Desk {
           _NodeDimension.region => '地区由节点名称推断。',
           _NodeDimension.protocol => '显示内核识别到的协议。',
           _ => '按本次运行中的最近一次测速结果划分。',
-        }, style: compact),
+        }, style: context.fl.compact),
       ],
       space,
       Wrap(
@@ -242,7 +242,7 @@ extension _NodeTests on _Desk {
       if (speeds.isNotEmpty)
         Text(
           '可用 ${names.where((n) => (speeds[n] ?? -1) >= 0).length} · 超时 ${names.where((n) => speeds[n] == -1).length} · 测速仅测延迟，不改变当前节点',
-          style: compact,
+          style: context.fl.compact,
         ),
     ]);
   }

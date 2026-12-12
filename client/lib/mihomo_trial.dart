@@ -18,14 +18,14 @@ extension _TrialControls on _MihomoState {
           contentPadding: EdgeInsets.zero,
           leading: Icon(
             done ? Icons.check_circle : Icons.radio_button_unchecked,
-            color: done ? mint : muted,
+            color: done ? context.fl.primary : context.fl.muted,
             size: 21,
           ),
           title: Text(
             title,
             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
           ),
-          subtitle: Text(subtitle, style: compact),
+          subtitle: Text(subtitle, style: context.fl.compact),
           trailing: const Icon(Icons.chevron_right, size: 16),
           onTap: () => Navigator.pop(c, action),
         );
@@ -133,7 +133,7 @@ extension _TrialControls on _MihomoState {
               children: [
                 Text(
                   '${_miModes[preview['mode']]} · ${_maps(preview['proxy-groups']).length} 个策略组 · ${_strings(preview['rules']).length} 条规则',
-                  style: const TextStyle(color: mint),
+                  style: TextStyle(color: context.fl.primary),
                 ),
                 space,
                 const Text(
@@ -218,9 +218,9 @@ extension _TrialControls on _MihomoState {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   '勾选要恢复来源设置的项目。未勾选的本地修改继续生效。若移除节点或策略组，请同时处理相关规则。',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
                 for (final k in keys)
                   CheckboxListTile(
@@ -345,7 +345,7 @@ class _TrialBarState extends State<_TrialBar> {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: side,
+    color: context.fl.nav,
     child: Padding(
       padding: const EdgeInsets.all(10),
       child: Row(
@@ -353,7 +353,7 @@ class _TrialBarState extends State<_TrialBar> {
           Expanded(
             child: Text(
               left > 0 ? '试运行 · 剩余 $left 秒' : '正在恢复原配置…',
-              style: const TextStyle(color: mint, fontSize: 13),
+              style: TextStyle(color: context.fl.primary, fontSize: 13),
             ),
           ),
           TextButton(
@@ -440,9 +440,9 @@ class _ExitComparisonState extends State<_ExitComparison> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             '每行一个域名或 IP，最多 8 个。按 TCP 443 离线模拟，不连接目标或查询 DNS。',
-            style: compact,
+            style: context.fl.compact,
           ),
           space,
           TextField(
@@ -461,21 +461,25 @@ class _ExitComparisonState extends State<_ExitComparison> {
               hintText: 'example.com\n192.168.1.1',
             ),
           ),
-          if (issue.isNotEmpty) Text(issue, style: const TextStyle(color: red)),
+          if (issue.isNotEmpty)
+            Text(issue, style: TextStyle(color: context.fl.danger)),
           if (busy) const LinearProgressIndicator(),
           for (int i = 0; i < rows.length && i < hosts.length; i++) ...[
             space,
             divider,
             space,
             Text(hosts[i], style: const TextStyle(fontWeight: FontWeight.w600)),
-            Text('当前   ${_traceChain(rows[i]['before'])}', style: compact),
+            Text(
+              '当前   ${_traceChain(rows[i]['before'])}',
+              style: context.fl.compact,
+            ),
             Text(
               '草稿   ${_traceChain(rows[i]['after'])}',
-              style: const TextStyle(color: mint),
+              style: TextStyle(color: context.fl.primary),
             ),
             if (rows[i]['before']['complete'] == false ||
                 rows[i]['after']['complete'] == false)
-              const Text('有动态条件或提供器依赖，请以实际新连接为准。', style: compact),
+              Text('有动态条件或提供器依赖，请以实际新连接为准。', style: context.fl.compact),
           ],
         ],
       ),

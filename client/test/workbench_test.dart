@@ -209,8 +209,17 @@ void main() {
           await t.tap(find.byIcon(Icons.menu).first);
           await t.pumpAndSettle();
         }
-        await t.tap(find.text(pages[i]).first);
+        final target = width < 750
+            ? find.descendant(
+                of: find.byType(Drawer),
+                matching: find.text(pages[i]),
+              )
+            : find.text(pages[i]).first;
+        await t.ensureVisible(target);
         await t.pumpAndSettle();
+        await t.tap(target);
+        await t.pumpAndSettle();
+        expect(find.byType(Drawer).hitTestable(), findsNothing);
         expect(t.takeException(), isNull);
       }
       expect(find.text('example.test:80'), findsOneWidget);

@@ -326,7 +326,7 @@ class _LocalNodeEditorState extends State<_LocalNodeEditor> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('仅保存在本机当前配置中。同一订阅刷新后保留。请妥善保管配置文件。', style: compact),
+          Text('仅保存在本机当前配置中。同一订阅刷新后保留。请妥善保管配置文件。', style: context.fl.compact),
           space,
           _input('节点名称', _nodeDisplayName(name), (v) => name = v),
           space,
@@ -345,11 +345,11 @@ class _LocalNodeEditorState extends State<_LocalNodeEditor> {
               }),
             )
           else
-            Text('节点协议 · ${_nodeTypes[type]}', style: compact),
+            Text('节点协议 · ${_nodeTypes[type]}', style: context.fl.compact),
           if (old['network'] != null)
             Text(
               '已保留 ${old['network']} 传输参数。如需更改地址，请重新导入分享链接。',
-              style: compact,
+              style: context.fl.compact,
             ),
           space,
           _input('服务器域名或 IP', host, (v) => host = v),
@@ -396,7 +396,10 @@ class _LocalNodeEditorState extends State<_LocalNodeEditor> {
               onChanged: (b) => setState(() => udp = b),
             ),
           if (widget.original != null) ...[
-            const Text('认证信息留空则沿用。更改服务器地址、端口或 TLS 设置后，请重新填写。', style: compact),
+            Text(
+              '认证信息留空则沿用。更改服务器地址、端口或 TLS 设置后，请重新填写。',
+              style: context.fl.compact,
+            ),
             if (basic)
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
@@ -420,7 +423,11 @@ class _LocalNodeEditorState extends State<_LocalNodeEditor> {
                 }, (v) => secrets[key] = v),
               ),
             ],
-          if (error != null) Text(error!, style: compact.copyWith(color: red)),
+          if (error != null)
+            Text(
+              error!,
+              style: context.fl.compact.copyWith(color: context.fl.danger),
+            ),
         ],
       ),
     ),

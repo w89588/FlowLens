@@ -275,7 +275,7 @@ class _RuleBoardState extends State<RuleBoardPage> {
                     space,
                     Text(
                       summary,
-                      style: compact,
+                      style: context.fl.compact,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -303,11 +303,11 @@ class _RuleBoardState extends State<RuleBoardPage> {
                                   key: ObjectKey(r),
                                   margin: const EdgeInsets.only(bottom: 6),
                                   decoration: BoxDecoration(
-                                    color: panel,
+                                    color: context.fl.surface,
                                     border: Border.all(
                                       color: issue == null
-                                          ? line
-                                          : const Color(0xff865045),
+                                          ? context.fl.border
+                                          : context.fl.danger,
                                     ),
                                     borderRadius: BorderRadius.circular(10),
                                   ),
@@ -316,7 +316,7 @@ class _RuleBoardState extends State<RuleBoardPage> {
                                       if (draggable)
                                         ReorderableDragStartListener(
                                           index: n,
-                                          child: const MouseRegion(
+                                          child: MouseRegion(
                                             cursor: SystemMouseCursors.grab,
                                             child: Padding(
                                               padding: EdgeInsets.symmetric(
@@ -325,7 +325,7 @@ class _RuleBoardState extends State<RuleBoardPage> {
                                               ),
                                               child: Icon(
                                                 Icons.drag_indicator,
-                                                color: muted,
+                                                color: context.fl.muted,
                                                 size: 20,
                                               ),
                                             ),
@@ -333,7 +333,10 @@ class _RuleBoardState extends State<RuleBoardPage> {
                                         )
                                       else
                                         gap,
-                                      Text('${i + 1}', style: compact),
+                                      Text(
+                                        '${i + 1}',
+                                        style: context.fl.compact,
+                                      ),
                                       gap,
                                       Expanded(
                                         child: InkWell(
@@ -356,8 +359,8 @@ class _RuleBoardState extends State<RuleBoardPage> {
                                                 if (issue != null)
                                                   Text(
                                                     issue,
-                                                    style: const TextStyle(
-                                                      color: red,
+                                                    style: TextStyle(
+                                                      color: context.fl.danger,
                                                       fontSize: 12,
                                                     ),
                                                   ),
@@ -369,8 +372,8 @@ class _RuleBoardState extends State<RuleBoardPage> {
                                       gap,
                                       Text(
                                         '$count 次',
-                                        style: const TextStyle(
-                                          color: mint,
+                                        style: TextStyle(
+                                          color: context.fl.primary,
                                           fontSize: 12,
                                         ),
                                       ),
@@ -422,7 +425,7 @@ class _RuleBoardState extends State<RuleBoardPage> {
                           Expanded(
                             child: Text(
                               '${indices.length} / ${rows.length} 条 · ${draggable ? "拖动手柄调整顺序" : "取消筛选后拖动"}',
-                              style: compact,
+                              style: context.fl.compact,
                             ),
                           ),
                           gap,

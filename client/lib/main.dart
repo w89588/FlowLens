@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -49,17 +50,9 @@ part 'config_doctor.dart';
 part 'capture_workspace.dart';
 part 'windows.dart';
 
-const ink = Color(0xff111822),
-    panel = Color(0xff18212d),
-    side = Color(0xff131c27);
-const line = Color(0xff2c3847),
-    mint = Color(0xff62e1bc),
-    cyan = Color(0xff94c6ff);
-const muted = Color(0xff9aaec3),
-    white = Color(0xffedf3fa),
-    red = Color(0xffff8f83);
-const selected = Color(0xff1b3c3c);
-const compact = TextStyle(fontSize: 12, color: muted);
+part 'appearance.dart';
+part 'dashboard.dart';
+
 const mono = TextStyle(
   fontSize: 13,
   height: 1.55,
@@ -67,8 +60,8 @@ const mono = TextStyle(
   fontFamilyFallback: ['monospace', 'Microsoft YaHei UI'],
 );
 const gap = SizedBox(width: 10), space = SizedBox(height: 12);
-const divider = Divider(height: 1, color: line);
-const edge = VerticalDivider(width: 1, color: line);
+const divider = Divider(height: 1);
+const edge = VerticalDivider(width: 1);
 const pretty = JsonEncoder.withIndent('  ');
 
 void main(List<String> args) {
@@ -77,63 +70,6 @@ void main(List<String> args) {
     FlowLensApp(
       captureOnly: Platform.isWindows && args.firstOrNull == 'capture',
     ),
-  );
-}
-
-class FlowLensApp extends StatelessWidget {
-  const FlowLensApp({super.key, this.gateway, this.captureOnly = false});
-  final bool captureOnly;
-  final Gateway? gateway;
-  @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: '流镜 FlowLens',
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      brightness: Brightness.dark,
-      scaffoldBackgroundColor: ink,
-      colorScheme: const ColorScheme.dark(
-        primary: mint,
-        onPrimary: ink,
-        surface: panel,
-        onSurface: white,
-        error: red,
-        outline: line,
-      ),
-      fontFamilyFallback: const [
-        'Segoe UI',
-        'Microsoft YaHei UI',
-        'Noto Sans CJK SC',
-      ],
-      dividerColor: line,
-      tooltipTheme: const TooltipThemeData(
-        waitDuration: Duration(milliseconds: 350),
-      ),
-      inputDecorationTheme: const InputDecorationTheme(
-        filled: true,
-        fillColor: ink,
-        isDense: true,
-        contentPadding: EdgeInsets.symmetric(horizontal: 13, vertical: 13),
-        enabledBorder: OutlineInputBorder(
-          borderSide: BorderSide(color: line),
-          borderRadius: BorderRadius.all(Radius.circular(9)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderSide: BorderSide(color: mint),
-          borderRadius: BorderRadius.all(Radius.circular(9)),
-        ),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-        ),
-      ),
-      textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        ),
-      ),
-    ),
-    home: Workbench(gateway: gateway, captureOnly: captureOnly),
   );
 }
 
@@ -151,7 +87,7 @@ class Workbench extends StatefulWidget {
   State<Workbench> createState() => _Desk();
 }
 
-const httpsPage = 8;
+const httpsPage = 8, dashboardPage = 14;
 const pages = [
   '抓包工作台',
   '代理节点',
@@ -167,6 +103,7 @@ const pages = [
   '流量统计',
   '节点健康',
   '快捷操作',
+  '仪表盘',
 ];
 const icons = [
   Icons.insights_rounded,
@@ -183,6 +120,7 @@ const icons = [
   Icons.bar_chart_rounded,
   Icons.query_stats_rounded,
   Icons.bolt_outlined,
+  Icons.space_dashboard_outlined,
 ];
 const views = ['连接', 'HTTP', 'WebSocket', '流式', '已标记'];
 const paths = [
@@ -193,7 +131,21 @@ const paths = [
   '/api/sessions',
 ];
 
-class _Desk extends State<Workbench> {
+class _Desk extends State<Workbench> with WidgetsBindingObserver {
+  bool foreground = true;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground =
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
+    if (mounted &&
+        state == AppLifecycleState.resumed &&
+        page == dashboardPage) {
+      unawaited(refresh());
+    }
+  }
+
+  final liveSummary = _LiveSummary();
   final mihomoDraft = _MihomoDraft();
   CaptureFilter? policy;
   final scaffold = GlobalKey<ScaffoldState>();
@@ -234,13 +186,17 @@ class _Desk extends State<Workbench> {
   final feed = _LiveChanges();
   final Set<String> stars = {};
   bool get wide => MediaQuery.sizeOf(context).width >= 1100;
-  bool get mobile => MediaQuery.sizeOf(context).width < 750;
+  bool get mobile =>
+      MediaQuery.sizeOf(context).width < 750 ||
+      (MediaQuery.sizeOf(context).width < 980 &&
+          MediaQuery.textScalerOf(context).scale(14) > 17);
   bool get running => (status['port'] ?? 0) != 0;
   String get capture => status['capture']?['mode'] ?? 'off';
   @override
   void initState() {
     super.initState();
-    page = widget.captureOnly ? 0 : 2;
+    WidgetsBinding.instance.addObserver(this);
+    page = widget.captureOnly ? 0 : dashboardPage;
     boot();
   }
 
@@ -252,7 +208,10 @@ class _Desk extends State<Workbench> {
         local = widget.gateway ?? await Gateway.start();
         device = widget.paired;
       }
-      if (remote) view = 1;
+      if (remote) {
+        view = 1;
+        if (!widget.captureOnly) page = 6;
+      }
       await refresh();
       if (!mounted) return;
       if (widget.captureOnly && !remote) unawaited(loadFavorites());
@@ -269,6 +228,7 @@ class _Desk extends State<Workbench> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     feed.stop();
     batch.cancel();
     timer?.cancel();
@@ -422,8 +382,22 @@ class _Desk extends State<Workbench> {
         }
       }
       if (!mounted || generation != key || g != api) return;
+      final appearance = remote
+          ? (await local!.read('/procs/status'))['theme']
+          : current['theme'];
+      if (!mounted || generation != key || g != api) return;
+      context.findAncestorStateOfType<_FlowLensAppState>()?.sync(
+        appearance as String?,
+      );
       final libraryChanged =
           current['libraryRevision'] != status['libraryRevision'];
+      final summary =
+          page == dashboardPage &&
+              !remote &&
+              !widget.captureOnly &&
+              (force || foreground && ModalRoute.isCurrentOf(context) != false)
+          ? await liveSummary.fetch(g)
+          : null;
       final nextPolicy = page == 0
           ? CaptureFilter.fromJson(await local!.read('/procs/filters'))
           : null;
@@ -483,6 +457,7 @@ class _Desk extends State<Workbench> {
       if (!mounted || generation != key || g != api) return;
       setState(() {
         status = current;
+        liveSummary.observe(current, summary);
         if (libraryChanged) {
           speeds.clear();
           nodes = {};
@@ -554,15 +529,27 @@ class _Desk extends State<Workbench> {
       false;
   Widget nav() {
     return Material(
-      color: side,
+      color: context.fl.nav,
       child: SafeArea(
         child: Column(
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(18, 16, 4, 10),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 21, 12, 18),
               child: Row(
                 children: [
-                  Icon(Icons.waves_rounded, color: mint, size: 30),
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: context.fl.power,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: const Icon(
+                      Icons.waves_rounded,
+                      color: Colors.white,
+                      size: 23,
+                    ),
+                  ),
                   gap,
                   Flexible(
                     child: FittedBox(
@@ -570,8 +557,9 @@ class _Desk extends State<Workbench> {
                       child: Text(
                         'FlowLens',
                         style: TextStyle(
-                          fontSize: 22,
-                          letterSpacing: -1,
+                          color: context.fl.text,
+                          fontSize: 21,
+                          letterSpacing: -.65,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -585,34 +573,30 @@ class _Desk extends State<Workbench> {
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 children: [
                   for (final i in [
-                    2,
-                    1,
-                    if (!remote) 10,
-                    if (!remote) 9,
-                    if (!remote) 11,
-                    if (!remote) 12,
-                    if (!remote) 13,
+                    if (!remote) ...[dashboardPage, 1, 2, 10, 11, 12],
                     0,
-                    httpsPage,
+                    if (!remote) ...[httpsPage, 9, 13],
                     6,
                     7,
                   ]) ...[
-                    if (i == 2 || i == 0 || i == 6)
+                    if (i == dashboardPage || i == 0 || i == 6)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(13, 10, 0, 6),
                         child: Text(
-                          i == 2
+                          i == dashboardPage
                               ? '网络'
                               : i == 0
                               ? '调试'
                               : '管理',
-                          style: compact,
+                          style: context.fl.compact,
                         ),
                       ),
                     Padding(
                       padding: const EdgeInsets.only(bottom: 4),
                       child: Material(
-                        color: i == page ? selected : Colors.transparent,
+                        color: i == page
+                            ? context.fl.accentFill
+                            : Colors.transparent,
                         borderRadius: BorderRadius.circular(9),
                         child: InkWell(
                           onTap: () {
@@ -625,14 +609,16 @@ class _Desk extends State<Workbench> {
                           child: Padding(
                             padding: EdgeInsets.symmetric(
                               horizontal: 12,
-                              vertical: mobile ? 14 : 10,
+                              vertical: mobile ? 14 : 11,
                             ),
                             child: Row(
                               children: [
                                 Icon(
                                   icons[i],
                                   size: 19,
-                                  color: i == page ? mint : muted,
+                                  color: i == page
+                                      ? context.fl.primary
+                                      : context.fl.muted,
                                 ),
                                 gap,
                                 Expanded(
@@ -642,31 +628,36 @@ class _Desk extends State<Workbench> {
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontSize: 14,
-                                      color: i == page ? mint : white,
+                                      fontWeight: i == page
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                      color: i == page
+                                          ? context.fl.primary
+                                          : context.fl.text,
                                     ),
                                   ),
                                 ),
                                 if (i == 2 &&
                                     !remote &&
                                     status['subscriptionNotice'] != null)
-                                  const Icon(
+                                  Icon(
                                     Icons.notifications_active_outlined,
                                     size: 14,
-                                    color: Colors.orangeAccent,
+                                    color: context.fl.warning,
                                   ),
                                 if (i == 7 &&
                                     !remote &&
                                     availableVersion.isNotEmpty)
-                                  const Icon(
+                                  Icon(
                                     Icons.system_update_alt,
                                     size: 15,
-                                    color: mint,
+                                    color: context.fl.primary,
                                   ),
                                 if (i == 0)
-                                  const Icon(
+                                  Icon(
                                     Icons.open_in_new,
                                     size: 15,
-                                    color: muted,
+                                    color: context.fl.muted,
                                   ),
                                 if (i == httpsPage &&
                                     !remote &&
@@ -675,8 +666,8 @@ class _Desk extends State<Workbench> {
                                     Icons.circle,
                                     size: 8,
                                     color: capture == 'off' || !running
-                                        ? muted
-                                        : mint,
+                                        ? context.fl.muted
+                                        : context.fl.primary,
                                   ),
                                 ],
                               ],
@@ -695,7 +686,7 @@ class _Desk extends State<Workbench> {
                 remote || Platform.isAndroid
                     ? Icons.smartphone
                     : Icons.desktop_windows_outlined,
-                color: mint,
+                color: context.fl.primary,
                 size: 20,
               ),
               title: Text(
@@ -703,8 +694,12 @@ class _Desk extends State<Workbench> {
                 style: const TextStyle(fontSize: 13),
               ),
               subtitle: Text(
-                remote ? '加密连接' : Platform.operatingSystem,
-                style: compact,
+                remote
+                    ? '加密连接'
+                    : (status['version'] == null
+                          ? Platform.operatingSystem
+                          : "v${status['version']}"),
+                style: context.fl.compact,
               ),
               onTap: () => selectPage(6),
             ),
@@ -720,7 +715,32 @@ class _Desk extends State<Workbench> {
       ? '${(n / 1024).toStringAsFixed(1)} KB/s'
       : '${(n / 1048576).toStringAsFixed(1)} MB/s';
   int port = 17891;
-  bool lan = false;
+  bool get lan =>
+      running ? status['lan'] == true : status['preferredLan'] == true;
+  Future<void> changeLan(bool enabled) async {
+    if (working || remote || local == null) return;
+    if (enabled) {
+      if (!await confirm(
+            '允许局域网连接？',
+            '同一私网中的设备可使用本机 HTTP 和 SOCKS 代理。此设置会保存，切换网络或自启后仍然有效。请只在可信网络开启。',
+            '允许并保存',
+          ) ||
+          !mounted) {
+        return;
+      }
+    }
+    await perform(() async {
+      if (enabled &&
+          Platform.isAndroid &&
+          await Gateway.platform.invokeMethod('lan') != true) {
+        throw Exception('局域网权限未授予，请检查应用权限。');
+      }
+      if (mounted && !remote) {
+        await local!.post('/procs/lan', {'enabled': enabled});
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     if (local == null) {
@@ -754,28 +774,31 @@ class _Desk extends State<Workbench> {
           child: Row(
             children: [
               if (!mobile && !widget.captureOnly) ...[
-                SizedBox(width: 181, child: nav()),
+                SizedBox(width: wide ? 200 : 176, child: nav()),
                 edge,
               ],
               Expanded(
                 child: Column(
                   children: [
-                    header(),
+                    if (page == dashboardPage && !remote)
+                      overviewHeader()
+                    else
+                      header(),
                     if (Platform.isWindows && !widget.captureOnly)
                       residentBanner(),
-                    divider,
+                    if (page != dashboardPage || remote) divider,
                     if (!widget.captureOnly &&
                         !remote &&
                         availableVersion.isNotEmpty &&
                         availableVersion != dismissedVersion)
                       Material(
-                        color: selected,
+                        color: context.fl.accentFill,
                         child: Row(
                           children: [
                             gap,
-                            const Icon(
+                            Icon(
                               Icons.system_update_alt,
-                              color: mint,
+                              color: context.fl.primary,
                               size: 18,
                             ),
                             gap,
@@ -803,7 +826,10 @@ class _Desk extends State<Workbench> {
                     if (working) const LinearProgressIndicator(minHeight: 2),
                     if (warning.isNotEmpty)
                       ListTile(
-                        leading: const Icon(Icons.warning_amber, color: red),
+                        leading: Icon(
+                          Icons.warning_amber,
+                          color: context.fl.danger,
+                        ),
                         title: Text(warning, maxLines: 2),
                         trailing: remote && !widget.captureOnly
                             ? TextButton(
@@ -814,7 +840,7 @@ class _Desk extends State<Workbench> {
                       ),
                     if (widget.captureOnly && paused.isNotEmpty && page != 4)
                       Material(
-                        color: const Color(0xff4d2e28),
+                        color: context.fl.dangerFill,
                         child: ListTile(
                           dense: true,
                           title: Text('有 ${paused.length} 条请求等待处理'),
@@ -824,6 +850,7 @@ class _Desk extends State<Workbench> {
                       ),
                     Expanded(
                       child: switch (page) {
+                        dashboardPage => dashboard(),
                         0 => traffic(),
                         1 => proxyNodes(),
                         2 => mihomoProfiles(),
@@ -853,34 +880,43 @@ class _Desk extends State<Workbench> {
 }
 
 Widget empty(IconData icon, String title, String hint, {Widget? action}) =>
-    Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(22),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(17),
-              decoration: BoxDecoration(
-                color: selected,
-                borderRadius: BorderRadius.circular(20),
+    Builder(
+      builder: (context) => Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(17),
+                decoration: BoxDecoration(
+                  color: context.fl.accentFill,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Icon(icon, color: context.fl.primary, size: 32),
               ),
-              child: Icon(icon, color: mint, size: 32),
-            ),
-            space,
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-            ),
-            space,
-            Text(
-              hint,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: muted, height: 1.6, fontSize: 13),
-            ),
-            if (action != null) ...[space, action],
-          ],
+              space,
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              space,
+              Text(
+                hint,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: context.fl.muted,
+                  height: 1.6,
+                  fontSize: 13,
+                ),
+              ),
+              if (action != null) ...[space, action],
+            ],
+          ),
         ),
       ),
     );
@@ -891,19 +927,21 @@ Widget heading(String text) => Padding(
     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
   ),
 );
-Widget box(List<Widget> children) => Padding(
-  padding: const EdgeInsets.only(bottom: 16),
-  child: Material(
-    color: panel,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: const BorderSide(color: line),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
+Widget box(List<Widget> children) => Builder(
+  builder: (context) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Material(
+      color: context.fl.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: context.fl.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
       ),
     ),
   ),

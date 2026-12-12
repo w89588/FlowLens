@@ -1,0 +1,212 @@
+import 'package:flutter/services.dart' show SystemChrome;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:procs/gateway.dart';
+import 'package:procs/main.dart';
+
+class DashboardEngine extends Gateway {
+  DashboardEngine() : super(Uri.parse('http://127.0.0.1:1'), 'test');
+  String theme = 'system', mode = 'rule';
+  bool lan = false, fail = false, tun = true;
+  int reads = 0;
+  final calls = <String>[];
+  @override
+  Future<dynamic> read(
+    String path, {
+    String method = 'GET',
+    Object? body,
+  }) async {
+    if (method == 'POST') {
+      calls.add(path);
+      final args = body as Map;
+      switch (path) {
+        case '/procs/theme':
+          theme = args['mode'];
+          break;
+        case '/procs/lan':
+          if (fail) throw Exception('原监听范围已恢复');
+          lan = args['enabled'];
+          break;
+        case '/procs/mode':
+          mode = args['mode'];
+          break;
+        case '/procs/entry':
+          tun = args['mode'] == 'tun';
+          break;
+        default:
+          throw StateError('unexpected POST $path');
+      }
+      return <String, dynamic>{};
+    }
+    if (path == '/procs/status') {
+      return <String, dynamic>{
+        'mode': mode,
+        'port': 17891,
+        'preferredPort': 17891,
+        'lan': lan,
+        'preferredLan': lan,
+        'capture': <String, dynamic>{'mode': 'off'},
+        'tun': tun,
+        'theme': theme,
+        'version': '0.14.0',
+        'upload': 238843212,
+        'download': 42,
+      };
+    }
+    if (path == '/procs/dashboard') {
+      reads++;
+      return <String, dynamic>{
+        'uptime': 3723,
+        'uploadTotal': 123456,
+        'downloadTotal': 43210,
+        'connections': 10,
+        'profile': '开发配置',
+        'lanIP': '192.168.100.150',
+        'memory': 123456789,
+        'groupCount': 2,
+        'nodeCount': 67,
+        'ruleCount': 500,
+        'groups': <Json>[
+          {
+            'name': '出口',
+            'now': 'https://test:secret@invalid.example',
+            'type': 'Selector',
+          },
+        ],
+        'recent': <Json>[
+          {
+            'time': 1772000000000,
+            'host': 'sample.test',
+            'rule': 'DomainSuffix',
+            'chain': ['DIRECT'],
+            'bytes': 2048,
+          },
+        ],
+      };
+    }
+    return <Json>[];
+  }
+}
+
+Future<void> start(
+  WidgetTester t,
+  DashboardEngine engine,
+  Size size, {
+  double scale = 1,
+}) async {
+  t.view.physicalSize = size;
+  t.view.devicePixelRatio = 1;
+  t.platformDispatcher.textScaleFactorTestValue = scale;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+  addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+  await t.pumpWidget(FlowLensApp(gateway: engine));
+  await t.pumpAndSettle();
+}
+
+Future<void> tap(WidgetTester t, Finder finder) async {
+  await t.ensureVisible(finder.first);
+  await t.pumpAndSettle();
+  await t.tap(finder.first);
+  await t.pumpAndSettle();
+}
+
+void main() {
+  for (final size in [
+    const Size(1280, 840),
+    const Size(1024, 740),
+    const Size(375, 812),
+    const Size(812, 375),
+    const Size(320, 640),
+  ]) {
+    testWidgets('Dashboard layout, links and real values $size', (t) async {
+      final g = DashboardEngine();
+      await start(t, g, size, scale: size.width == 320 ? 2 : 1);
+      expect(find.text('仪表盘'), findsWidgets);
+      expect(find.text('01:02:03'), findsOneWidget);
+      expect(find.text('开发配置'), findsOneWidget);
+      expect(find.text('sample.test'), findsOneWidget);
+      expect(find.textContaining('secret'), findsNothing);
+      expect(find.text('已隐藏敏感名称'), findsOneWidget);
+      expect(g.calls, isEmpty);
+      expect(t.takeException(), isNull);
+      await tap(t, find.text('全局'));
+      expect(g.mode, 'global');
+      expect(g.calls, ['/procs/mode']);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+  testWidgets(
+    'System tracks platform immediately, override wins and returns to system',
+    (t) async {
+      final g = DashboardEngine();
+      addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
+      t.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      await start(t, g, const Size(1280, 840));
+      Brightness brightness() =>
+          Theme.of(t.element(find.text('内网 IP'))).brightness;
+      expect(brightness(), Brightness.light);
+      expect(
+        SystemChrome.latestStyle?.systemNavigationBarIconBrightness,
+        Brightness.dark,
+      );
+      t.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      await t.pumpAndSettle();
+      expect(brightness(), Brightness.dark);
+      expect(
+        SystemChrome.latestStyle?.systemNavigationBarIconBrightness,
+        Brightness.light,
+      );
+      expect(
+        SystemChrome.latestStyle?.systemNavigationBarContrastEnforced,
+        isFalse,
+      );
+      await tap(t, find.byTooltip('外观 · 跟随系统'));
+      await tap(t, find.text('浅色'));
+      expect(brightness(), Brightness.light);
+      expect(g.theme, 'light');
+      await tap(t, find.byTooltip('外观 · 浅色'));
+      await tap(t, find.text('跟随系统'));
+      expect(brightness(), Brightness.dark);
+      expect(g.calls, ['/procs/theme', '/procs/theme']);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'Sharing is independent from TUN and persists only on confirmation',
+    (t) async {
+      final g = DashboardEngine();
+      await start(t, g, const Size(1230, 824));
+      final toggle = find.byKey(const ValueKey('entry-lan'));
+      await tap(t, toggle);
+      await tap(t, find.text('取消'));
+      expect(g.calls, isEmpty);
+      await tap(t, toggle);
+      await tap(t, find.text('允许并保存'));
+      expect(t.widget<Switch>(toggle).value, true);
+      expect(g.tun, true);
+      g.fail = true;
+      await tap(t, toggle);
+      expect(t.widget<Switch>(toggle).value, true);
+      expect(find.text('原监听范围已恢复'), findsOneWidget);
+      g.fail = false;
+      await tap(t, toggle);
+      expect(t.widget<Switch>(toggle).value, false);
+      expect(g.tun, true);
+      expect(g.calls, List.filled(3, '/procs/lan'));
+      await tap(t, find.text('设置'));
+      final reads = g.reads;
+      await t.pump(const Duration(seconds: 4));
+      expect(g.reads, reads);
+      expect(
+        t
+            .widget<SwitchListTile>(
+              find.widgetWithText(SwitchListTile, '允许局域网连接'),
+            )
+            .onChanged,
+        isNotNull,
+      );
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+}

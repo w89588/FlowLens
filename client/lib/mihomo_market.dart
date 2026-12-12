@@ -123,12 +123,12 @@ class _MarketPageState extends State<_MarketPage> {
               children: [
                 Text(
                   '$name · ${next.length} 条',
-                  style: const TextStyle(color: mint),
+                  style: TextStyle(color: context.fl.primary),
                 ),
                 if (old != null)
                   Text(
                     '增加 ${added.length} 条 · 移除 ${removed.length} 条',
-                    style: compact,
+                    style: context.fl.compact,
                   ),
                 space,
                 for (final line in (added.isEmpty ? after : added).take(5))
@@ -138,12 +138,12 @@ class _MarketPageState extends State<_MarketPage> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                if (next.length > 5) const Text('…', style: compact),
+                if (next.length > 5) Text('…', style: context.fl.compact),
                 space,
                 if (!identical)
-                  const Text(
+                  Text(
                     '这份本地副本不会自动更新。可在新增规则时选择「订阅规则集」并指定出口，应用草稿后生效。',
-                    style: compact,
+                    style: context.fl.compact,
                   ),
               ],
             ),
@@ -183,14 +183,14 @@ class _MarketPageState extends State<_MarketPage> {
             padding: const EdgeInsets.all(16),
             children: [
               heading('Loyalsoldier / clash-rules'),
-              const Text(
+              Text(
                 '仅在获取预览时通过 HTTPS 下载选中的公开规则。请按用途核对内容并自行指定目标策略。',
-                style: compact,
+                style: context.fl.compact,
               ),
               space,
               if (loading || fetching != null) const LinearProgressIndicator(),
               if (issue.isNotEmpty)
-                Text(issue, style: const TextStyle(color: red)),
+                Text(issue, style: TextStyle(color: context.fl.danger)),
               if (catalog.isEmpty && !loading)
                 TextButton(onPressed: load, child: const Text('重新加载')),
               for (final item in catalog)
@@ -207,12 +207,15 @@ class _MarketPageState extends State<_MarketPage> {
                         ),
                       ),
                       if (prior(item) != null)
-                        const Text('已添加', style: TextStyle(color: mint)),
+                        Text(
+                          '已添加',
+                          style: TextStyle(color: context.fl.primary),
+                        ),
                     ],
                   ),
                   space,
-                  Text(item['description'], style: compact),
-                  SelectableText(item['url'], style: compact),
+                  Text(item['description'], style: context.fl.compact),
+                  SelectableText(item['url'], style: context.fl.compact),
                   Align(
                     alignment: Alignment.centerRight,
                     child: OutlinedButton.icon(

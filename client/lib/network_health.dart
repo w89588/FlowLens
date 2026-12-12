@@ -323,7 +323,10 @@ class _HealthState extends State<NetworkHealthPage>
                 if (issue.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.all(12),
-                    child: Text(issue, style: const TextStyle(color: red)),
+                    child: Text(
+                      issue,
+                      style: TextStyle(color: context.fl.danger),
+                    ),
                   ),
                 Expanded(
                   child: switch (page) {
@@ -346,11 +349,11 @@ class _HealthState extends State<NetworkHealthPage>
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(width: 88, child: Text(label, style: compact)),
+        SizedBox(width: 88, child: Text(label, style: context.fl.compact)),
         Expanded(
           child: Text(
             value,
-            style: TextStyle(fontSize: 13, color: color ?? white),
+            style: TextStyle(fontSize: 13, color: color ?? context.fl.text),
           ),
         ),
       ],
@@ -364,7 +367,7 @@ class _HealthState extends State<NetworkHealthPage>
 
   Widget entry() {
     if (local.isEmpty) {
-      return const Center(child: Text('等待读取本机状态', style: compact));
+      return Center(child: Text('等待读取本机状态', style: context.fl.compact));
     }
     final settings = local['settings'] as Json;
     final routes = (local['routes'] as List? ?? []).cast<String>();
@@ -377,7 +380,9 @@ class _HealthState extends State<NetworkHealthPage>
               local['listening'] == true
                   ? Icons.check_circle_outline
                   : Icons.pause_circle_outline,
-              color: local['listening'] == true ? mint : muted,
+              color: local['listening'] == true
+                  ? context.fl.primary
+                  : context.fl.muted,
             ),
             gap,
             Expanded(
@@ -406,7 +411,7 @@ class _HealthState extends State<NetworkHealthPage>
         datum(
           '系统代理',
           local['proxy'],
-          color: local['conflict'] == true ? red : null,
+          color: local['conflict'] == true ? context.fl.danger : null,
         ),
         if (local['service'] != '') datum('TUN 权限', local['service']),
         if (notices.isNotEmpty) ...[
@@ -416,7 +421,10 @@ class _HealthState extends State<NetworkHealthPage>
           for (final n in notices)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(n, style: const TextStyle(fontSize: 13, color: red)),
+              child: Text(
+                n,
+                style: TextStyle(fontSize: 13, color: context.fl.danger),
+              ),
             ),
         ],
         Wrap(
@@ -462,7 +470,11 @@ class _HealthState extends State<NetworkHealthPage>
                   .first,
             ),
           if (link['waiting'] == true) ...[
-            datum('等待恢复', '已重试 ${link['attempts']} / 4 次', color: cyan),
+            datum(
+              '等待恢复',
+              '已重试 ${link['attempts']} / 4 次',
+              color: context.fl.secondary,
+            ),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton(
@@ -471,9 +483,9 @@ class _HealthState extends State<NetworkHealthPage>
               ),
             ),
           ],
-          const Text(
+          Text(
             '链路状态来自系统。网络切换会刷新 DNS 和新连接使用的网卡信息，已有连接由应用自行恢复。',
-            style: compact,
+            style: context.fl.compact,
           ),
         ]),
       box([
@@ -498,11 +510,11 @@ class _HealthState extends State<NetworkHealthPage>
             children: [
               SelectableText(routes.join('\n'), style: mono),
               if (routes.length < local['routeCount'])
-                const Text('只显示前 64 条', style: compact),
+                Text('只显示前 64 条', style: context.fl.compact),
             ],
           ),
       ]),
-      const Text('本页只读取本机状态。主动访问网站需要另行确认。', style: compact),
+      Text('本页只读取本机状态。主动访问网站需要另行确认。', style: context.fl.compact),
     ]);
   }
 
@@ -540,16 +552,19 @@ class _HealthState extends State<NetworkHealthPage>
               space,
               Text(
                 '仅统计经过内核的连接，每两秒刷新。累计自${apps['since'] == null ? '本次启动' : DateTime.fromMillisecondsSinceEpoch(apps['since']).toString().split('.').first}。',
-                style: compact,
+                style: context.fl.compact,
               ),
               if (apps['truncated'] == true)
-                const Text('连接过多，部分流量未计入。', style: TextStyle(color: red)),
+                Text(
+                  '连接过多，部分流量未计入。',
+                  style: TextStyle(color: context.fl.danger),
+                ),
             ],
           ),
         ),
         Expanded(
           child: rows.isEmpty
-              ? const Center(child: Text('暂无匹配的应用流量', style: compact))
+              ? Center(child: Text('暂无匹配的应用流量', style: context.fl.compact))
               : ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   itemCount: rows.length,
@@ -567,7 +582,7 @@ class _HealthState extends State<NetworkHealthPage>
                             ),
                           ),
                           gap,
-                          Text('${a['active']} 个连接', style: compact),
+                          Text('${a['active']} 个连接', style: context.fl.compact),
                         ],
                       ),
                       space,
@@ -582,12 +597,14 @@ class _HealthState extends State<NetworkHealthPage>
                                     '${up ? '↑' : '↓'}  ${amount(a[up ? 'up' : 'down'])}/s',
                                     style: TextStyle(
                                       fontSize: 15,
-                                      color: up ? cyan : mint,
+                                      color: up
+                                          ? context.fl.secondary
+                                          : context.fl.primary,
                                     ),
                                   ),
                                   Text(
                                     '累计${up ? '上传' : '下载'}  ${amount(a[up ? 'upload' : 'download'])}',
-                                    style: compact,
+                                    style: context.fl.compact,
                                   ),
                                 ],
                               ),
@@ -623,16 +640,16 @@ class _HealthState extends State<NetworkHealthPage>
                 onChanged: (_) => setState(() {}),
               ),
               space,
-              const Text(
+              Text(
                 '展示内核测速和本次运行的连通性检测，最多 20 次。红色表示失败，最右为最近一次。',
-                style: compact,
+                style: context.fl.compact,
               ),
             ],
           ),
         ),
         Expanded(
           child: filtered.isEmpty
-              ? const Center(child: Text('未找到可测试节点', style: compact))
+              ? Center(child: Text('未找到可测试节点', style: context.fl.compact))
               : ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   itemCount: filtered.length,
@@ -651,11 +668,11 @@ class _HealthState extends State<NetworkHealthPage>
                       ),
                       space,
                       if (history.isEmpty)
-                        const Text('暂无延迟记录', style: compact)
+                        Text('暂无延迟记录', style: context.fl.compact)
                       else ...[
                         Text(
                           '可用率 ${(100 * row['ok'] / history.length).round()}%  ·  ${row['ok']}/${history.length} 次成功  ·  最近${history.last['delay'] == 0 ? '失败' : ' ${history.last['delay']} ms'}',
-                          style: compact,
+                          style: context.fl.compact,
                         ),
                         space,
                         SizedBox(
@@ -673,7 +690,9 @@ class _HealthState extends State<NetworkHealthPage>
                                       width: 20,
                                       height: 5 + 30 * h['delay'] / peak,
                                       decoration: BoxDecoration(
-                                        color: h['delay'] == 0 ? red : mint,
+                                        color: h['delay'] == 0
+                                            ? context.fl.danger
+                                            : context.fl.primary,
                                         borderRadius: BorderRadius.circular(3),
                                       ),
                                     ),
@@ -742,9 +761,9 @@ class _HealthState extends State<NetworkHealthPage>
           }, (s) => setState(() => dns = s)),
         ),
         space,
-        const Text(
+        Text(
           'DNS 对比会额外查询操作系统的解析结果。站点检测使用所选解析器的首个公网地址，不更改当前分流。',
-          style: compact,
+          style: context.fl.compact,
         ),
         Align(
           alignment: Alignment.centerLeft,
@@ -780,7 +799,7 @@ class _HealthState extends State<NetworkHealthPage>
           value: exit,
           controlAffinity: ListTileControlAffinity.leading,
           title: const Text('同时查询出口 IP 和地区', style: TextStyle(fontSize: 14)),
-          subtitle: const Text('需要访问 Cloudflare。默认关闭。', style: compact),
+          subtitle: Text('需要访问 Cloudflare。默认关闭。', style: context.fl.compact),
           onChanged: working ? null : (v) => setState(() => exit = v == true),
         ),
         Wrap(
@@ -797,9 +816,9 @@ class _HealthState extends State<NetworkHealthPage>
           ],
         ),
         space,
-        const Text(
+        Text(
           '间隔至少 12 秒，每次仅测试一个网站和至多三个节点。连通性检测固定访问 www.gstatic.com。',
-          style: compact,
+          style: context.fl.compact,
         ),
       ]),
     ]);
@@ -815,8 +834,8 @@ class _HealthState extends State<NetworkHealthPage>
             Expanded(
               child: Text(
                 data['domain'],
-                style: const TextStyle(
-                  color: mint,
+                style: TextStyle(
+                  color: context.fl.primary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -831,28 +850,34 @@ class _HealthState extends State<NetworkHealthPage>
         for (final d in dnsRows) ...[
           Text(
             '${_resolverLabels[d['resolver']]}   ${d['ms']} ms',
-            style: compact,
+            style: context.fl.compact,
           ),
           SelectableText(
             d['issue'] ?? (d['addresses'] as List).join('  '),
-            style: mono.copyWith(color: d['issue'] == null ? white : red),
+            style: mono.copyWith(
+              color: d['issue'] == null ? context.fl.text : context.fl.danger,
+            ),
           ),
           if (_maps(d['trace']).isNotEmpty) _DnsSteps(_maps(d['trace'])),
           space,
         ],
         if (dnsRows.length == 2)
-          const Text('不同解析器可能因缓存、CDN 或系统 VPN 得到不同地址。', style: compact),
+          Text('不同解析器可能因缓存、CDN 或系统 VPN 得到不同地址。', style: context.fl.compact),
       ]),
       for (final r in rows)
         box([
           Text(r['node'], style: const TextStyle(fontWeight: FontWeight.w600)),
           space,
           if (r['issue'] != null)
-            Text(r['issue'], style: const TextStyle(color: red))
+            Text(r['issue'], style: TextStyle(color: context.fl.danger))
           else
             Text(
               'HTTP ${r['code']}  ·  ${r['total']} ms',
-              style: TextStyle(color: r['code'] >= 400 ? red : mint),
+              style: TextStyle(
+                color: r['code'] >= 400
+                    ? context.fl.danger
+                    : context.fl.primary,
+              ),
             ),
           for (final phase in const {
             'connect': '节点与 TCP',
@@ -865,14 +890,15 @@ class _HealthState extends State<NetworkHealthPage>
             ),
           if (r['ip'] != null)
             datum('出口地址', '${r['ip']}  ${r['region'] ?? ''}'),
-          if (r['exitIssue'] != null) datum('出口查询', r['exitIssue'], color: red),
+          if (r['exitIssue'] != null)
+            datum('出口查询', r['exitIssue'], color: context.fl.danger),
         ]),
       if (rows.isNotEmpty)
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(bottom: 16),
           child: Text(
             '总耗时从连接开始计算，不含 DNS。HTTP 错误码代表网站已响应，部分站点不接受 HEAD 请求。',
-            style: compact,
+            style: context.fl.compact,
           ),
         ),
     ];
@@ -1012,7 +1038,10 @@ class _NetworkScenesState extends State<_NetworkScenes> {
                 : items.isEmpty
                 ? '默认关闭'
                 : '已暂停',
-            style: TextStyle(fontSize: 12, color: enabled ? mint : muted),
+            style: TextStyle(
+              fontSize: 12,
+              color: enabled ? context.fl.primary : context.fl.muted,
+            ),
           ),
         ],
       ),
@@ -1029,19 +1058,20 @@ class _NetworkScenesState extends State<_NetworkScenes> {
           Platform.isAndroid
               ? '通过网关、网段和路由器特征识别。不会申请定位权限。仅有常见私网信息时，需在这里确认每次切换。'
               : '根据 Windows 网络标识和默认网关识别。临时 IP 变化不会触发切换，网关变化后可能需要重新关联。',
-          style: compact,
+          style: context.fl.compact,
         ),
-        const Text('关联仅加密保存在本机，不随配置备份迁移。当前有草稿时暂缓切换。', style: compact),
+        Text('关联仅加密保存在本机，不随配置备份迁移。当前有草稿时暂缓切换。', style: context.fl.compact),
       ],
       if ((data['message'] ?? '') != '')
         Padding(
           padding: const EdgeInsets.only(top: 10),
           child: Text(
             data['message'],
-            style: const TextStyle(fontSize: 13, color: cyan),
+            style: TextStyle(fontSize: 13, color: context.fl.secondary),
           ),
         ),
-      if (problem.isNotEmpty) Text(problem, style: const TextStyle(color: red)),
+      if (problem.isNotEmpty)
+        Text(problem, style: TextStyle(color: context.fl.danger)),
       if (saving) const LinearProgressIndicator(),
       space,
       Wrap(
@@ -1082,12 +1112,14 @@ class _NetworkScenesState extends State<_NetworkScenes> {
                 children: [
                   Text(
                     '${item['kind']}  ·  ${item['id'] == current ? '当前网络' : '场景 ${item['id'].toString().substring(0, 4).toUpperCase()}'}${item['manual'] == true ? '  ·  需要确认' : ''}',
-                    style: compact,
+                    style: context.fl.compact,
                   ),
                   Text(
                     item['name'],
                     style: TextStyle(
-                      color: item['missing'] == true ? red : white,
+                      color: item['missing'] == true
+                          ? context.fl.danger
+                          : context.fl.text,
                     ),
                   ),
                 ],

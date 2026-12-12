@@ -64,21 +64,21 @@ extension _ApplicationRules on _MihomoState {
                   ),
                   Text(
                     '已配置 ${rows.length} 个应用  ·  抓包名单 $selected 个',
-                    style: compact,
+                    style: context.fl.compact,
                   ),
                 ],
               ),
               space,
-              const Text(
+              Text(
                 '应用出口优先于普通规则。抓包名单单独保存，应用修改后，在抓包窗口选择「按应用名单抓包」才会开始。',
-                style: compact,
+                style: context.fl.compact,
               ),
               if (cfg['mode'] != 'rule')
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text(
+                  title: Text(
                     '当前模式跳过应用分流',
-                    style: TextStyle(color: Colors.orangeAccent, fontSize: 14),
+                    style: TextStyle(color: context.fl.warning, fontSize: 14),
                   ),
                   trailing: TextButton(
                     onPressed: () => mutate(() => draft.edit('mode', 'rule')),
@@ -88,7 +88,7 @@ extension _ApplicationRules on _MihomoState {
               space,
               if (rows.isEmpty)
                 box([
-                  const Icon(Icons.apps_rounded, color: mint, size: 32),
+                  Icon(Icons.apps_rounded, color: context.fl.primary, size: 32),
                   space,
                   const Text('给不同应用选择不同出口'),
                   space,
@@ -96,7 +96,7 @@ extension _ApplicationRules on _MihomoState {
                     Platform.isAndroid
                         ? '输入应用包名或选择出现过的应用。Android 需要 VPN 提供准确的应用身份。'
                         : '从运行进程选择，或填写完整进程名，例如 demo.exe。同名进程共用一条配置。',
-                    style: compact,
+                    style: context.fl.compact,
                   ),
                 ]),
             ],
@@ -112,7 +112,7 @@ extension _ApplicationRules on _MihomoState {
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Material(
-            color: panel,
+            color: context.fl.surface,
             borderRadius: BorderRadius.circular(12),
             child: ListTile(
               contentPadding: const EdgeInsets.only(left: 14, right: 4),
@@ -130,7 +130,9 @@ extension _ApplicationRules on _MihomoState {
                   missing ? '出口已失效，请重新选择' : _appTarget(target),
                   if (row['capture'] == true) '已加入抓包名单',
                 ].join('  ·  '),
-                style: compact.copyWith(color: missing ? red : mint),
+                style: context.fl.compact.copyWith(
+                  color: missing ? context.fl.danger : context.fl.primary,
+                ),
               ),
               onTap: () => editApplication(i - 1),
               trailing: Row(
@@ -319,7 +321,7 @@ class _ApplicationEditorState extends State<_ApplicationEditor> {
                 ),
               ),
               if (loading) const LinearProgressIndicator(),
-              if (hint.isNotEmpty) Text(hint, style: compact),
+              if (hint.isNotEmpty) Text(hint, style: context.fl.compact),
               if (shown.isNotEmpty)
                 SizedBox(
                   height: 155,
@@ -348,12 +350,12 @@ class _ApplicationEditorState extends State<_ApplicationEditor> {
                   ),
                 )
               else if (!loading)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(top: 8),
-                  child: Text('没有匹配的应用，可手动输入。', style: compact),
+                  child: Text('没有匹配的应用，可手动输入。', style: context.fl.compact),
                 ),
               if (selected.isNotEmpty)
-                Text('已选择 ${selected.length} 个应用', style: compact),
+                Text('已选择 ${selected.length} 个应用', style: context.fl.compact),
             ],
             space,
             DropdownButtonFormField<String>(
@@ -377,12 +379,15 @@ class _ApplicationEditorState extends State<_ApplicationEditor> {
               contentPadding: EdgeInsets.zero,
               dense: true,
               title: const Text('加入抓包名单'),
-              subtitle: const Text('只保存名单，不会开启抓包或 HTTPS 解密。', style: compact),
+              subtitle: Text(
+                '只保存名单，不会开启抓包或 HTTPS 解密。',
+                style: context.fl.compact,
+              ),
               value: capture,
               onChanged: (v) => setState(() => capture = v == true),
             ),
             if (error.isNotEmpty)
-              Text(error, style: const TextStyle(color: red)),
+              Text(error, style: TextStyle(color: context.fl.danger)),
           ],
         ),
       ),

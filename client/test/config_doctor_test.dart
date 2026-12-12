@@ -85,6 +85,11 @@ void main() {
       final api = _DraftApi();
       await t.pumpWidget(FlowLensApp(gateway: api));
       await t.pumpAndSettle();
+      final configCard = find.text('当前配置').first;
+      await t.ensureVisible(configCard);
+      await t.pumpAndSettle();
+      await t.tap(configCard);
+      await t.pumpAndSettle();
       Future<void> tap(String text) async {
         final f = find.text(text).last;
         await t.ensureVisible(f);

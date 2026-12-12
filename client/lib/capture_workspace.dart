@@ -204,7 +204,7 @@ extension _CaptureToolbox on _Desk {
                 children: [
                   Text(
                     '当前有 ${activeFilters.count} 条过滤条件。可将过滤方案单独保存，或同时保存手动创建的改写和 Mock 规则。',
-                    style: compact,
+                    style: context.fl.compact,
                   ),
                   space,
                   if (list.isEmpty) const Text('还没有保存的方案。'),
@@ -319,9 +319,9 @@ extension _CaptureToolbox on _Desk {
         final color = workspace.marked[keyFor(r)];
         return color == null
             ? '未标色'
-            : color == mint
+            : color == context.fl.primary
             ? '绿色'
-            : color == cyan
+            : color == context.fl.secondary
             ? '蓝色'
             : '红色';
     }
@@ -424,9 +424,9 @@ extension _CaptureToolbox on _Desk {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         child: Row(
           children: [
-            Icon(icon, size: 15, color: muted),
+            Icon(icon, size: 15, color: context.fl.muted),
             const SizedBox(width: 5),
-            Text(items[current]!, style: compact),
+            Text(items[current]!, style: context.fl.compact),
           ],
         ),
       ),
@@ -532,13 +532,18 @@ extension _CaptureToolbox on _Desk {
                   child: const Text('导出所选 HAR'),
                 ),
             ],
-            for (final color in <Color?>[mint, cyan, red, null])
+            for (final color in <Color?>[
+              context.fl.primary,
+              context.fl.secondary,
+              context.fl.danger,
+              null,
+            ])
               IconButton(
                 tooltip: color == null
                     ? '取消标色'
-                    : color == mint
+                    : color == context.fl.primary
                     ? '标为绿色'
-                    : color == cyan
+                    : color == context.fl.secondary
                     ? '标为蓝色'
                     : '标为红色',
                 icon: Icon(
@@ -739,11 +744,14 @@ class _JsonTreeState extends State<_JsonTree> {
                             ? (open ? Icons.expand_more : Icons.chevron_right)
                             : Icons.circle,
                         size: branch ? 18 : 6,
-                        color: mint,
+                        color: context.fl.primary,
                       ),
-                      title: Text(label, style: mono.copyWith(color: cyan)),
+                      title: Text(
+                        label,
+                        style: mono.copyWith(color: context.fl.secondary),
+                      ),
                       subtitle: branch
-                          ? Text(shown, style: compact)
+                          ? Text(shown, style: context.fl.compact)
                           : SelectableText(shown, style: mono),
                       onTap: branch
                           ? () => setState(() {
@@ -841,7 +849,7 @@ class _StreamMessagesState extends State<_StreamMessages> {
               : '已结束'} · 累计 $count 条'
           '${count > incoming.length ? ' · 保留最近 ${incoming.length} 条' : ''}'
           '${query.isNotEmpty ? ' · 匹配 ${list.length} 条' : ''}',
-          style: compact,
+          style: context.fl.compact,
         ),
         Expanded(
           child: ListView.builder(
@@ -855,20 +863,22 @@ class _StreamMessagesState extends State<_StreamMessages> {
                 padding: const EdgeInsets.all(10),
                 margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                 decoration: BoxDecoration(
-                  color: panel,
+                  color: context.fl.surface,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('${r['timestamp'] ?? ''}', style: compact),
+                    Text('${r['timestamp'] ?? ''}', style: context.fl.compact),
                     Row(
                       children: [
                         Expanded(
                           child: Text(
                             '${inbound ? '接收' : '发送'} · ${r['eventType'] ?? r['kind'] ?? 'WS'} · ${r['size'] ?? 0} B${r['binary'] == true ? ' · Base64' : ''}${r['truncated'] == true ? ' · 已截断' : ''}',
-                            style: compact.copyWith(
-                              color: inbound ? mint : cyan,
+                            style: context.fl.compact.copyWith(
+                              color: inbound
+                                  ? context.fl.primary
+                                  : context.fl.secondary,
                             ),
                           ),
                         ),
@@ -982,13 +992,13 @@ class _CompareRequestsState extends State<_CompareRequests> {
             children: [
               Text(
                 'A  ·  $ta ms  ·  ${first['request']['url']}',
-                style: mono.copyWith(color: mint),
+                style: mono.copyWith(color: context.fl.primary),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
               Text(
                 'B  ·  $tb ms  ·  ${second['request']['url']}',
-                style: mono.copyWith(color: cyan),
+                style: mono.copyWith(color: context.fl.secondary),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -998,11 +1008,14 @@ class _CompareRequestsState extends State<_CompareRequests> {
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               if (truncated)
-                const Text('仅对比每条会话前 10000 个字段', style: TextStyle(color: red)),
+                Text(
+                  '仅对比每条会话前 10000 个字段',
+                  style: TextStyle(color: context.fl.danger),
+                ),
               if (widget.responsesOnly)
-                const Text(
+                Text(
                   '比较状态、大小、常用内容头和 JSON 预览。忽略敏感字段、非 JSON 和超大正文。',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
               space,
               Row(
@@ -1038,18 +1051,18 @@ class _CompareRequestsState extends State<_CompareRequests> {
               divider,
               Expanded(
                 child: changed.isEmpty
-                    ? const Center(child: Text('没有匹配的差异', style: compact))
+                    ? Center(child: Text('没有匹配的差异', style: context.fl.compact))
                     : ListView.builder(
                         itemCount: changed.length,
                         itemBuilder: (_, i) {
                           final key = changed[i];
                           final left = SelectableText(
                             'A   ${a[key] ?? '（缺失）'}',
-                            style: mono.copyWith(color: mint),
+                            style: mono.copyWith(color: context.fl.primary),
                           );
                           final right = SelectableText(
                             'B   ${b[key] ?? '（缺失）'}',
-                            style: mono.copyWith(color: cyan),
+                            style: mono.copyWith(color: context.fl.secondary),
                           );
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1057,7 +1070,9 @@ class _CompareRequestsState extends State<_CompareRequests> {
                               space,
                               Row(
                                 children: [
-                                  Expanded(child: Text(key, style: compact)),
+                                  Expanded(
+                                    child: Text(key, style: context.fl.compact),
+                                  ),
                                   if (widget.responsesOnly)
                                     Text(
                                       !a.containsKey(key)
@@ -1065,12 +1080,12 @@ class _CompareRequestsState extends State<_CompareRequests> {
                                           : !b.containsKey(key)
                                           ? '删除'
                                           : '变化',
-                                      style: compact.copyWith(
+                                      style: context.fl.compact.copyWith(
                                         color: !a.containsKey(key)
-                                            ? mint
+                                            ? context.fl.primary
                                             : !b.containsKey(key)
-                                            ? red
-                                            : cyan,
+                                            ? context.fl.danger
+                                            : context.fl.secondary,
                                       ),
                                     ),
                                   IconButton(

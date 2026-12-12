@@ -122,9 +122,9 @@ class _AutoGroupState extends State<_AutoGroups> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
+            Text(
               '按当前配置的节点生成固定成员列表。不会修改已有组、引用动态提供方或自动发起测速。',
-              style: compact,
+              style: context.fl.compact,
             ),
             space,
             Wrap(
@@ -145,7 +145,7 @@ class _AutoGroupState extends State<_AutoGroups> {
               _NodeDimension.region => '根据节点名称中的地区关键词进行归类。',
               _NodeDimension.protocol => '将使用相同协议的节点放在一组。',
               _ => '使用最近的测速记录。尚未测速的节点单独列出。',
-            }, style: compact),
+            }, style: context.fl.compact),
             space,
             _dropdown(
               '新组策略',
@@ -154,7 +154,7 @@ class _AutoGroupState extends State<_AutoGroups> {
               (v) => setState(() => strategy = v),
             ),
             if (strategy != 'select')
-              const Text('应用后内核将按需检测节点，可在编辑策略组时更改检测地址。', style: compact),
+              Text('应用后内核将按需检测节点，可在编辑策略组时更改检测地址。', style: context.fl.compact),
             for (final e in buckets.entries)
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
@@ -163,7 +163,7 @@ class _AutoGroupState extends State<_AutoGroups> {
                 subtitle: Text(
                   e.value.take(3).map(_nodeDisplayName).join(' · '),
                   overflow: TextOverflow.ellipsis,
-                  style: compact,
+                  style: context.fl.compact,
                   maxLines: 1,
                 ),
                 onChanged: (yes) => setState(() {
@@ -175,7 +175,7 @@ class _AutoGroupState extends State<_AutoGroups> {
                 }),
               ),
             if (rows.isEmpty)
-              const Text('没有新的分组。请选中类别或检查是否已有相同的组。', style: compact),
+              Text('没有新的分组。请选中类别或检查是否已有相同的组。', style: context.fl.compact),
           ],
         ),
       ),
@@ -312,11 +312,11 @@ class _StrategyBoardState extends State<_StrategyBoard> {
                     level == 0
                         ? Icons.account_tree_outlined
                         : Icons.subdirectory_arrow_right,
-                    color: level == 0 ? mint : muted,
+                    color: level == 0 ? context.fl.primary : context.fl.muted,
                     size: 18,
                   ),
                   title: Text(_nodeDisplayName(name)),
-                  subtitle: Text(info, style: compact),
+                  subtitle: Text(info, style: context.fl.compact),
                 ),
               );
             },
@@ -380,10 +380,10 @@ class _StrategyBoardState extends State<_StrategyBoard> {
                       : delay < 0
                       ? ' · 超时'
                       : ' · $delay ms'}',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
                 selected: selected == source.key,
-                selectedColor: mint,
+                selectedColor: context.fl.primary,
                 trailing: Icon(
                   selected == source.key
                       ? Icons.check_circle
@@ -395,7 +395,7 @@ class _StrategyBoardState extends State<_StrategyBoard> {
                 ),
               );
               final badge = Material(
-                color: const Color(0xff225049),
+                color: context.fl.accentFill,
                 borderRadius: BorderRadius.circular(9),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 220),
@@ -403,7 +403,7 @@ class _StrategyBoardState extends State<_StrategyBoard> {
                     padding: const EdgeInsets.all(12),
                     child: Text(
                       _nodeDisplayName(source.key),
-                      style: const TextStyle(color: mint),
+                      style: TextStyle(color: context.fl.primary),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -442,9 +442,11 @@ class _StrategyBoardState extends State<_StrategyBoard> {
       builder: (c, hover, rejected) => Container(
         margin: const EdgeInsets.only(bottom: 9),
         decoration: BoxDecoration(
-          color: hover.isEmpty ? panel : const Color(0xff214441),
+          color: hover.isEmpty ? context.fl.surface : context.fl.accentFill,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: hover.isEmpty ? line : mint),
+          border: Border.all(
+            color: hover.isEmpty ? context.fl.border : context.fl.primary,
+          ),
         ),
         child: Material(
           type: MaterialType.transparency,
@@ -452,15 +454,15 @@ class _StrategyBoardState extends State<_StrategyBoard> {
             tilePadding: const EdgeInsets.symmetric(horizontal: 12),
             title: Text(
               _nodeDisplayName(name),
-              style: const TextStyle(
-                color: mint,
+              style: TextStyle(
+                color: context.fl.primary,
                 fontWeight: FontWeight.w600,
                 fontSize: 15,
               ),
             ),
             subtitle: Text(
               '${_miTypes[group['type']] ?? group['type']} · ${items.length} 成员 · $nested 嵌套${_autoGroup(group) ? ' · 自动收集' : ''}\n${items.isEmpty ? '拖入或点选成员' : items.take(4).map(_nodeDisplayName).join(' › ')}',
-              style: compact,
+              style: context.fl.compact,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
             ),
@@ -469,18 +471,21 @@ class _StrategyBoardState extends State<_StrategyBoard> {
                 : IconButton(
                     tooltip: '加入 ${_nodeDisplayName(name)}',
                     onPressed: () => add(index, selected!),
-                    icon: const Icon(Icons.add_circle_outline, color: mint),
+                    icon: Icon(
+                      Icons.add_circle_outline,
+                      color: context.fl.primary,
+                    ),
                   ),
             children: [
               if (_strings(group['use']).isNotEmpty)
                 Text(
                   '来源 · ${_strings(group['use']).map(_nodeDisplayName).join('、')}',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
               if (items.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(14),
-                  child: Text('暂无手动成员。', style: compact),
+                  child: Text('暂无手动成员。', style: context.fl.compact),
                 )
               else
                 SizedBox(
@@ -505,7 +510,7 @@ class _StrategyBoardState extends State<_StrategyBoard> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: byName.containsKey(items[i])
-                          ? const Text('嵌套组', style: compact)
+                          ? Text('嵌套组', style: context.fl.compact)
                           : null,
                       trailing: IconButton(
                         tooltip: '移除 ${_nodeDisplayName(items[i])}',
@@ -553,7 +558,7 @@ class _StrategyBoardState extends State<_StrategyBoard> {
                             ? '长按拖入目标组，或先点选成员再点 +。'
                             : '把左侧成员拖入右侧策略组。展开组后可拖动排序。')
                       : '已选 ${_nodeDisplayName(selected!)} · 点击目标组旁的 + 加入',
-                  style: compact,
+                  style: context.fl.compact,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),

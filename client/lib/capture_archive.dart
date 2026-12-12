@@ -19,7 +19,7 @@ Future<String?> _chooseCaptureGroup(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('收藏只引用已加密存档的会话。清理存档时，收藏也会移除。', style: compact),
+              Text('收藏只引用已加密存档的会话。清理存档时，收藏也会移除。', style: context.fl.compact),
               space,
               TextFormField(
                 key: ValueKey(picked),
@@ -51,7 +51,7 @@ Future<String?> _chooseCaptureGroup(
           if (current != null)
             TextButton(
               onPressed: () => Navigator.pop(c, ''),
-              child: const Text('取消收藏', style: TextStyle(color: red)),
+              child: Text('取消收藏', style: TextStyle(color: context.fl.danger)),
             ),
           TextButton(
             onPressed: () => Navigator.pop(c),
@@ -128,9 +128,9 @@ class _ArchiveEditorState extends State<_ArchiveEditor> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               '采集范围决定哪些请求进入工作台。显示过滤只改变列表。这里单独决定哪些 HTTP 会话写入磁盘。',
-              style: compact,
+              style: context.fl.compact,
             ),
             space,
             Wrap(
@@ -150,7 +150,10 @@ class _ArchiveEditorState extends State<_ArchiveEditor> {
             ),
             if (selective) ...[
               space,
-              const Text('复制时只使用已保存的显示过滤，临时搜索和列表里的进程选择不会复制。', style: compact),
+              Text(
+                '复制时只使用已保存的显示过滤，临时搜索和列表里的进程选择不会复制。',
+                style: context.fl.compact,
+              ),
               Wrap(
                 spacing: 8,
                 children: [
@@ -181,14 +184,22 @@ class _ArchiveEditorState extends State<_ArchiveEditor> {
                         .isNotEmpty)
                       Text(
                         '${deny ? '排除' : '包含'}${entry.value}   ${draft.values(deny ? CaptureFilter.exclude(entry.key) : entry.key).join('、')}',
-                        style: compact.copyWith(color: deny ? red : mint),
+                        style: context.fl.compact.copyWith(
+                          color: deny ? context.fl.danger : context.fl.primary,
+                        ),
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                       ),
                 space,
-                const Text('排除优先。保存后条件独立生效，切换显示过滤或项目不会改变它。', style: compact),
+                Text(
+                  '排除优先。保存后条件独立生效，切换显示过滤或项目不会改变它。',
+                  style: context.fl.compact,
+                ),
               ] else
-                const Text('请添加条件或复制已设置的显示过滤。', style: TextStyle(color: cyan)),
+                Text(
+                  '请添加条件或复制已设置的显示过滤。',
+                  style: TextStyle(color: context.fl.secondary),
+                ),
             ],
             space,
             divider,
@@ -227,7 +238,9 @@ class _ArchiveEditorState extends State<_ArchiveEditor> {
               valid
                   ? '0 表示不限制。任一上限生效时，将优先清理较早的记录，包含收藏。关闭存档后清理规则仍生效。'
                   : '容量需为 0 至 1048576 MiB，天数需为 0 至 3650 的整数。',
-              style: compact.copyWith(color: valid ? muted : red),
+              style: context.fl.compact.copyWith(
+                color: valid ? context.fl.muted : context.fl.danger,
+              ),
             ),
           ],
         ),
@@ -679,7 +692,7 @@ class _ArchivePageState extends State<_ArchivePage> {
               '待处理  ${storage['queued'] ?? 0} / ${storage['capacity'] ?? 0}',
             ),
             space,
-            const Text('本次运行', style: compact),
+            Text('本次运行', style: context.fl.compact),
             divider,
             for (final entry in const {
               'written': '已保存',
@@ -695,11 +708,11 @@ class _ArchivePageState extends State<_ArchivePage> {
                 child: Text('${entry.value}   ${storage[entry.key] ?? 0} 次'),
               ),
             space,
-            const SizedBox(
+            SizedBox(
               width: 360,
               child: Text(
                 '队列满时不会阻塞代理。后台会尝试补存仍在内存中的近期会话，无法保证全部恢复。计数按处理次数统计。',
-                style: compact,
+                style: context.fl.compact,
               ),
             ),
           ],
@@ -807,7 +820,7 @@ class _ArchivePageState extends State<_ArchivePage> {
                 title: const Text('加密保存 HTTP 会话'),
                 subtitle: Text(
                   '${_archiveMode(rules)} · ${_retention(rules)} · ${((storage['bytes'] ?? 0) / 1048576).toStringAsFixed(2)} MiB',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
                 onChanged: busy
                     ? null
@@ -829,14 +842,14 @@ class _ArchivePageState extends State<_ArchivePage> {
                 0)
               TextButton.icon(
                 onPressed: busy ? null : status,
-                icon: const Icon(
+                icon: Icon(
                   Icons.warning_amber_outlined,
-                  color: red,
+                  color: context.fl.danger,
                   size: 16,
                 ),
                 label: Text(
                   '溢出 ${storage['overflow'] ?? 0} · 失效 ${storage['missed'] ?? 0} · 失败 ${storage['failed'] ?? 0} · 查看状态',
-                  style: compact.copyWith(color: red),
+                  style: context.fl.compact.copyWith(color: context.fl.danger),
                 ),
               ),
             Padding(
@@ -906,7 +919,7 @@ class _ArchivePageState extends State<_ArchivePage> {
                       padding: const EdgeInsets.all(12),
                       child: Text(
                         group.isEmpty ? '全部分组 ▾' : '$group ▾',
-                        style: const TextStyle(color: mint),
+                        style: TextStyle(color: context.fl.primary),
                       ),
                     ),
                   ),
@@ -950,21 +963,24 @@ class _ArchivePageState extends State<_ArchivePage> {
                             page = 1;
                             await reload(request);
                           },
-                    child: const Text('清理所选日期', style: TextStyle(color: red)),
+                    child: Text(
+                      '清理所选日期',
+                      style: TextStyle(color: context.fl.danger),
+                    ),
                   ),
               ],
             ),
             if (issue.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.all(8),
-                child: Text(issue, style: const TextStyle(color: red)),
+                child: Text(issue, style: TextStyle(color: context.fl.danger)),
               ),
             if (busy && progress.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(
                   children: [
-                    Expanded(child: Text(progress, style: compact)),
+                    Expanded(child: Text(progress, style: context.fl.compact)),
                     TextButton(
                       onPressed: stopRequested
                           ? null
@@ -995,7 +1011,7 @@ class _ArchivePageState extends State<_ArchivePage> {
                                   ? '暂无匹配的收藏。可从本地历史中选择会话加入分组。'
                                   : '没有历史记录'
                             : '本页没有符合过滤策略的会话',
-                        style: compact,
+                        style: context.fl.compact,
                       ),
                     )
                   : ListView.builder(
@@ -1014,7 +1030,7 @@ class _ArchivePageState extends State<_ArchivePage> {
                         return ListTile(
                           leading: Text(
                             r['request']['method'],
-                            style: const TextStyle(color: mint),
+                            style: TextStyle(color: context.fl.primary),
                           ),
                           title: Text(
                             r['request']['url'],
@@ -1023,7 +1039,7 @@ class _ArchivePageState extends State<_ArchivePage> {
                           ),
                           subtitle: Text(
                             '$at   ·   ${r['duration'] ?? 0} ms   ·   ${r['response']?['status'] ?? r['status']}${r['group'] == null ? '' : '   ·   ${r['group']}'}',
-                            style: compact,
+                            style: context.fl.compact,
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -1044,7 +1060,7 @@ class _ArchivePageState extends State<_ArchivePage> {
                                   r['group'] == null
                                       ? Icons.bookmark_border
                                       : Icons.bookmark,
-                                  color: mint,
+                                  color: context.fl.primary,
                                   size: 19,
                                 ),
                                 onPressed: busy ? null : () => favorite(r),
@@ -1075,7 +1091,7 @@ class _ArchivePageState extends State<_ArchivePage> {
                     approximate
                         ? '第 $page 页 · 已匹配 $total 条 · 本页显示 ${rows.length} 条'
                         : '$page / $pages 页 · 共 $total 条 · 本页显示 ${rows.length} 条',
-                    style: compact,
+                    style: context.fl.compact,
                   ),
                 ),
                 IconButton(

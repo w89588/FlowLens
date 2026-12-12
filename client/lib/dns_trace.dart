@@ -27,16 +27,16 @@ class _DnsTestResult extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           '$source  ·  $elapsed ms  ·  ${addresses.length} 个地址',
-          style: compact.copyWith(color: mint),
+          style: context.fl.compact.copyWith(color: context.fl.primary),
         ),
         if (data['issue'] != null) ...[
           space,
-          Text(data['issue'], style: const TextStyle(color: red)),
+          Text(data['issue'], style: TextStyle(color: context.fl.danger)),
         ],
         for (final ipv6 in [false, true])
           if (addresses.any((ip) => ip.contains(':') == ipv6)) ...[
             space,
-            Text(ipv6 ? 'IPv6' : 'IPv4', style: compact),
+            Text(ipv6 ? 'IPv6' : 'IPv4', style: context.fl.compact),
             SelectableText(
               addresses.where((ip) => ip.contains(':') == ipv6).join('\n'),
               style: mono,
@@ -50,7 +50,7 @@ class _DnsTestResult extends StatelessWidget {
             data['source'] == 'hosts'
                 ? '命中 Hosts，本次未向上游发送查询。'
                 : '本次未取得独立的上游记录，可能与其他查询共用结果。',
-            style: compact,
+            style: context.fl.compact,
           ),
         ],
       ],
@@ -66,11 +66,14 @@ class _DnsSteps extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       for (final step in steps)
-        Padding(padding: const EdgeInsets.only(top: 10), child: _step(step)),
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: _step(context, step),
+        ),
     ],
   );
 
-  Widget _step(Json step) {
+  Widget _step(BuildContext context, Json step) {
     final cached = step['cached'] == true;
     final time = step['ms'] as num? ?? 0;
     final outcome = switch (step['outcome']) {
@@ -80,16 +83,16 @@ class _DnsSteps extends StatelessWidget {
       _ => '解析失败',
     };
     final color = switch (step['outcome']) {
-      'ok' => mint,
-      'empty' => muted,
-      _ => red,
+      'ok' => context.fl.primary,
+      'empty' => context.fl.muted,
+      _ => context.fl.danger,
     };
     final server = cached ? '命中缓存' : (step['server'] ?? '未取得应答服务器');
     return Container(
       decoration: BoxDecoration(
-        color: ink,
+        color: context.fl.canvas,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: line),
+        border: Border.all(color: context.fl.border),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       child: Column(
@@ -102,25 +105,27 @@ class _DnsSteps extends StatelessWidget {
             children: [
               Text(
                 step['type'],
-                style: compact.copyWith(
-                  color: cyan,
+                style: context.fl.compact.copyWith(
+                  color: context.fl.secondary,
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              Text(outcome, style: compact.copyWith(color: color)),
+              Text(outcome, style: context.fl.compact.copyWith(color: color)),
               if (!cached)
                 Text(
                   time < 0.1 ? '< 0.1 ms' : '${time.toStringAsFixed(1)} ms',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
               if (step['ttl'] != null)
-                Text('TTL ${step['ttl']} 秒', style: compact),
+                Text('TTL ${step['ttl']} 秒', style: context.fl.compact),
             ],
           ),
           const SizedBox(height: 5),
           SelectableText(
             server,
-            style: mono.copyWith(color: cached ? muted : white),
+            style: mono.copyWith(
+              color: cached ? context.fl.muted : context.fl.text,
+            ),
           ),
         ],
       ),

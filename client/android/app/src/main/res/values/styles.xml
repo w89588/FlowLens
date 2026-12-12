@@ -1,18 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Theme applied to the Android Window while the process is starting when the OS's Dark Mode setting is off -->
-    <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
-        <!-- Show a splash screen on the activity. Automatically removed when
-             the Flutter engine draws its first frame -->
-        <item name="android:windowBackground">@drawable/launch_background</item>
-    </style>
-    <!-- Theme applied to the Android Window as soon as the process has started.
-         This theme determines the color of the Android Window while your
-         Flutter UI initializes, as well as behind your Flutter UI while its
-         running.
+    <color name="launch_canvas">#F3F6FB</color>
+    <bool name="launch_light_bars">true</bool>
+    <style name="SystemWindow" parent="@android:style/Theme.Material.Light.NoActionBar" />
 
-         This Theme is only used starting with V2 of Flutter's Android embedding. -->
-    <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
-        <item name="android:windowBackground">?android:colorBackground</item>
+    <!-- Use one background through the transition to Flutter's first frame. -->
+    <style name="NormalTheme" parent="SystemWindow">
+        <item name="android:colorBackground">@color/launch_canvas</item>
+        <item name="android:windowBackground">@color/launch_canvas</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:statusBarColor">@color/launch_canvas</item>
+        <item name="android:windowLightStatusBar">@bool/launch_light_bars</item>
+        <item name="android:navigationBarColor">@color/launch_navigation</item>
+        <item name="android:windowLightNavigationBar">@bool/launch_light_bars</item>
+    </style>
+    <!-- Older navigation bars only support light icons. -->
+    <color name="launch_navigation">#101722</color>
+    <style name="LaunchTheme" parent="NormalTheme">
+        <item name="android:windowBackground">@drawable/launch_background</item>
     </style>
 </resources>

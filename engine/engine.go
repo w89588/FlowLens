@@ -15,8 +15,6 @@ import (
 	"maps"
 	"net"
 	"net/http"
-	"net/netip"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,8 +22,6 @@ import (
 
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub/executor"
-	"github.com/metacubex/mihomo/listener/mixed"
-	"github.com/metacubex/mihomo/listener/socks"
 	"github.com/metacubex/mihomo/tunnel"
 	"github.com/metacubex/mihomo/tunnel/statistic"
 	"github.com/mintfog/sniffy/capture/types"
@@ -52,7 +48,10 @@ type Engine struct {
 	ruleStats                    ruleCounters
 	changes                      changeHub
 	captureWorkspace             captureWorkspace
-	udp                          *socks.UDPListener
+	udp                          C.Listener
+	dashboard                    dashboardState
+	theme                        string
+	preferredLAN                 bool
 	mu                           sync.Mutex
 	liveMu                       sync.Mutex
 	live                         map[uint64]net.Conn
@@ -79,7 +78,7 @@ type Engine struct {
 	api                          *api.Server
 	handler                      http.Handler
 	http                         *http.Server
-	listener                     *mixed.Listener
+	listener                     C.Listener
 	cancel                       context.CancelFunc
 	platform                     platformState
 	managingService              bool // guarded by mu, including TUN entry changes
@@ -99,13 +98,14 @@ func New(base string) (*Engine, error) {
 		return nil, err
 	}
 	C.SetHomeDir(home)
-	inbound.SetAllowedIPs([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128"), netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.168.0.0/16"), netip.MustParsePrefix("172.16.0.0/12")})
+	inbound.SetAllowedIPs(proxySourcePrefixes())
 	e := &Engine{home: home, token: token(), live: make(map[uint64]net.Conn)}
 	e.restorePriorProxy()
 	if err = e.initGeo(); err != nil {
 		return nil, err
 	}
 	e.preferredPort = readPreferredPort(home)
+	e.theme, e.preferredLAN = readTheme(home), readLAN(home)
 	e.loadResident()
 	e.loadTunPrefs()
 	p, err := e.loadRouting()
@@ -200,15 +200,8 @@ func (e *Engine) start(port int, lan bool) error {
 	if e.warning != "" && tunnel.Status() != tunnel.Running {
 		return errors.New(e.warning)
 	}
-	ip := "127.0.0.1"
-	if lan {
-		ip = "0.0.0.0"
-	}
 	// A free ephemeral TCP port can still be reserved for UDP on Windows.
 	// Retry only when the caller explicitly asked for an automatic port.
-	var l *mixed.Listener
-	var u *socks.UDPListener
-	var err error
 	for attempt := 0; ; attempt++ {
 		candidate := port
 		if candidate == 0 {
@@ -218,29 +211,18 @@ func (e *Engine) start(port int, lan bool) error {
 			rand.Read(b[:])
 			candidate = 20000 + int(binary.BigEndian.Uint16(b[:]))%28000
 		}
-		l, err = mixed.New(net.JoinHostPort(ip, strconv.Itoa(candidate)), tunnel.Tunnel)
+		l, u, err := bindProxySockets(candidate, lan, nil)
 		if err != nil {
 			if port == 0 && attempt < 15 {
 				continue
 			}
-			return fmt.Errorf("TCP 端口 %d 无法监听，请检查端口占用或在设置中更换端口。%w", candidate, err)
+			return err
 		}
-		_, udpPort, _ := net.SplitHostPort(l.Address())
-		u, err = socks.NewUDP(net.JoinHostPort(ip, udpPort), tunnel.Tunnel)
-		if err == nil {
-			break
-		}
-		l.Close()
-		if port != 0 || attempt >= 15 {
-			return fmt.Errorf("UDP 端口 %s 无法监听，请检查端口占用或在设置中更换端口。%w", udpPort, err)
-		}
+		e.udp, e.listener = u, l
+		e.proxyPort.Store(int32(candidate))
+		e.dashboard.started = time.Now()
+		return nil
 	}
-	e.udp = u
-	e.listener = l
-	_, p, _ := net.SplitHostPort(l.Address())
-	n, _ := strconv.Atoi(p)
-	e.proxyPort.Store(int32(n))
-	return nil
 }
 func (e *Engine) stopNetwork() error {
 	if err := e.setSystem(false); err != nil {
@@ -251,14 +233,8 @@ func (e *Engine) stopNetwork() error {
 		return err
 	}
 	_ = e.setCapture(Capture{Mode: "off"})
-	if e.listener != nil {
-		e.listener.Close()
-		e.listener = nil
-	}
-	if e.udp != nil {
-		e.udp.Close()
-		e.udp = nil
-	}
+	e.closeProxySockets()
+	e.dashboard.started = time.Time{}
 	e.smartReset()
 	e.proxyPort.Store(0)
 	statistic.DefaultManager.Range(func(t statistic.Tracker) bool { _ = t.Close(); return true })
@@ -328,6 +304,8 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		status["version"] = Version
 		status["changes"] = true
 		if !remote {
+			status["theme"] = themeMode(e.theme)
+			status["lan"], status["preferredLan"] = e.lanActive(), e.preferredLAN
 			status["https"] = e.https
 			status["subscriptionNotice"] = e.subscriptionStatus(time.Now())
 			status["libraryRevision"] = e.library.Revision
@@ -364,6 +342,16 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		return
 	}
 	switch path {
+	case "/procs/dashboard":
+		if r.Method != http.MethodGet {
+			http.Error(w, "GET required", 405)
+			return
+		}
+		send(w, e.dashboardSnapshot(), nil)
+		return
+	case "/procs/theme", "/procs/lan":
+		e.devicePreference(w, r)
+		return
 	case "/procs/timeline":
 		if r.Method != "GET" {
 			http.Error(w, "GET required", 405)
@@ -486,7 +474,8 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	var cmd struct {
 		Port              int
 		SHA256            string
-		LAN, Enabled      bool
+		LAN               *bool
+		Enabled           bool
 		Mode, Name, Group string
 		Profile           Profile
 		Revision          string
@@ -515,7 +504,7 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		return
 	}
 	if path == "/procs/pair" {
-		v, err := e.pair(cmd.Enabled, cmd.LAN, cmd.Host, cmd.Mode == "invite")
+		v, err := e.pair(cmd.Enabled, cmd.LAN != nil && *cmd.LAN, cmd.Host, cmd.Mode == "invite")
 		send(w, v, err)
 		return
 	}
@@ -529,7 +518,11 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	}
 	switch path {
 	case "/procs/start":
-		err = e.start(cmd.Port, cmd.LAN)
+		lan := e.preferredLAN
+		if cmd.LAN != nil {
+			lan = *cmd.LAN
+		}
+		err = e.start(cmd.Port, lan)
 	case "/procs/stop":
 		err = e.stopNetwork()
 	case "/procs/system":
@@ -547,7 +540,7 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	case "/procs/entry":
 		err = e.switchEntry(cmd.Mode)
 	case "/procs/startup":
-		err = setStartup(cmd.Enabled)
+		err = e.configureStartup(cmd.Enabled)
 	case "/procs/port":
 		err = e.setPort(cmd.Port)
 	case "/procs/profile":
@@ -567,6 +560,7 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		err = e.setCapture(cmd.Capture)
 	case "/procs/clear":
 		e.history.clear()
+		e.health.clearRecent()
 		e.timings.clear()
 		e.clearDiagnostics()
 		e.app.Service.ClearSessions()

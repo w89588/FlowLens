@@ -109,21 +109,21 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
         if (cfg['pending'] != null)
           Text(
             '下次启动内核  ${version(cfg['pending'])}',
-            style: const TextStyle(color: mint),
+            style: TextStyle(color: context.fl.primary),
           ),
         if (cfg['previous'] != null)
-          Text('上一版本  ${version(cfg['previous'])}', style: compact),
+          Text('上一版本  ${version(cfg['previous'])}', style: context.fl.compact),
         if (cfg['message'] != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(cfg['message'], style: compact),
+            child: Text(cfg['message'], style: context.fl.compact),
           ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('每天自动检查并下载'),
-          subtitle: const Text(
+          subtitle: Text(
             '从 MetaCubeX 下载，验证 SHA-256 及文件格式。失败时继续使用当前数据。',
-            style: compact,
+            style: context.fl.compact,
           ),
           value: cfg['auto'] == true,
           onChanged: checking ? null : (v) => geoAction('auto', v),
@@ -155,11 +155,11 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
                 ),
             ],
           ),
-        const Text('回退会停用自动更新。切换版本需完全退出并重新打开 FlowLens。', style: compact),
+        Text('回退会停用自动更新。切换版本需完全退出并重新打开 FlowLens。', style: context.fl.compact),
       ],
       if (checking) const LinearProgressIndicator(),
       if (geoError.isNotEmpty) ...[
-        Text(geoError, style: const TextStyle(color: red)),
+        Text(geoError, style: TextStyle(color: context.fl.danger)),
         TextButton(onPressed: geoAction, child: const Text('重试')),
       ],
     ]);
@@ -181,7 +181,8 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
       padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 750 ? 16 : 26),
       children: [
         if (busy) const LinearProgressIndicator(),
-        if (issue.isNotEmpty) Text(issue, style: const TextStyle(color: red)),
+        if (issue.isNotEmpty)
+          Text(issue, style: TextStyle(color: context.fl.danger)),
         if (defaults != null)
           box([
             const Text(
@@ -190,11 +191,11 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
             ),
             space,
             if (active)
-              const Text(
+              Text(
                 '请先在主窗口切换到手动代理，再重新载入此页。',
-                style: TextStyle(color: red),
+                style: TextStyle(color: context.fl.danger),
               ),
-            const Text('协议栈', style: compact),
+            Text('协议栈', style: context.fl.compact),
             Wrap(
               spacing: 8,
               children: [
@@ -225,9 +226,9 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('接管 DNS 查询'),
-              subtitle: const Text(
+              subtitle: Text(
                 '将 TCP / UDP 53 端口查询交给内核处理。',
-                style: compact,
+                style: context.fl.compact,
               ),
               value: hijack,
               onChanged: active ? null : (v) => setState(() => hijack = v),
@@ -236,9 +237,9 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('严格路由'),
-                subtitle: const Text(
+                subtitle: Text(
                   '需以管理员身份运行，服务模式不支持。可能影响局域网访问。',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
                 value: strict,
                 onChanged: active ? null : (v) => setState(() => strict = v),

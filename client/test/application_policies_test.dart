@@ -96,6 +96,13 @@ Future<_Apps> _open(
   addTearDown(g.close);
   await t.pumpWidget(FlowLensApp(gateway: g, captureOnly: capture));
   await t.pumpAndSettle();
+  if (!capture) {
+    final configCard = find.text('当前配置').first;
+    await t.ensureVisible(configCard);
+    await t.pumpAndSettle();
+    await t.tap(configCard);
+    await t.pumpAndSettle();
+  }
   return g;
 }
 

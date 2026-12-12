@@ -265,7 +265,7 @@ class _ProfileImportDialogState extends State<_ProfileImportDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (busy) ...[
-                Text(progress, style: compact),
+                Text(progress, style: context.fl.compact),
                 space,
                 const LinearProgressIndicator(minHeight: 2),
               ] else if (done) ...[
@@ -277,17 +277,17 @@ class _ProfileImportDialogState extends State<_ProfileImportDialog> {
                       : canApply
                       ? '切换后将立即更新路由和 DNS，已有连接可能需要重建。'
                       : '可稍后在配置库中切换。',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
               ] else if (file != null && info != null) ...[
                 Text(
                   '${file!.format.toUpperCase()}  ·  ${(file!.size / 1024).toStringAsFixed(1)} KiB  ·  ${_miModes[info['mode']] ?? 'Mihomo'}',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
                 space,
                 Text(
                   '${info['nodes']} 个节点  ·  ${info['groups']} 个策略组  ·  ${info['rules']} 条规则  ·  ${info['providers']} 个提供方',
-                  style: const TextStyle(color: mint),
+                  style: TextStyle(color: context.fl.primary),
                 ),
                 space,
                 TextField(
@@ -298,18 +298,18 @@ class _ProfileImportDialogState extends State<_ProfileImportDialog> {
                   enableSuggestions: false,
                   decoration: const InputDecoration(labelText: '新配置名称'),
                 ),
-                const Text(
+                Text(
                   '通过内核校验后另存为本地配置，不覆盖已有配置，不自动切换。只导入可信来源的文件。',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
                 if (widget.hasDraft) ...[
                   space,
-                  const Text('当前草稿将保留。', style: TextStyle(color: mint)),
+                  Text('当前草稿将保留。', style: TextStyle(color: context.fl.primary)),
                 ],
               ],
               if (issue.isNotEmpty) ...[
                 space,
-                Text(issue, style: const TextStyle(color: red)),
+                Text(issue, style: TextStyle(color: context.fl.danger)),
               ],
             ],
           ),

@@ -202,9 +202,9 @@ class _AppUpdateState extends State<AppUpdatePage> {
                       box([
                         Text(
                           title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 18,
-                            color: mint,
+                            color: context.fl.primary,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -212,7 +212,7 @@ class _AppUpdateState extends State<AppUpdatePage> {
                         if (stage != 'idle')
                           Text(
                             '当前 ${status['current']} · ${status['viaGH'] == true ? '本机 GitHub CLI' : 'GitHub 公开接口'}',
-                            style: compact,
+                            style: context.fl.compact,
                           ),
                         if (name.isNotEmpty) ...[
                           space,
@@ -223,7 +223,10 @@ class _AppUpdateState extends State<AppUpdatePage> {
                           space,
                           SelectableText(
                             'SHA-256\n${status['sha256']}',
-                            style: mono.copyWith(color: muted, fontSize: 12),
+                            style: mono.copyWith(
+                              color: context.fl.muted,
+                              fontSize: 12,
+                            ),
                           ),
                         ],
                         if (stage == 'downloading') ...[
@@ -236,7 +239,7 @@ class _AppUpdateState extends State<AppUpdatePage> {
                           space,
                           Text(
                             '${mb(received)} / ${mb(size)} MiB',
-                            style: compact,
+                            style: context.fl.compact,
                           ),
                         ] else if (busy || working) ...[
                           space,
@@ -250,20 +253,29 @@ class _AppUpdateState extends State<AppUpdatePage> {
                                 : status['signed'] == true
                                 ? 'Windows 已验证数字签名。'
                                 : '此测试包没有数字签名。摘要仅用于核对发布文件，应用不会启动未签名的安装包。',
-                            style: compact,
+                            style: context.fl.compact,
                           ),
                         ],
                         if (android && name.endsWith('-test.apk')) ...[
                           space,
-                          const Text('这是测试签名版本。请确保签名与已装版本相同。', style: compact),
+                          Text(
+                            '这是测试签名版本。请确保签名与已装版本相同。',
+                            style: context.fl.compact,
+                          ),
                         ],
                         if (problem.isNotEmpty) ...[
                           space,
-                          Text(problem, style: const TextStyle(color: red)),
+                          Text(
+                            problem,
+                            style: TextStyle(color: context.fl.danger),
+                          ),
                         ],
                         if (note.isNotEmpty) ...[
                           space,
-                          Text(note, style: const TextStyle(color: mint)),
+                          Text(
+                            note,
+                            style: TextStyle(color: context.fl.primary),
+                          ),
                         ],
                         space,
                         Wrap(
@@ -309,9 +321,9 @@ class _AppUpdateState extends State<AppUpdatePage> {
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,
                             title: const Text('自动检查 GitHub Release'),
-                            subtitle: const Text(
+                            subtitle: Text(
                               '启动 20 秒后检查正式版，此后每 12 小时检查。连接失败后约 30 分钟重试。只提示，不自动下载或安装。',
-                              style: compact,
+                              style: context.fl.compact,
                             ),
                             value: status['automatic'] == true,
                             onChanged: working || busy
@@ -323,22 +335,22 @@ class _AppUpdateState extends State<AppUpdatePage> {
                           ),
                           Text(
                             '上次检查　${localTime(status['lastCheck'])}',
-                            style: compact,
+                            style: context.fl.compact,
                           ),
                           if (status['automatic'] == true &&
                               status['nextCheck'] != null &&
                               !ready)
                             Text(
                               '下次检查　${localTime(status['nextCheck'])}',
-                              style: compact,
+                              style: context.fl.compact,
                             ),
                         ]),
                       ],
                       heading('手动检查'),
                       box([
-                        const Text(
+                        Text(
                           '自动检查仅访问 GitHub 公开接口，无需登录。手动使用 gh 时需单独确认。',
-                          style: compact,
+                          style: context.fl.compact,
                         ),
                         space,
                         Wrap(
@@ -369,15 +381,15 @@ class _AppUpdateState extends State<AppUpdatePage> {
                           ],
                         ),
                         space,
-                        const SelectableText(
+                        SelectableText(
                           'github.com/w89588/FlowLens/releases/latest',
-                          style: compact,
+                          style: context.fl.compact,
                         ),
                         if (android) ...[
                           space,
-                          const Text(
+                          Text(
                             '从发布页手动下载时，选择 Android ARM64 的 APK。在浏览器的下载列表中点开文件，按系统提示确认。',
-                            style: compact,
+                            style: context.fl.compact,
                           ),
                         ],
                       ]),

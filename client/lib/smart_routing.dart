@@ -171,12 +171,12 @@ class _SmartRoutingState extends State<SmartRoutingPage> {
     margin: const EdgeInsets.only(bottom: 12),
     padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
-      color: panel,
+      color: context.fl.surface,
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: line),
+      border: Border.all(color: context.fl.border),
     ),
     child: Material(
-      color: panel,
+      color: context.fl.surface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: children,
@@ -204,16 +204,20 @@ class _SmartRoutingState extends State<SmartRoutingPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (error.isNotEmpty) Text(error, style: const TextStyle(color: red)),
+        if (error.isNotEmpty)
+          Text(error, style: TextStyle(color: context.fl.danger)),
         if (feedback.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text(feedback, style: compact.copyWith(color: cyan)),
+            child: Text(
+              feedback,
+              style: context.fl.compact.copyWith(color: context.fl.secondary),
+            ),
           ),
         block([
           Row(
             children: [
-              const Icon(Icons.route_outlined, color: mint),
+              Icon(Icons.route_outlined, color: context.fl.primary),
               gap,
               Expanded(
                 child: heading(
@@ -240,13 +244,19 @@ class _SmartRoutingState extends State<SmartRoutingPage> {
                 if (cycle > 0) '每 ${cycle ~/ 60} 分钟探测',
                 if (probing) '正在探测',
               ].join(' · '),
-              style: compact,
+              style: context.fl.compact,
             ),
             if (auto && cooldown > 0)
-              Text('切换冷却中，剩余 $cooldown 秒。', style: compact),
+              Text('切换冷却中，剩余 $cooldown 秒。', style: context.fl.compact),
             if (auto && pending != '')
-              Text('${label(pending)} 已领先一轮，等待双方下一轮样本。', style: compact),
-            const Text('离开页面后仍会运行。手动改选本组、重新加载配置或停止网络会撤销授权。', style: compact),
+              Text(
+                '${label(pending)} 已领先一轮，等待双方下一轮样本。',
+                style: context.fl.compact,
+              ),
+            Text(
+              '离开页面后仍会运行。手动改选本组、重新加载配置或停止网络会撤销授权。',
+              style: context.fl.compact,
+            ),
           ] else
             DropdownButtonFormField<String>(
               key: ValueKey(group),
@@ -282,20 +292,23 @@ class _SmartRoutingState extends State<SmartRoutingPage> {
             ),
           if ((data!['message'] ?? '') != '') ...[
             const SizedBox(height: 6),
-            Text(data!['message'], style: compact.copyWith(color: cyan)),
+            Text(
+              data!['message'],
+              style: context.fl.compact.copyWith(color: context.fl.secondary),
+            ),
           ],
           space,
           Text('当前出口  ${_nodeDisplayName(table['currentName'])}'),
           const SizedBox(height: 6),
           Text(
             best != null && best != '' ? '推荐出口  ${label(best)}' : '等待有效样本',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 17,
-              color: mint,
+              color: context.fl.primary,
               fontWeight: FontWeight.w600,
             ),
           ),
-          Text(table['reason'] ?? '', style: compact),
+          Text(table['reason'] ?? '', style: context.fl.compact),
           if (!enabled && !probing) ...[
             space,
             Wrap(
@@ -320,11 +333,14 @@ class _SmartRoutingState extends State<SmartRoutingPage> {
         if (!enabled && !probing)
           block([
             heading('自动任务'),
-            const Text('默认关闭。只有勾选并确认授权后才会执行。', style: compact),
+            Text('默认关闭。只有勾选并确认授权后才会执行。', style: context.fl.compact),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('定时探测'),
-              subtitle: const Text('只访问固定测速地址，每轮最多 8 个节点。', style: compact),
+              subtitle: Text(
+                '只访问固定测速地址，每轮最多 8 个节点。',
+                style: context.fl.compact,
+              ),
               value: scheduled,
               onChanged: locked ? null : (v) => setState(() => scheduled = v),
             ),
@@ -343,17 +359,20 @@ class _SmartRoutingState extends State<SmartRoutingPage> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('自动切换出口'),
-              subtitle: const Text(
+              subtitle: Text(
                 '需两轮新样本确认，切换后冷却 3 分钟。可单独启用并仅读取已有测速。',
-                style: compact,
+                style: context.fl.compact,
               ),
               value: automatic,
               onChanged: locked ? null : (v) => setState(() => automatic = v),
             ),
             if (!canSwitch)
-              const Text('请选择当前代理节点及至少一个备选节点。内置策略和嵌套组保持原样。', style: compact),
+              Text(
+                '请选择当前代理节点及至少一个备选节点。内置策略和嵌套组保持原样。',
+                style: context.fl.compact,
+              ),
             if (data!['running'] != true)
-              const Text('启动网络入口后才能启用自动任务。', style: compact),
+              Text('启动网络入口后才能启用自动任务。', style: context.fl.compact),
             if (automatic || scheduled) ...[
               space,
               FilledButton.tonal(
@@ -370,14 +389,14 @@ class _SmartRoutingState extends State<SmartRoutingPage> {
           ]),
         heading('候选节点  ${scope.length} / 8'),
         const SizedBox(height: 5),
-        const Text(
+        Text(
           '仅列出手动组内的代理节点，默认选入当前节点及靠前的备选。只统计固定测速地址最近 10 分钟内最多 5 次结果。探测失败率不代表 UDP 丢包率。',
-          style: compact,
+          style: context.fl.compact,
         ),
         const SizedBox(height: 6),
-        const Text(
+        Text(
           '得分越低越好，按成功延迟中位数加 300 × 失败比例计算。最近一次需可用，至少两次成功且成功过半。连续两次失败或得分明显改善才建议切换。',
-          style: compact,
+          style: context.fl.compact,
         ),
         space,
         TextField(
@@ -445,7 +464,9 @@ class _SmartRoutingState extends State<SmartRoutingPage> {
           if (samples > 0)
             '探测失败 $failures/$samples（${(100 * failures / samples).round()}%） · 连续 ${n['consecutive']} 次',
         ].join('\n'),
-        style: compact.copyWith(color: current ? mint : muted),
+        style: context.fl.compact.copyWith(
+          color: current ? context.fl.primary : context.fl.muted,
+        ),
       ),
     );
   }
@@ -494,7 +515,7 @@ class _SmartRoutingState extends State<SmartRoutingPage> {
                     itemBuilder: (context, i) => i == 0
                         ? settings()
                         : visible.isEmpty
-                        ? const Text('没有匹配的代理节点', style: compact)
+                        ? Text('没有匹配的代理节点', style: context.fl.compact)
                         : metric(visible[i - 1]),
                   ),
                 ),

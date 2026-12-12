@@ -15,11 +15,13 @@ import (
 const residentFile = "resident.json"
 
 type residentPrefs struct {
-	Hide        bool   `json:"hide"`
-	Remember    bool   `json:"remember"`
-	Running     bool   `json:"running"`
-	Entry       string `json:"entry"`
-	Fingerprint string `json:"fingerprint,omitempty"`
+	Hide             bool   `json:"hide"`
+	Remember         bool   `json:"remember"`
+	RememberDisabled bool   `json:"rememberDisabled,omitempty"`
+	Running          bool   `json:"running"`
+	Entry            string `json:"entry"`
+	Port             int    `json:"port,omitempty"`
+	Fingerprint      string `json:"fingerprint,omitempty"`
 }
 
 type residentState struct {
@@ -35,7 +37,8 @@ func (e *Engine) loadResident() {
 		return
 	}
 	var p residentPrefs
-	if err != nil || json.Unmarshal(b, &p) != nil || (p.Entry != "" && p.Entry != "system" && p.Entry != "tun" && p.Entry != "manual") {
+	if err != nil || json.Unmarshal(b, &p) != nil || (p.Remember && p.RememberDisabled) || p.Port < 0 || p.Port > 65535 ||
+		(p.Entry != "" && p.Entry != "system" && p.Entry != "tun" && p.Entry != "manual") {
 		e.resident.message = "常驻设置读取失败，已禁用自动接管。请在设置中重新保存。"
 		return
 	}
@@ -51,10 +54,17 @@ func (e *Engine) storeResident(p residentPrefs) error {
 	return nil
 }
 
+func (p residentPrefs) stopped() residentPrefs {
+	p.Running, p.Entry, p.Fingerprint, p.Port = false, "manual", "", 0
+	return p
+}
+
 func (e *Engine) networkPrefs(p residentPrefs) residentPrefs {
-	p.Entry, p.Fingerprint = "manual", ""
-	p.Running = p.Remember && e.listener != nil
+	p = p.stopped()
+	p.Running = p.Remember && e.listener != nil && !e.resident.stopPending && !e.resident.recovery
 	if p.Running {
+		// An explicit or automatically assigned port can differ from port.json.
+		p.Port = int(e.proxyPort.Load())
 		if e.platform.system {
 			p.Entry = "system"
 			p.Fingerprint = e.resident.systemFingerprint
@@ -77,6 +87,13 @@ func (e *Engine) trackResident(path string, err error) error {
 	if err != nil {
 		if path == "/procs/stop" {
 			r.stopPending = true
+			// Preserve the user's intent even when cleanup still needs a live
+			// loopback listener to recover the Windows proxy.
+			if r.prefs.Remember && r.prefs.Running {
+				if saveErr := e.storeResident(r.prefs.stopped()); saveErr != nil {
+					return errors.Join(err, saveErr)
+				}
+			}
 		}
 		if path == "/procs/start" {
 			r.recordError(err)
@@ -87,7 +104,20 @@ func (e *Engine) trackResident(path string, err error) error {
 	r.portConflict = false
 	r.retry = false
 	r.stopPending = false
-	if r.prefs.Remember && path != "/procs/port" {
+	if r.prefs.Remember {
+		if path == "/procs/port" {
+			// A port change while an earlier restore is blocked supersedes
+			// the saved listener without starting it.
+			if r.prefs.Running {
+				p := r.prefs
+				p.Port = e.preferredPort
+				return e.storeResident(p)
+			}
+			return nil
+		}
+		if path == "/procs/stop" {
+			return e.storeResident(r.prefs.stopped())
+		}
 		return e.storeResident(e.networkPrefs(r.prefs))
 	}
 	return nil
@@ -112,8 +142,7 @@ func (e *Engine) restorePriorProxy() {
 
 func (e *Engine) forgetInterruptedEntry() {
 	if p := e.resident.prefs; p.Running {
-		p.Running, p.Entry, p.Fingerprint = false, "manual", ""
-		_ = e.storeResident(p)
+		_ = e.storeResident(p.stopped())
 	}
 }
 
@@ -127,6 +156,7 @@ func (e *Engine) recoverNetwork() {
 		if prev, journalErr := e.readJournal(); journalErr == nil && e.warning == "" {
 			cur, readErr := e.proxyStore().read()
 			if readErr == nil && matchesProxyField(cur, proxyClaim(prev.Port), "ProxyServer") && cur.Enabled != nil && *cur.Enabled == 1 {
+				// Only keep the stranded local proxy alive during cleanup.
 				if startErr := e.start(prev.Port, false); startErr == nil {
 					e.platform.system = true
 				} else {
@@ -160,6 +190,15 @@ func (e *Engine) recoverNetwork() {
 	}
 }
 
+func (e *Engine) rememberedEndpoint() (int, bool) {
+	port := e.resident.prefs.Port
+	if port == 0 {
+		port = e.preferredPort // resident.json written before port tracking
+	}
+	// A one-off /start request cannot grant permanent LAN access.
+	return port, e.preferredLAN
+}
+
 func (e *Engine) resumeRemembered() error {
 	p := e.resident.prefs
 	if !p.Remember || !p.Running {
@@ -174,7 +213,7 @@ func (e *Engine) resumeRemembered() error {
 		}
 	}
 	if e.listener == nil {
-		if err := e.start(e.preferredPort, false); err != nil {
+		if err := e.start(e.rememberedEndpoint()); err != nil {
 			return err
 		}
 	}
@@ -273,7 +312,7 @@ func (e *Engine) freePort() error {
 	if e.listener != nil || e.resident.recovery {
 		return errors.New("已有网络入口或尚未完成代理恢复")
 	}
-	if err := e.start(0, false); err != nil {
+	if err := e.start(0, e.preferredLAN); err != nil {
 		return err
 	}
 	port := int(e.proxyPort.Load())
@@ -315,6 +354,7 @@ func (e *Engine) residentAPI(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			p.Remember = *req.Remember
+			p.RememberDisabled = !p.Remember
 			p = e.networkPrefs(p)
 		}
 		err = e.storeResident(p)

@@ -61,6 +61,16 @@ bool FlutterWindow::OnCreate() {
       &flutter::StandardMethodCodec::GetInstance());
   files.SetMethodCallHandler(
       [this](const auto& call, auto result) {
+        if (call.method_name() == "windowTheme") {
+          const auto* dark = std::get_if<bool>(call.arguments());
+          if (!dark) {
+            result->Error("windowTheme", "Expected a boolean brightness flag");
+            return;
+          }
+          SetWindowThemeDark(*dark);
+          result->Success();
+          return;
+        }
         if (call.method_name() == "runtimeDirectory") {
           if (!IsInstalledDesktop()) {
             result->Success();

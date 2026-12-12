@@ -257,8 +257,8 @@ extension _Traffic on _Desk {
       return ListTile(
         dense: true,
         selected: on,
-        selectedColor: mint,
-        selectedTileColor: selected,
+        selectedColor: context.fl.primary,
+        selectedTileColor: context.fl.accentFill,
         contentPadding: const EdgeInsets.symmetric(horizontal: 13),
         minLeadingWidth: 12,
         horizontalTitleGap: 8,
@@ -272,7 +272,7 @@ extension _Traffic on _Desk {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        trailing: Text('$total', style: compact),
+        trailing: Text('$total', style: context.fl.compact),
         onTap: () => _selectApp(name),
       );
     }
@@ -326,7 +326,7 @@ extension _Traffic on _Desk {
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.search, size: 20),
                     hintText: mobile ? '搜索流量' : '搜索应用、域名、路径、状态码或节点',
-                    hintStyle: const TextStyle(fontSize: 13, color: muted),
+                    hintStyle: TextStyle(fontSize: 13, color: context.fl.muted),
                     suffixIcon: search.isEmpty
                         ? null
                         : IconButton(
@@ -348,8 +348,12 @@ extension _Traffic on _Desk {
                   rules?.active == true ? '过滤 · ${rules!.count}' : '过滤',
                 ),
                 style: TextButton.styleFrom(
-                  foregroundColor: rules?.active == true ? mint : white,
-                  backgroundColor: rules?.active == true ? selected : panel,
+                  foregroundColor: rules?.active == true
+                      ? context.fl.primary
+                      : context.fl.text,
+                  backgroundColor: rules?.active == true
+                      ? context.fl.accentFill
+                      : context.fl.surface,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
                     vertical: 12,
@@ -360,7 +364,10 @@ extension _Traffic on _Desk {
                 IconButton(
                   tooltip: '构造请求',
                   onPressed: () => compose(),
-                  icon: const Icon(Icons.add_circle_outline, color: mint),
+                  icon: Icon(
+                    Icons.add_circle_outline,
+                    color: context.fl.primary,
+                  ),
                 ),
               if (mobile || !remote)
                 PopupMenuButton<String>(
@@ -413,23 +420,24 @@ extension _Traffic on _Desk {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        if (app.isNotEmpty) _FilterTag('应用 · $app', cyan),
+                        if (app.isNotEmpty)
+                          _FilterTag('应用 · $app', context.fl.secondary),
                         if (search.startsWith('节点='))
-                          const _FilterTag('同一出口', cyan)
+                          _FilterTag('同一出口', context.fl.secondary)
                         else if (search.isNotEmpty)
-                          const _FilterTag('搜索中', cyan),
+                          _FilterTag('搜索中', context.fl.secondary),
                         for (final pair in CaptureFilter.labels.entries) ...[
                           if (rules.values(pair.key).isNotEmpty)
                             _FilterTag(
                               '${pair.value} · ${rules.values(pair.key).join('、')}',
-                              mint,
+                              context.fl.primary,
                             ),
                           if (rules
                               .values(CaptureFilter.exclude(pair.key))
                               .isNotEmpty)
                             _FilterTag(
                               '排除${pair.value} · ${rules.values(CaptureFilter.exclude(pair.key)).join('、')}',
-                              red,
+                              context.fl.danger,
                             ),
                         ],
                       ],
@@ -458,7 +466,9 @@ extension _Traffic on _Desk {
                           decoration: BoxDecoration(
                             border: Border(
                               bottom: BorderSide(
-                                color: i == view ? mint : Colors.transparent,
+                                color: i == view
+                                    ? context.fl.primary
+                                    : Colors.transparent,
                                 width: 2,
                               ),
                             ),
@@ -467,7 +477,9 @@ extension _Traffic on _Desk {
                             views[i],
                             style: TextStyle(
                               fontSize: 13,
-                              color: i == view ? mint : muted,
+                              color: i == view
+                                  ? context.fl.primary
+                                  : context.fl.muted,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -494,7 +506,7 @@ extension _Traffic on _Desk {
                 tooltip: '筛选应用',
                 icon: Icon(
                   Icons.filter_alt_outlined,
-                  color: app.isEmpty ? muted : mint,
+                  color: app.isEmpty ? context.fl.muted : context.fl.primary,
                 ),
                 onSelected: _selectApp,
                 itemBuilder: (_) => [
@@ -511,7 +523,7 @@ extension _Traffic on _Desk {
                     : active
                     ? '${data.length} / $total 条'
                     : '${data.length} 条',
-                style: compact,
+                style: context.fl.compact,
               ),
             ),
           ],
@@ -525,16 +537,19 @@ extension _Traffic on _Desk {
                 SizedBox(
                   width: 185,
                   child: Material(
-                    color: side,
+                    color: context.fl.nav,
                     child: Column(
                       children: [
                         Padding(
                           padding: const EdgeInsets.all(14),
                           child: Row(
                             children: [
-                              const Text('应用', style: compact),
+                              Text('应用', style: context.fl.compact),
                               const Spacer(),
-                              Text('${names.length}', style: compact),
+                              Text(
+                                '${names.length}',
+                                style: context.fl.compact,
+                              ),
                             ],
                           ),
                         ),
@@ -558,18 +573,23 @@ extension _Traffic on _Desk {
                     Container(
                       height: 36,
                       padding: const EdgeInsets.symmetric(horizontal: 14),
-                      color: panel,
+                      color: context.fl.surface,
                       child: Row(
                         children: [
                           SizedBox(
                             width: 73,
                             child: Text(
                               view == 0 ? '分流' : '方法',
-                              style: compact,
+                              style: context.fl.compact,
                             ),
                           ),
-                          const Expanded(child: Text('目标地址', style: compact)),
-                          Text(view == 0 ? '进程' : '结果', style: compact),
+                          Expanded(
+                            child: Text('目标地址', style: context.fl.compact),
+                          ),
+                          Text(
+                            view == 0 ? '进程' : '结果',
+                            style: context.fl.compact,
+                          ),
                         ],
                       ),
                     ),
@@ -619,7 +639,6 @@ extension _Traffic on _Desk {
                                       onPressed: !running
                                           ? () => command('/procs/start', {
                                               'port': port,
-                                              'lan': lan,
                                             })
                                           : captureMode,
                                       icon: Icon(
@@ -638,7 +657,7 @@ extension _Traffic on _Desk {
                                 final r = ordered[i];
                                 if (r.containsKey('_header')) {
                                   return Container(
-                                    color: side,
+                                    color: context.fl.nav,
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 14,
                                       vertical: 8,
@@ -647,7 +666,9 @@ extension _Traffic on _Desk {
                                       '${r['_header']}  ·  ${r['count']}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: compact.copyWith(color: mint),
+                                      style: context.fl.compact.copyWith(
+                                        color: context.fl.primary,
+                                      ),
                                     ),
                                   );
                                 }
@@ -669,7 +690,7 @@ extension _Traffic on _Desk {
                       : (MediaQuery.sizeOf(context).width * .34)
                             .clamp(350, 680)
                             .toDouble(),
-                  child: Material(color: side, child: detailPane()),
+                  child: Material(color: context.fl.nav, child: detailPane()),
                 ),
               ],
             ],
@@ -699,10 +720,10 @@ extension _Traffic on _Desk {
         (int.tryParse(code) ?? 0) >= 400 ||
         r['error'] != null;
     final color = bad
-        ? red
+        ? context.fl.danger
         : method == 'GET' || method == '直连'
-        ? mint
-        : cyan;
+        ? context.fl.primary
+        : context.fl.secondary;
     final tint = workspace.marked[keyFor(r)];
     final hasRoute = view == 0 || view == 1 || view == 4;
     return GestureDetector(
@@ -711,8 +732,8 @@ extension _Traffic on _Desk {
           : null,
       child: Material(
         color: keyFor(r) == viewID
-            ? selected
-            : tint?.withValues(alpha: .12) ?? ink,
+            ? context.fl.accentFill
+            : tint?.withValues(alpha: .12) ?? context.fl.canvas,
         child: InkWell(
           onLongPress: () => toggleRow(r),
           onTap: () => workspace.multi ? toggleRow(r) : pickRow(r),
@@ -723,7 +744,7 @@ extension _Traffic on _Desk {
                 left: tint == null
                     ? BorderSide.none
                     : BorderSide(color: tint, width: 4),
-                bottom: const BorderSide(color: line),
+                bottom: BorderSide(color: context.fl.border),
               ),
             ),
             child: Row(
@@ -736,7 +757,7 @@ extension _Traffic on _Desk {
                           ? Icons.check_box
                           : Icons.check_box_outline_blank,
                       size: 18,
-                      color: mint,
+                      color: context.fl.primary,
                     ),
                   ),
                 SizedBox(
@@ -758,14 +779,14 @@ extension _Traffic on _Desk {
                     children: [
                       Text(
                         target,
-                        style: const TextStyle(fontSize: 13, color: white),
+                        style: TextStyle(fontSize: 13, color: context.fl.text),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 4),
                       Text(
                         sub,
-                        style: compact,
+                        style: context.fl.compact,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -773,9 +794,9 @@ extension _Traffic on _Desk {
                   ),
                 ),
                 if (stars.contains(r['id']))
-                  const Icon(Icons.star, size: 15, color: Colors.amber),
+                  Icon(Icons.star, size: 15, color: context.fl.warning),
                 if (!remote && workspace.favorites.containsKey(r['id']))
-                  const Icon(Icons.bookmark, size: 15, color: mint),
+                  Icon(Icons.bookmark, size: 15, color: context.fl.primary),
                 const SizedBox(width: 6),
                 ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: mobile ? 65 : 110),
@@ -783,7 +804,9 @@ extension _Traffic on _Desk {
                     code,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: compact.copyWith(color: bad ? red : muted),
+                    style: context.fl.compact.copyWith(
+                      color: bad ? context.fl.danger : context.fl.muted,
+                    ),
                   ),
                 ),
                 if (mobile && hasRoute && !workspace.multi)
@@ -929,7 +952,7 @@ extension _Traffic on _Desk {
               Expanded(
                 child: Text(
                   destination(r),
-                  style: mono.copyWith(color: white),
+                  style: mono.copyWith(color: context.fl.text),
                   maxLines: smallHeight ? 1 : 3,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -963,7 +986,7 @@ extension _Traffic on _Desk {
                   },
                   icon: Icon(
                     stars.contains(id) ? Icons.star : Icons.star_border,
-                    color: Colors.amber,
+                    color: context.fl.warning,
                     size: 20,
                   ),
                 ),
@@ -980,7 +1003,7 @@ extension _Traffic on _Desk {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
               '${route['rule']}  ·  ${chain(route)}',
-              style: compact.copyWith(color: mint),
+              style: context.fl.compact.copyWith(color: context.fl.primary),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
@@ -990,7 +1013,7 @@ extension _Traffic on _Desk {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: Text(
               'TLS · ${route!['tls']}',
-              style: compact.copyWith(color: cyan),
+              style: context.fl.compact.copyWith(color: context.fl.secondary),
               maxLines: smallHeight ? 1 : 2,
               overflow: TextOverflow.ellipsis,
             ),
@@ -1002,7 +1025,7 @@ extension _Traffic on _Desk {
               r['error'],
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: red),
+              style: TextStyle(color: context.fl.danger),
             ),
           ),
         if (isHttp)
@@ -1016,7 +1039,11 @@ extension _Traffic on _Desk {
                   },
                   child: Text(
                     tabs[i],
-                    style: TextStyle(color: requestTab == i ? mint : muted),
+                    style: TextStyle(
+                      color: requestTab == i
+                          ? context.fl.primary
+                          : context.fl.muted,
+                    ),
                   ),
                 ),
             ],
@@ -1038,7 +1065,7 @@ extension _Traffic on _Desk {
                   padding: const EdgeInsets.all(16),
                   child: SelectableText(
                     text,
-                    style: mono.copyWith(color: cyan),
+                    style: mono.copyWith(color: context.fl.secondary),
                   ),
                 ),
         ),

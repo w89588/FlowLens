@@ -68,7 +68,7 @@ Future<void> _showEndpointStats(BuildContext context, List<Json> rows) async {
               children: [
                 Text(
                   '当前列表快照 · ${rows.length} 条会话 · ${samples.length} 个接口。按方法和地址分组，忽略查询参数。',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
                 space,
                 Row(
@@ -112,17 +112,19 @@ Future<void> _showEndpointStats(BuildContext context, List<Json> rows) async {
                         title: SelectableText(s.endpoint, style: mono),
                         subtitle: Text(
                           '${s.count} 次 · 失败 ${s.failed} 次 (${(s.failed * 100 / s.count).toStringAsFixed(1)}%) · ${s.durations.isEmpty ? '暂无耗时' : 'P50 ${s.percentile(50)} ms  P95 ${s.percentile(95)} ms'} · ${(s.bytes / 1024).toStringAsFixed(1)} KiB',
-                          style: compact.copyWith(
-                            color: s.failed > 0 ? red : mint,
+                          style: context.fl.compact.copyWith(
+                            color: s.failed > 0
+                                ? context.fl.danger
+                                : context.fl.primary,
                           ),
                         ),
                       );
                     },
                   ),
                 ),
-                const Text(
+                Text(
                   '失败包括拦截、网络错误及 HTTP 4xx / 5xx。耗时按有记录的会话计算。',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
               ],
             ),
@@ -211,7 +213,7 @@ class _MessagePair extends StatelessWidget {
               if (session['error'] != null)
                 Text(
                   session['error'],
-                  style: const TextStyle(color: red),
+                  style: TextStyle(color: context.fl.danger),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -227,9 +229,12 @@ class _MessagePair extends StatelessWidget {
                     : TabBarView(children: [part('request'), part('response')]),
               ),
               divider,
-              const Padding(
+              Padding(
                 padding: EdgeInsets.all(8),
-                child: Text('仅本地展示，不运行脚本，不加载外部链接。正文可能已截断。', style: compact),
+                child: Text(
+                  '仅本地展示，不运行脚本，不加载外部链接。正文可能已截断。',
+                  style: context.fl.compact,
+                ),
               ),
             ],
           ),
@@ -492,7 +497,9 @@ class _PreviewPartState extends State<_PreviewPart> {
   @override
   Widget build(BuildContext context) {
     final item = widget.message;
-    if (item == null) return const Center(child: Text('暂无响应', style: compact));
+    if (item == null) {
+      return Center(child: Text('暂无响应', style: context.fl.compact));
+    }
     final headers = (item['headers'] as Map?) ?? {};
     final type = _header(headers, 'content-type');
     final body = item['body'] as String? ?? '';
@@ -514,7 +521,7 @@ class _PreviewPartState extends State<_PreviewPart> {
               child: Text(
                 label,
                 style: TextStyle(
-                  color: request ? mint : cyan,
+                  color: request ? context.fl.primary : context.fl.secondary,
                   fontSize: 17,
                   fontWeight: FontWeight.w600,
                 ),
@@ -530,7 +537,7 @@ class _PreviewPartState extends State<_PreviewPart> {
         if (request) SelectableText(item['url'] ?? '', style: mono),
         Text(
           '${item['size'] ?? 0} B  ·  ${type.isEmpty ? '未声明内容类型' : type}',
-          style: compact,
+          style: context.fl.compact,
         ),
         space,
         divider,
@@ -555,7 +562,7 @@ class _PreviewPartState extends State<_PreviewPart> {
               Expanded(
                 child: Text(
                   raw ? '原文' : result.$1,
-                  style: const TextStyle(color: mint),
+                  style: TextStyle(color: context.fl.primary),
                 ),
               ),
               if (result.$1 != '文本')
@@ -578,12 +585,13 @@ class _PreviewPartState extends State<_PreviewPart> {
               image!,
               cacheWidth: 1024,
               fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => const Text('图片数据无效', style: compact),
+              errorBuilder: (_, _, _) =>
+                  Text('图片数据无效', style: context.fl.compact),
             )
           else if (issue.isNotEmpty)
-            Text(issue, style: compact)
+            Text(issue, style: context.fl.compact)
           else if ((item['size'] ?? 0) > 6 * 1024 * 1024)
-            const Text('图片大于 6 MiB，已跳过预览。', style: compact)
+            Text('图片大于 6 MiB，已跳过预览。', style: context.fl.compact)
           else
             OutlinedButton.icon(
               onPressed: busy ? null : loadImage,
@@ -598,7 +606,7 @@ class _PreviewPartState extends State<_PreviewPart> {
                 : widget.gateway == null
                 ? '历史记录仅保留正文文本预览。'
                 : '未提供文本预览。',
-            style: compact,
+            style: context.fl.compact,
           ),
         ],
       ],

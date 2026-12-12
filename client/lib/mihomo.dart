@@ -431,7 +431,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
               const LinearProgressIndicator(minHeight: 2),
             if (ready)
               Material(
-                color: side,
+                color: context.fl.nav,
                 child: TabBar(
                   controller: tabs,
                   isScrollable: true,
@@ -439,19 +439,19 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                   labelPadding: EdgeInsets.symmetric(
                     horizontal: narrow ? 13 : 18,
                   ),
-                  dividerColor: line,
-                  labelColor: mint,
-                  unselectedLabelColor: muted,
+                  dividerColor: context.fl.border,
+                  labelColor: context.fl.primary,
+                  unselectedLabelColor: context.fl.muted,
                   tabs: [for (final s in _miSections) Tab(text: s, height: 46)],
                 ),
               ),
             if (message.isNotEmpty && ready)
               Material(
-                color: const Color(0xff362f25),
+                color: context.fl.warningFill,
                 child: ListTile(
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.notifications_active_outlined,
-                    color: Colors.orangeAccent,
+                    color: context.fl.warning,
                     size: 20,
                   ),
                   title: Text(message, style: const TextStyle(fontSize: 13)),
@@ -463,10 +463,14 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
             if (conflict || issue.isNotEmpty)
               Container(
                 padding: EdgeInsets.symmetric(horizontal: pad, vertical: 8),
-                color: const Color(0xff442a29),
+                color: context.fl.dangerFill,
                 child: Row(
                   children: [
-                    const Icon(Icons.error_outline, color: red, size: 20),
+                    Icon(
+                      Icons.error_outline,
+                      color: context.fl.danger,
+                      size: 20,
+                    ),
                     gap,
                     Expanded(
                       child: Text(
@@ -547,7 +551,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
             else if (ready) ...[
               divider,
               Container(
-                color: side,
+                color: context.fl.nav,
                 padding: EdgeInsets.symmetric(horizontal: pad, vertical: 9),
                 child: Row(
                   children: [
@@ -565,7 +569,9 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                                 : '当前配置',
                             style: TextStyle(
                               fontSize: 13,
-                              color: draft.dirty ? mint : muted,
+                              color: draft.dirty
+                                  ? context.fl.primary
+                                  : context.fl.muted,
                             ),
                           ),
                           if (!narrow)
@@ -573,7 +579,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                               draft.dirty
                                   ? draft.changes.keys.map(_miName).join(' · ')
                                   : '先预检，再应用到本机。',
-                              style: compact,
+                              style: context.fl.compact,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -733,9 +739,12 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
               children: [
                 Text(
                   '${proxies.length} 个节点 · $sourceCount 个节点提供方',
-                  style: compact.copyWith(color: mint),
+                  style: context.fl.compact.copyWith(color: context.fl.primary),
                 ),
-                const Text('自动收集全部节点和提供方。同一订阅更新时，组成员随之更新。', style: compact),
+                Text(
+                  '自动收集全部节点和提供方。同一订阅更新时，组成员随之更新。',
+                  style: context.fl.compact,
+                ),
                 heading('1  如何选择出口'),
                 Wrap(
                   spacing: 6,
@@ -754,11 +763,11 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                   'select' => '应用后在「代理节点」手动选择出口。',
                   'url-test' => '按延迟自动选用节点，使用时每 5 分钟检测一次。',
                   _ => '优先使用排在前面的可用节点，故障时自动切换。',
-                }, style: compact),
+                }, style: context.fl.compact),
                 if (selection != 'select')
-                  const Text(
+                  Text(
                     '检测地址为 www.gstatic.com/generate_204，可在策略组中修改。',
-                    style: compact,
+                    style: context.fl.compact,
                   ),
                 heading('2  分流模板'),
                 for (final option in _QuickRoute.values)
@@ -769,13 +778,15 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                       option == template
                           ? Icons.radio_button_checked
                           : Icons.radio_button_off,
-                      color: option == template ? mint : muted,
+                      color: option == template
+                          ? context.fl.primary
+                          : context.fl.muted,
                     ),
                     title: Text(
                       option.title,
                       style: const TextStyle(fontSize: 14),
                     ),
-                    subtitle: Text(option.detail, style: compact),
+                    subtitle: Text(option.detail, style: context.fl.compact),
                     onTap: () => update(() {
                       template = option;
                       error = null;
@@ -785,7 +796,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                   if (template == _QuickRoute.custom) ...[
                     Text(
                       '已填入当前规则。可用「$name」作目标，例如 MATCH,$name。隐藏的原始条目可保留或整行删除。',
-                      style: compact,
+                      style: context.fl.compact,
                     ),
                     space,
                   ],
@@ -805,19 +816,24 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                     ),
                   ),
                   if (error != null)
-                    Text(error!, style: compact.copyWith(color: red)),
+                    Text(
+                      error!,
+                      style: context.fl.compact.copyWith(
+                        color: context.fl.danger,
+                      ),
+                    ),
                   space,
                 ],
                 divider,
                 space,
                 Text(
                   '${previous >= 0 ? '更新未应用的' : '新建'}「$name」，${template.summary}。',
-                  style: const TextStyle(color: mint),
+                  style: TextStyle(color: context.fl.primary),
                 ),
                 space,
                 Text(
                   '草稿将切换为规则模式，替换现有 ${rules.length} 条规则。保留其他组与设置。预检并应用后才会生效。',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
               ],
             ),
@@ -881,10 +897,10 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
         Container(
           padding: const EdgeInsets.all(19),
           decoration: BoxDecoration(
-            border: Border.all(color: const Color(0xff305456)),
+            border: Border.all(color: context.fl.border),
             borderRadius: BorderRadius.circular(14),
-            gradient: const LinearGradient(
-              colors: [Color(0xff163434), Color(0xff182734)],
+            gradient: LinearGradient(
+              colors: [context.fl.accentFill, context.fl.surface],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
@@ -894,7 +910,11 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.layers_outlined, color: mint, size: 22),
+                  Icon(
+                    Icons.layers_outlined,
+                    color: context.fl.primary,
+                    size: 22,
+                  ),
                   gap,
                   Expanded(
                     child: Text(
@@ -914,7 +934,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                   if (subscribed)
                     Text(
                       cfg['auto'] == true ? '每 6 小时更新' : '手动更新',
-                      style: compact,
+                      style: context.fl.compact,
                     ),
                 ],
               ),
@@ -925,7 +945,11 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                     : proxies.isEmpty && providers.isEmpty
                     ? '当前没有代理节点。点快速配置可手动添加节点，或直接导入 Clash 订阅和 YAML。'
                     : '编辑策略组和规则来指定不同应用、网站的网络出口。',
-                style: const TextStyle(color: white, fontSize: 13, height: 1.5),
+                style: TextStyle(
+                  color: context.fl.text,
+                  fontSize: 13,
+                  height: 1.5,
+                ),
               ),
               space,
               Wrap(
@@ -977,7 +1001,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                     cfg['follow'] == true
                         ? '更新时合并来源的新规则、策略组和域名解析策略，保留本地修改。'
                         : '编辑过的规则、策略组和域名解析策略列表保持固定。',
-                    style: compact,
+                    style: context.fl.compact,
                   ),
                   value: cfg['follow'] == true,
                   onChanged: (v) => mutate(() => draft.edit('follow', v)),
@@ -992,7 +1016,9 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                   children: [
                     Text(
                       '${draft.quickGroup!['name']} · ${_miTypes[draft.quickGroup!['type']]}',
-                      style: compact.copyWith(color: mint),
+                      style: context.fl.compact.copyWith(
+                        color: context.fl.primary,
+                      ),
                     ),
                     TextButton(
                       onPressed: () => tabs.animateTo(3),
@@ -1010,7 +1036,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                   children: [
                     Text(
                       '本地覆盖 · ${overrides.map(_miName).join('、')}',
-                      style: compact,
+                      style: context.fl.compact,
                     ),
                     TextButton(
                       onPressed: restoreSelected,
@@ -1037,7 +1063,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
               if (tile.$1 != 1) gap,
               Expanded(
                 child: Material(
-                  color: panel,
+                  color: context.fl.surface,
                   borderRadius: BorderRadius.circular(12),
                   child: InkWell(
                     onTap: () => tabs.animateTo(tile.$1),
@@ -1056,10 +1082,12 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                           ),
                           Row(
                             children: [
-                              Expanded(child: Text(tile.$3, style: compact)),
-                              const Icon(
+                              Expanded(
+                                child: Text(tile.$3, style: context.fl.compact),
+                              ),
+                              Icon(
                                 Icons.north_east,
-                                color: muted,
+                                color: context.fl.muted,
                                 size: 14,
                               ),
                             ],
@@ -1078,11 +1106,11 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
         box([
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.apps_rounded, color: mint),
+            leading: Icon(Icons.apps_rounded, color: context.fl.primary),
             title: const Text('按应用分流与抓包'),
             subtitle: Text(
               '已配置 ${appRows.length} 个应用，${appRows.where((x) => x['capture'] == true).length} 个在抓包名单内',
-              style: compact,
+              style: context.fl.compact,
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => tabs.animateTo(6),
@@ -1090,22 +1118,22 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
           divider,
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.hub_outlined, color: mint),
+            leading: Icon(Icons.hub_outlined, color: context.fl.primary),
             title: const Text('切换节点与测速'),
-            subtitle: const Text('查看当前生效的策略组，在手动组中选择出口。', style: compact),
+            subtitle: Text('查看当前生效的策略组，在手动组中选择出口。', style: context.fl.compact),
             trailing: const Icon(Icons.chevron_right),
             onTap: widget.onNodes,
           ),
           divider,
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.dns_outlined, color: cyan),
+            leading: Icon(Icons.dns_outlined, color: context.fl.secondary),
             title: const Text('DNS 解析'),
             subtitle: Text(
               cfg['dns']['enable'] == true
                   ? '已启用 · ${cfg['dns']['enhanced-mode']}'
                   : '使用系统解析',
-              style: compact,
+              style: context.fl.compact,
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => tabs.animateTo(4),
@@ -1133,11 +1161,11 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
       'global' => '所有连接使用 GLOBAL 策略组。请在代理节点页选择出口。',
       'direct' => '所有连接直接访问目标，跳过分流规则。',
       _ => '按顺序匹配规则，使用第一条命中的策略。',
-    }, style: compact),
+    }, style: context.fl.compact),
     if (widget.mode != null && widget.mode != cfg['mode'])
       Text(
         '运行中 · ${_miModes[widget.mode] ?? widget.mode}',
-        style: compact.copyWith(color: cyan),
+        style: context.fl.compact.copyWith(color: context.fl.secondary),
       ),
   ]);
 
@@ -1235,7 +1263,9 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                       leading: Icon(
                         provider ? Icons.source_outlined : Icons.dns_outlined,
                         size: 20,
-                        color: provider ? cyan : mint,
+                        color: provider
+                            ? context.fl.secondary
+                            : context.fl.primary,
                       ),
                       title: Text(
                         _nodeDisplayName(p['name']),
@@ -1243,7 +1273,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                       ),
                       subtitle: Text(
                         local ? '本地 · $label · $desc' : desc,
-                        style: compact,
+                        style: context.fl.compact,
                       ),
                       onTap: local ? () => editNode(p) : null,
                       trailing: local
@@ -1251,18 +1281,23 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                               tooltip: '管理本地节点',
                               onSelected: (v) =>
                                   v == 'edit' ? editNode(p) : deleteNode(p),
-                              itemBuilder: (_) => const [
+                              itemBuilder: (_) => [
                                 PopupMenuItem(value: 'edit', child: Text('编辑')),
                                 PopupMenuItem(
                                   value: 'delete',
                                   child: Text(
                                     '删除',
-                                    style: TextStyle(color: red),
+                                    style: TextStyle(color: context.fl.danger),
                                   ),
                                 ),
                               ],
                             )
-                          : Text(label, style: compact.copyWith(color: cyan)),
+                          : Text(
+                              label,
+                              style: context.fl.compact.copyWith(
+                                color: context.fl.secondary,
+                              ),
+                            ),
                     );
                   },
                 ),
@@ -1422,7 +1457,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
       final failed = badTab == draft.tab && badRow == i;
       return Material(
         key: ValueKey('${draft.tab}-$i'),
-        color: failed ? const Color(0xff442a29) : ink,
+        color: failed ? context.fl.dangerFill : context.fl.canvas,
         child: Column(
           children: [
             ListTile(
@@ -1436,27 +1471,30 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                   if (filter.isEmpty)
                     ReorderableDragStartListener(
                       index: pos,
-                      child: const Padding(
+                      child: Padding(
                         padding: EdgeInsets.symmetric(vertical: 12),
                         child: Icon(
                           Icons.drag_indicator,
                           size: 19,
-                          color: muted,
+                          color: context.fl.muted,
                         ),
                       ),
                     ),
-                  Text('${i + 1}', style: compact),
+                  Text('${i + 1}', style: context.fl.compact),
                 ],
               ),
               title: Text(
                 title,
-                style: TextStyle(fontSize: 14, color: failed ? red : white),
+                style: TextStyle(
+                  fontSize: 14,
+                  color: failed ? context.fl.danger : context.fl.text,
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
               subtitle: Text(
                 info,
-                style: compact,
+                style: context.fl.compact,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -1488,9 +1526,12 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                     const PopupMenuItem(value: 'down', child: Text('下移一位')),
                     const PopupMenuItem(value: 'last', child: Text('移至底部')),
                   ],
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'delete',
-                    child: Text('删除', style: TextStyle(color: red)),
+                    child: Text(
+                      '删除',
+                      style: TextStyle(color: context.fl.danger),
+                    ),
                   ),
                 ],
               ),
@@ -1530,7 +1571,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
               : cfg['mode'] == 'rule'
               ? '从上到下匹配。可拖动排序，通常把“其余所有流量”放在最后。'
               : '当前分流模式会跳过规则。需要规则生效时，请在概览选择“规则”。',
-          style: compact,
+          style: context.fl.compact,
         ),
         space,
         if (isGroup)
@@ -1627,7 +1668,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                   'proxy-server-nameserver' => '只用于解析代理节点的域名。清空后沿用主解析设置。',
                   'fallback' => '按备用条件使用，每行一个服务器。条件可在 DNS 页单独设置。',
                   _ => '可用 IP、DoH 或 DoT 地址，每行一个。请使用可信的解析服务。',
-                }, style: compact),
+                }, style: context.fl.compact),
                 space,
                 TextFormField(
                   initialValue: value,
@@ -1689,7 +1730,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
             title: const Text('使用 Mihomo DNS'),
             value: current['enable'] == true,
             onChanged: (b) => edit({'enable': b}),
-            subtitle: const Text('关闭时使用系统解析，保留下方设置。', style: compact),
+            subtitle: Text('关闭时使用系统解析，保留下方设置。', style: context.fl.compact),
           ),
           divider,
           space,
@@ -1714,7 +1755,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
             'fake-ip' => '先返回虚拟 IP，由内核在连接时匹配域名。少数应用可能无法使用。',
             'normal' => '只进行 DNS 解析，不维护域名到 IP 的映射。',
             _ => '返回解析到的真实地址，并记录域名映射。',
-          }, style: compact),
+          }, style: context.fl.compact),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('解析 IPv6 地址'),
@@ -1724,7 +1765,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
         ]),
         heading('选择解析服务器'),
         box([
-          const Text('预设仅替换主解析和引导解析，并打开 Mihomo DNS。', style: compact),
+          Text('预设仅替换主解析和引导解析，并打开 Mihomo DNS。', style: context.fl.compact),
           space,
           Wrap(
             spacing: 8,
@@ -1759,7 +1800,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                     : _strings(current[key]).join('\n'),
                 maxLines: 4,
                 overflow: TextOverflow.ellipsis,
-                style: mono.copyWith(color: muted),
+                style: mono.copyWith(color: context.fl.muted),
               ),
               trailing: const Icon(Icons.edit_outlined, size: 18),
               onTap: () => dnsServers(key),
@@ -1786,13 +1827,13 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(_miNames[pair.$1]!),
-            subtitle: Text(pair.$2, style: compact),
+            subtitle: Text(pair.$2, style: context.fl.compact),
             value: cfg[pair.$1] == true,
             onChanged: (v) => mutate(() => draft.edit(pair.$1, v)),
           ),
         ],
       ]),
-      const Text('系统代理和 TUN 在主窗口顶部切换，端口与局域网访问在设置中管理。', style: compact),
+      Text('系统代理和 TUN 在主窗口顶部切换，端口与局域网访问在设置中管理。', style: context.fl.compact),
       space,
       OutlinedButton.icon(
         onPressed: () => Navigator.of(context).push(
@@ -1988,9 +2029,13 @@ class _GroupEditorState extends State<_GroupEditor> {
                 children: [
                   ReorderableDragStartListener(
                     index: i,
-                    child: const Padding(
+                    child: Padding(
                       padding: EdgeInsets.symmetric(vertical: 10),
-                      child: Icon(Icons.drag_indicator, size: 20, color: muted),
+                      child: Icon(
+                        Icons.drag_indicator,
+                        size: 20,
+                        color: context.fl.muted,
+                      ),
                     ),
                   ),
                   gap,
@@ -2049,14 +2094,14 @@ class _GroupEditorState extends State<_GroupEditor> {
             'fallback' => '依次选用可用成员。请把首选出口拖到最前。',
             'load-balance' => '在多个可用出口之间分配新连接。',
             _ => '保留配置中的 $type 策略。',
-          }, style: compact),
+          }, style: context.fl.compact),
           space,
           divider,
           chosen(false),
           if (widget.providers.any((p) => p['kind'] == 'proxy') ||
               sources.isNotEmpty)
             chosen(true),
-          const Text('可选择其他策略组作为成员，组成多层策略。', style: compact),
+          Text('可选择其他策略组作为成员，组成多层策略。', style: context.fl.compact),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('自动收集节点'),
@@ -2064,7 +2109,7 @@ class _GroupEditorState extends State<_GroupEditor> {
               _autoGroup(old) && old['include-all'] != true
                   ? '沿用来源的自动收集范围。'
                   : '收集全部节点和提供方，跟随订阅更新。',
-              style: compact,
+              style: context.fl.compact,
             ),
             value: includeAll,
             onChanged: (v) => setState(() => includeAll = v),
@@ -2076,12 +2121,12 @@ class _GroupEditorState extends State<_GroupEditor> {
               pattern.isEmpty && excluded.isEmpty
                   ? '按自动收集或提供方的节点名称过滤'
                   : '已设置筛选规则',
-              style: compact,
+              style: context.fl.compact,
             ),
             children: [
-              const Text(
+              Text(
                 '点地区会替换包含条件并启用自动收集。名称匹配仅供筛选，不能确认服务器实际位置。',
-                style: compact,
+                style: context.fl.compact,
               ),
               Wrap(
                 spacing: 6,
@@ -2127,12 +2172,16 @@ class _GroupEditorState extends State<_GroupEditor> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('按需检测'),
-              subtitle: const Text('仅在该组被使用时测速。', style: compact),
+              subtitle: Text('仅在该组被使用时测速。', style: context.fl.compact),
               value: lazy,
               onChanged: (v) => setState(() => lazy = v),
             ),
           ],
-          if (error != null) Text(error!, style: compact.copyWith(color: red)),
+          if (error != null)
+            Text(
+              error!,
+              style: context.fl.compact.copyWith(color: context.fl.danger),
+            ),
         ],
       ),
     ),
@@ -2234,7 +2283,7 @@ class _MemberPickerState extends State<_MemberPicker> {
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(_nodeDisplayName(item.key)),
-                    subtitle: Text(item.value, style: compact),
+                    subtitle: Text(item.value, style: context.fl.compact),
                     trailing: Icon(
                       widget.single
                           ? (on
@@ -2243,7 +2292,7 @@ class _MemberPickerState extends State<_MemberPicker> {
                           : (on
                                 ? Icons.check_box
                                 : Icons.check_box_outline_blank),
-                      color: on ? mint : muted,
+                      color: on ? context.fl.primary : context.fl.muted,
                     ),
                     onTap: () {
                       if (widget.single) {
@@ -2427,14 +2476,14 @@ class _RuleEditorState extends State<_RuleEditor> {
                 hint: hint,
               )
             else
-              const Text('匹配所有尚未命中其他规则的流量。通常放在规则列表最后。', style: compact),
+              Text('匹配所有尚未命中其他规则的流量。通常放在规则列表最后。', style: context.fl.compact),
             if (type != 'advanced')
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('使用出口'),
                 subtitle: Text(
                   _nodeDisplayName(target),
-                  style: mono.copyWith(color: mint),
+                  style: mono.copyWith(color: context.fl.primary),
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: choose,
@@ -2443,12 +2492,15 @@ class _RuleEditorState extends State<_RuleEditor> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('跳过域名解析'),
-                subtitle: const Text('仅匹配已知的 IP 地址。', style: compact),
+                subtitle: Text('仅匹配已知的 IP 地址。', style: context.fl.compact),
                 value: noResolve,
                 onChanged: (b) => setState(() => noResolve = b),
               ),
             if (error != null)
-              Text(error!, style: compact.copyWith(color: red)),
+              Text(
+                error!,
+                style: context.fl.compact.copyWith(color: context.fl.danger),
+              ),
           ],
         ),
       ),

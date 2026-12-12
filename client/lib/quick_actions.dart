@@ -336,12 +336,14 @@ class _QuickPanelState extends State<_QuickPanel> {
                   if (widget.failures.isNotEmpty && !small)
                     Text(
                       '${widget.failures.join('、')}读取失败，请稍后重试',
-                      style: compact,
+                      style: context.fl.compact,
                     ),
                   const SizedBox(height: 6),
                   Flexible(
                     child: items.isEmpty
-                        ? const Center(child: Text('没有匹配项', style: compact))
+                        ? Center(
+                            child: Text('没有匹配项', style: context.fl.compact),
+                          )
                         : ListView.builder(
                             controller: scroll,
                             itemExtent: 64,
@@ -350,11 +352,15 @@ class _QuickPanelState extends State<_QuickPanel> {
                               final a = items[i];
                               return Material(
                                 color: i == cursor
-                                    ? selected
+                                    ? context.fl.accentFill
                                     : Colors.transparent,
                                 child: ListTile(
                                   dense: true,
-                                  leading: Icon(a.icon, size: 21, color: mint),
+                                  leading: Icon(
+                                    a.icon,
+                                    size: 21,
+                                    color: context.fl.primary,
+                                  ),
                                   title: Text(
                                     a.label,
                                     overflow: TextOverflow.ellipsis,
@@ -362,14 +368,14 @@ class _QuickPanelState extends State<_QuickPanel> {
                                   ),
                                   subtitle: Text(
                                     '${a.group} · ${a.hint}',
-                                    style: compact,
+                                    style: context.fl.compact,
                                     overflow: TextOverflow.ellipsis,
                                     maxLines: 1,
                                   ),
                                   trailing: a.active
-                                      ? const Icon(
+                                      ? Icon(
                                           Icons.check,
-                                          color: mint,
+                                          color: context.fl.primary,
                                           size: 20,
                                         )
                                       : null,
@@ -380,11 +386,11 @@ class _QuickPanelState extends State<_QuickPanel> {
                           ),
                   ),
                   if (!small && !mobile)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.all(12),
                       child: Text(
                         '↑ ↓ 选择　Enter 执行　Ctrl + Shift + N 节点　Ctrl + Shift + L 配置',
-                        style: compact,
+                        style: context.fl.compact,
                       ),
                     ),
                 ],

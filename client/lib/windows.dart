@@ -141,10 +141,7 @@ extension _WindowControls on _Desk {
     if (running && Platform.isAndroid && status['tun'] == true) {
       await Gateway.platform.invokeMethod('vpn', false);
     }
-    await api.post(running ? '/procs/stop' : '/procs/start', {
-      'port': port,
-      'lan': lan,
-    });
+    await api.post(running ? '/procs/stop' : '/procs/start', {'port': port});
   });
 
   Future<void> networkEntry() async {
@@ -176,15 +173,15 @@ extension _WindowControls on _Desk {
                 current == option.$1
                     ? Icons.radio_button_checked
                     : Icons.radio_button_off,
-                color: mint,
+                color: context.fl.primary,
               ),
               title: Text(option.$2),
-              subtitle: Text(option.$3, style: compact),
+              subtitle: Text(option.$3, style: context.fl.compact),
               onTap: () => Navigator.pop(c, option.$1),
             ),
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-            child: Text('切换将停用原入口。停止代理会释放网络接管。', style: compact),
+            child: Text('切换将停用原入口。停止代理会释放网络接管。', style: context.fl.compact),
           ),
         ],
       ),
@@ -227,10 +224,12 @@ extension _WindowControls on _Desk {
     return Container(
       height: mobile ? 62 : 72,
       padding: EdgeInsets.symmetric(horizontal: mobile ? 6 : 18),
-      color: side,
+      color: context.fl.nav,
       child: LayoutBuilder(
         builder: (context, box) {
-          final dense = box.maxWidth < 610;
+          final textFactor = MediaQuery.textScalerOf(context).scale(14) / 14;
+          final available = box.maxWidth / textFactor.clamp(1, 2);
+          final dense = available < 610;
           return Row(
             children: [
               if (only) ...[
@@ -256,7 +255,7 @@ extension _WindowControls on _Desk {
                         value: i,
                         child: Row(
                           children: [
-                            Icon(icons[i], color: mint, size: 19),
+                            Icon(icons[i], color: context.fl.primary, size: 19),
                             gap,
                             Text(pages[i]),
                           ],
@@ -277,32 +276,36 @@ extension _WindowControls on _Desk {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-              if (!remote && box.maxWidth > 820) ...[
+              if (!remote && available > 820) ...[
                 const SizedBox(width: 24),
-                Icon(Icons.circle, size: 8, color: running ? mint : muted),
+                Icon(
+                  Icons.circle,
+                  size: 8,
+                  color: running ? context.fl.primary : context.fl.muted,
+                ),
                 const SizedBox(width: 7),
                 Text(
                   running ? '127.0.0.1:${status['port']}' : '代理未启动',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
-                if (box.maxWidth > 990) ...[
+                if (available > 1070) ...[
                   gap,
                   Text(
                     '↑ ${rate(status['upload'])}    ↓ ${rate(status['download'])}',
-                    style: compact,
+                    style: context.fl.compact,
                   ),
                 ],
               ],
               const Spacer(),
-              if (!only && !remote && box.maxWidth >= 660)
+              if (!only && !remote && available >= 660)
                 IconButton(
                   tooltip: '快捷操作 · Ctrl + K',
                   onPressed: working ? null : () => quickActions(),
-                  icon: const Icon(Icons.bolt_outlined, color: mint),
+                  icon: Icon(Icons.bolt_outlined, color: context.fl.primary),
                 ),
               if (remote) ...[
                 if (only)
-                  const Text('远程手机', style: compact)
+                  Text('远程手机', style: context.fl.compact)
                 else ...[
                   IconButton(
                     tooltip: '打开抓包工作台',
@@ -322,7 +325,9 @@ extension _WindowControls on _Desk {
                     icon: Icon(
                       Icons.lan_outlined,
                       size: 18,
-                      color: entry == '手动代理' ? muted : mint,
+                      color: entry == '手动代理'
+                          ? context.fl.muted
+                          : context.fl.primary,
                     ),
                     label: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -339,7 +344,9 @@ extension _WindowControls on _Desk {
                     icon: Icon(
                       only ? Icons.fiber_manual_record : Icons.open_in_new,
                       size: only ? 13 : 17,
-                      color: capture == 'off' ? muted : red,
+                      color: capture == 'off'
+                          ? context.fl.muted
+                          : context.fl.danger,
                     ),
                     label: Text(only ? cap : '抓包窗口'),
                   ),
@@ -350,17 +357,19 @@ extension _WindowControls on _Desk {
                     icon: Icon(
                       Icons.open_in_new,
                       size: 19,
-                      color: capture == 'off' ? muted : red,
+                      color: capture == 'off'
+                          ? context.fl.muted
+                          : context.fl.danger,
                     ),
                   ),
                 if (!dense) gap,
-                if (box.maxWidth < 340)
+                if (available < 340)
                   IconButton(
                     tooltip: running ? '停止代理' : '启动代理',
                     onPressed: working ? null : startStop,
                     icon: Icon(
                       running ? Icons.stop_rounded : Icons.play_arrow_rounded,
-                      color: mint,
+                      color: context.fl.primary,
                     ),
                   )
                 else

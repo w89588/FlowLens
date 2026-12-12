@@ -134,7 +134,7 @@ class _InsightsState extends State<InsightsPage> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: compact),
+        Text(title, style: context.fl.compact),
         const SizedBox(height: 6),
         FittedBox(
           fit: BoxFit.scaleDown,
@@ -198,11 +198,11 @@ class _InsightsState extends State<InsightsPage> {
         box([
           Row(
             children: [
-              tile('总流量', _amount(bytes(total)), white),
+              tile('总流量', _amount(bytes(total)), context.fl.text),
               gap,
-              tile('↑ 上传', _amount(total?['up'] ?? 0), cyan),
+              tile('↑ 上传', _amount(total?['up'] ?? 0), context.fl.secondary),
               gap,
-              tile('↓ 下载', _amount(total?['down'] ?? 0), mint),
+              tile('↓ 下载', _amount(total?['down'] ?? 0), context.fl.primary),
             ],
           ),
           space,
@@ -224,10 +224,10 @@ class _InsightsState extends State<InsightsPage> {
                             height: 4 + 68 * barValues[i] / maxValue,
                             decoration: BoxDecoration(
                               color: 29 - i == dayIndex
-                                  ? mint
+                                  ? context.fl.primary
                                   : barValues[i] > 0
-                                  ? cyan
-                                  : line,
+                                  ? context.fl.secondary
+                                  : context.fl.border,
                               borderRadius: BorderRadius.circular(4),
                             ),
                           ),
@@ -241,11 +241,11 @@ class _InsightsState extends State<InsightsPage> {
           const SizedBox(height: 6),
           Row(
             children: [
-              Text(stamp(29).substring(5), style: compact),
+              Text(stamp(29).substring(5), style: context.fl.compact),
               const Spacer(),
-              const Text('点选日期查看明细', style: compact),
+              Text('点选日期查看明细', style: context.fl.compact),
               const Spacer(),
-              const Text('今天', style: compact),
+              Text('今天', style: context.fl.compact),
             ],
           ),
         ]),
@@ -280,12 +280,15 @@ class _InsightsState extends State<InsightsPage> {
           ),
         ),
         space,
-        const Text('按接入内核的实际字节汇总。同名项合并，未取得域名时显示 IP。', style: compact),
+        Text('按接入内核的实际字节汇总。同名项合并，未取得域名时显示 IP。', style: context.fl.compact),
         space,
         if (entries.isEmpty)
           Padding(
             padding: const EdgeInsets.all(22),
-            child: Text(query.isEmpty ? '当天还没有流量记录' : '未找到匹配项', style: compact),
+            child: Text(
+              query.isEmpty ? '当天还没有流量记录' : '未找到匹配项',
+              style: context.fl.compact,
+            ),
           ),
         ListView.builder(
           shrinkWrap: true,
@@ -310,14 +313,14 @@ class _InsightsState extends State<InsightsPage> {
                   const SizedBox(height: 7),
                   LinearProgressIndicator(
                     value: peak == 0 ? 0 : bytes(x.value) / peak,
-                    color: mint,
-                    backgroundColor: line,
+                    color: context.fl.primary,
+                    backgroundColor: context.fl.border,
                     borderRadius: BorderRadius.circular(3),
                   ),
                   const SizedBox(height: 5),
                   Text(
                     '↑ ${_amount(x.value['up'])}    ↓ ${_amount(x.value['down'])}',
-                    style: compact,
+                    style: context.fl.compact,
                   ),
                 ],
               ),
@@ -356,9 +359,9 @@ class _InsightsState extends State<InsightsPage> {
       children: [
         space,
         box([
-          const Text(
+          Text(
             '取手动测速和智能选路探测结果，按节点名称和自然日汇总。空白日期没有样本，失败只计入可用率。',
-            style: compact,
+            style: context.fl.compact,
           ),
           Align(
             alignment: Alignment.centerLeft,
@@ -378,7 +381,7 @@ class _InsightsState extends State<InsightsPage> {
           ),
         ]),
         if (names.isEmpty)
-          const Center(child: Text('还没有测速记录，可到代理节点页测速。', style: compact))
+          Center(child: Text('还没有测速记录，可到代理节点页测速。', style: context.fl.compact))
         else ...[
           DropdownButton<String>(
             value: name,
@@ -396,34 +399,37 @@ class _InsightsState extends State<InsightsPage> {
           box([
             Row(
               children: [
-                tile('30 天均值', avg(sum('millis'), success), mint),
+                tile('30 天均值', avg(sum('millis'), success), context.fl.primary),
                 gap,
-                tile('可用率', ratio(success, count), cyan),
+                tile('可用率', ratio(success, count), context.fl.secondary),
                 gap,
-                tile('探测次数', '$count', white),
+                tile('探测次数', '$count', context.fl.text),
               ],
             ),
             space,
             for (final delay in [true, false]) ...[
               Row(
                 children: [
-                  Text(delay ? '平均延迟 · ms' : '可用率 · %', style: compact),
+                  Text(
+                    delay ? '平均延迟 · ms' : '可用率 · %',
+                    style: context.fl.compact,
+                  ),
                   const Spacer(),
-                  Text(delay ? '低延迟更好' : '0 – 100%', style: compact),
+                  Text(delay ? '低延迟更好' : '0 – 100%', style: context.fl.compact),
                 ],
               ),
               const SizedBox(height: 8),
               SizedBox(
                 height: 84,
                 child: CustomPaint(
-                  painter: _TrendPainter(series(delay), delay),
+                  painter: _TrendPainter(series(delay), delay, context.fl),
                 ),
               ),
               Row(
                 children: [
-                  Text(stamp(29).substring(5), style: compact),
+                  Text(stamp(29).substring(5), style: context.fl.compact),
                   const Spacer(),
-                  const Text('今天', style: compact),
+                  Text('今天', style: context.fl.compact),
                 ],
               ),
               space,
@@ -435,7 +441,7 @@ class _InsightsState extends State<InsightsPage> {
               title: Text(d.key),
               subtitle: Text(
                 '成功 ${d.value['ok']} / ${d.value['tests']} 次',
-                style: compact,
+                style: context.fl.compact,
               ),
               trailing: Text(
                 '${avg(d.value['millis'], d.value['ok'])} · ${ratio(d.value['ok'], d.value['tests'])}',
@@ -498,15 +504,15 @@ class _InsightsState extends State<InsightsPage> {
                 ),
                 space,
                 if (error.isNotEmpty)
-                  Text(error, style: const TextStyle(color: red)),
+                  Text(error, style: TextStyle(color: context.fl.danger)),
                 if (loading) const LinearProgressIndicator(minHeight: 2),
                 if (data != null) ...[
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(enabled ? '正在统计' : '统计已暂停'),
-                    subtitle: const Text(
+                    subtitle: Text(
                       '本机加密 · 近 30 天 · 不采集报文',
-                      style: compact,
+                      style: context.fl.compact,
                     ),
                     value: enabled,
                     onChanged: loading
@@ -514,11 +520,17 @@ class _InsightsState extends State<InsightsPage> {
                         : (v) => configure(v ? 'enable' : 'disable'),
                   ),
                   if ((data?['warning'] ?? '') != '')
-                    Text(data!['warning'], style: const TextStyle(color: red)),
+                    Text(
+                      data!['warning'],
+                      style: TextStyle(color: context.fl.danger),
+                    ),
                   if (!enabled && daily.isEmpty)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.only(top: 22),
-                      child: Text('开启后从新连接和测速开始统计，已有抓包记录不会导入。', style: compact),
+                      child: Text(
+                        '开启后从新连接和测速开始统计，已有抓包记录不会导入。',
+                        style: context.fl.compact,
+                      ),
                     )
                   else if (health)
                     trends()
@@ -535,12 +547,13 @@ class _InsightsState extends State<InsightsPage> {
 }
 
 class _TrendPainter extends CustomPainter {
-  _TrendPainter(this.values, this.delay);
+  _TrendPainter(this.values, this.delay, this.palette);
+  final _Palette palette;
   final List<double?> values;
   final bool delay;
   @override
   void paint(Canvas canvas, Size size) {
-    final axis = Paint()..color = line;
+    final axis = Paint()..color = palette.border;
     for (int i = 0; i <= 2; i++) {
       final y = 5 + (size.height - 10) * i / 2;
       canvas.drawLine(Offset(0, y), Offset(size.width, y), axis);
@@ -549,7 +562,7 @@ class _TrendPainter extends CustomPainter {
         ? values.whereType<double>().fold<double>(1, (a, b) => a > b ? a : b)
         : 100;
     final stroke = Paint()
-      ..color = delay ? mint : cyan
+      ..color = delay ? palette.primary : palette.secondary
       ..strokeWidth = 2
       ..isAntiAlias = true;
     Offset? prior;
@@ -571,5 +584,5 @@ class _TrendPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TrendPainter old) =>
-      old.delay != delay || old.values != values;
+      old.palette != palette || old.delay != delay || old.values != values;
 }

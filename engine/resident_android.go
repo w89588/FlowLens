@@ -4,6 +4,7 @@ import "net/http"
 
 type residentState struct{ recovery bool }
 
+func (e *Engine) configureStartup(enabled bool) error     { return setStartup(enabled) }
 func (e *Engine) restorePriorProxy()                      {}
 func (e *Engine) loadResident()                           {}
 func (e *Engine) recoverNetwork()                         {}

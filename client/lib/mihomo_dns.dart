@@ -44,9 +44,9 @@ extension _DnsActions on _MihomoState {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
+                  Text(
                     '仅测试当前生效的配置。点击开始后会查询此域名，可能使用系统 DNS，不会应用草稿。',
-                    style: compact,
+                    style: context.fl.compact,
                   ),
                   space,
                   TextFormField(
@@ -72,7 +72,7 @@ extension _DnsActions on _MihomoState {
                   if (checking) ...[space, const LinearProgressIndicator()],
                   if (issue.isNotEmpty) ...[
                     space,
-                    Text(issue, style: const TextStyle(color: red)),
+                    Text(issue, style: TextStyle(color: context.fl.danger)),
                   ],
                   if (result case final data?) ...[space, _DnsTestResult(data)],
                 ],
@@ -104,7 +104,10 @@ extension _DnsActions on _MihomoState {
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('分域名 DNS'),
-            subtitle: Text('${policies.length} 条策略，按列表顺序保存。', style: compact),
+            subtitle: Text(
+              '${policies.length} 条策略，按列表顺序保存。',
+              style: context.fl.compact,
+            ),
             onTap: editDnsPolicies,
             trailing: const Icon(Icons.chevron_right),
           ),
@@ -116,7 +119,7 @@ extension _DnsActions on _MihomoState {
               _strings(current['fallback']).isEmpty
                   ? '先配置备用解析服务器以启用这些条件。'
                   : '按地区、网段或域名决定是否采用备用结果。',
-              style: compact,
+              style: context.fl.compact,
             ),
             onTap: editFallback,
             trailing: const Icon(Icons.chevron_right),
@@ -172,9 +175,9 @@ extension _DnsActions on _MihomoState {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Text(
+                          Text(
                             '支持精确域名、+.example.com、geosite:cn 或 rule-set:规则集名。',
-                            style: compact,
+                            style: context.fl.compact,
                           ),
                           space,
                           _input('匹配域名', domain, (s) => domain = s),
@@ -186,7 +189,12 @@ extension _DnsActions on _MihomoState {
                             hint: '192.0.2.53',
                           ),
                           if (error != null)
-                            Text(error!, style: compact.copyWith(color: red)),
+                            Text(
+                              error!,
+                              style: context.fl.compact.copyWith(
+                                color: context.fl.danger,
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -221,7 +229,7 @@ extension _DnsActions on _MihomoState {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text('为不同域名指定解析服务器。未命中时沿用常规设置。', style: compact),
+                  Text('为不同域名指定解析服务器。未命中时沿用常规设置。', style: context.fl.compact),
                   if (rows.isNotEmpty)
                     SizedBox(
                       height: 280,
@@ -234,7 +242,7 @@ extension _DnsActions on _MihomoState {
                             title: Text('${i + 1} · ${item['domain']}'),
                             subtitle: Text(
                               '${_strings(item['servers']).length} 台服务器',
-                              style: compact,
+                              style: context.fl.compact,
                             ),
                             onTap: () => edit(i),
                             trailing: PopupMenuButton<String>(
@@ -256,11 +264,11 @@ extension _DnsActions on _MihomoState {
                                     value: 'down',
                                     child: Text('下移一位'),
                                   ),
-                                const PopupMenuItem(
+                                PopupMenuItem(
                                   value: 'delete',
                                   child: Text(
                                     '删除',
-                                    style: TextStyle(color: red),
+                                    style: TextStyle(color: context.fl.danger),
                                   ),
                                 ),
                               ],
@@ -319,9 +327,9 @@ extension _DnsActions on _MihomoState {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
+                Text(
                   '匹配域名时使用备用服务器。主解析地址落入指定网段或位于首选地区之外时，采用备用结果。',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,

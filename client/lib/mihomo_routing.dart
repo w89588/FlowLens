@@ -176,13 +176,13 @@ extension _RoutingActions on _MihomoState {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
+              Text(
                 '检查条件重复、域名后缀覆盖和最终 MATCH 的位置。复杂逻辑、跳转和规则集内部需单独核对。',
-                style: compact,
+                style: context.fl.compact,
               ),
               if (items.isEmpty) ...[
                 space,
-                const Text('未发现常见顺序问题。', style: TextStyle(color: mint)),
+                Text('未发现常见顺序问题。', style: TextStyle(color: context.fl.primary)),
               ] else
                 SizedBox(
                   height: 310,
@@ -276,9 +276,9 @@ extension _RoutingActions on _MihomoState {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
+                  Text(
                     '新增后，在分流规则中选择“规则集”和目标策略。配置来源的规则集由订阅或 YAML 管理。',
-                    style: compact,
+                    style: context.fl.compact,
                   ),
                   if (source.isNotEmpty)
                     SizedBox(
@@ -298,7 +298,7 @@ extension _RoutingActions on _MihomoState {
                                   : editable
                                   ? '本地'
                                   : '来源'} · ${item['behavior']} · ${item['type'] == 'inline' && editable ? '${lines.length} 条' : item['type']}',
-                              style: compact,
+                              style: context.fl.compact,
                             ),
                             trailing: editable
                                 ? IconButton(
@@ -404,7 +404,7 @@ class _RuleSetEditorState extends State<_RuleSetEditor> {
           if (widget.original == null)
             _input('规则集名称', name, (v) => name = v)
           else
-            Text(name, style: const TextStyle(color: mint)),
+            Text(name, style: TextStyle(color: context.fl.primary)),
           space,
           _dropdown('规则来源', origin, {
             'inline': '本地输入',
@@ -426,11 +426,14 @@ class _RuleSetEditorState extends State<_RuleSetEditor> {
               'domain' => '精确域名或 +.example.com（含所有子域名）',
               'ipcidr' => '例如 192.0.2.0/24',
               _ => '填写 DOMAIN、DOMAIN-SUFFIX、DOMAIN-KEYWORD、PROCESS-NAME、IP-CIDR、IP-CIDR6 或 DST-PORT，例如 DOMAIN,example.com。无需目标。',
-            }, style: compact),
+            }, style: context.fl.compact),
             space,
             _multiInput('规则内容，每行一条', payload, (v) => payload = v),
           ] else ...[
-            const Text('仅使用可信来源。应用后内核会定期下载。已保存的地址不会显示，留空则沿用。', style: compact),
+            Text(
+              '仅使用可信来源。应用后内核会定期下载。已保存的地址不会显示，留空则沿用。',
+              style: context.fl.compact,
+            ),
             space,
             _secretInput('HTTPS 规则集地址', (v) => address = v),
             space,
@@ -445,7 +448,11 @@ class _RuleSetEditorState extends State<_RuleSetEditor> {
             space,
             _input('更新间隔（秒）', interval, (v) => interval = v, number: true),
           ],
-          if (error != null) Text(error!, style: compact.copyWith(color: red)),
+          if (error != null)
+            Text(
+              error!,
+              style: context.fl.compact.copyWith(color: context.fl.danger),
+            ),
         ],
       ),
     ),

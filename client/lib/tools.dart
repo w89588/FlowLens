@@ -216,7 +216,7 @@ extension _DebugTools on _Desk {
                 ),
                 TextButton(
                   onPressed: () => command('/api/breakpoints/${b['id']}/abort'),
-                  child: const Text('阻断', style: TextStyle(color: red)),
+                  child: Text('阻断', style: TextStyle(color: context.fl.danger)),
                 ),
               ],
             ),
@@ -244,11 +244,11 @@ extension _DebugTools on _Desk {
         ],
       ),
       if (capture == 'off')
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(bottom: 14),
-          child: Text('抓包已关闭。调试规则只对进入调试引擎的请求生效。', style: compact),
+          child: Text('抓包已关闭。调试规则只对进入调试引擎的请求生效。', style: context.fl.compact),
         ),
-      if (items.isEmpty) box([const Text('暂无配置', style: compact)]),
+      if (items.isEmpty) box([Text('暂无配置', style: context.fl.compact)]),
       for (final row in items)
         box([
           Row(
@@ -286,7 +286,7 @@ extension _DebugTools on _Desk {
                 : page == 3
                 ? '${(row['conditions'] as List?)?.length ?? 0} 个条件   ·   ${(row['actions'] as List?)?.length ?? 0} 个动作'
                 : row['description'] ?? row['id'],
-            style: compact,
+            style: context.fl.compact,
           ),
           Wrap(
             children: [
@@ -329,7 +329,7 @@ extension _DebugTools on _Desk {
                     });
                   }
                 },
-                child: const Text('删除', style: TextStyle(color: red)),
+                child: Text('删除', style: TextStyle(color: context.fl.danger)),
               ),
             ],
           ),

@@ -16,6 +16,12 @@ namespace {
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
+// Windows 11 DWMWA_CAPTION_COLOR and DWMWA_TEXT_COLOR. Older SDKs omit the
+// names and unsupported Windows versions simply reject these attributes.
+constexpr DWORD kCaptionColor = 35;
+constexpr DWORD kTextColor = 36;
+constexpr COLORREF kDefaultColor = 0xFFFFFFFF;
+
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 
 /// Registry key for app theme preference.
@@ -213,6 +219,10 @@ Win32Window::MessageHandler(HWND hwnd,
       }
       return 0;
 
+    case WM_SETTINGCHANGE:
+    case WM_THEMECHANGED:
+      UpdateTheme(hwnd);
+      break;
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       UpdateTheme(hwnd);
       return 0;
@@ -272,17 +282,42 @@ void Win32Window::OnDestroy() {
   // No-op; provided for subclasses.
 }
 
-void Win32Window::UpdateTheme(HWND const window) {
-  DWORD light_mode;
-  DWORD light_mode_size = sizeof(light_mode);
-  LSTATUS result = RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,
-                               kGetPreferredBrightnessRegValue,
-                               RRF_RT_REG_DWORD, nullptr, &light_mode,
-                               &light_mode_size);
-
-  if (result == ERROR_SUCCESS) {
-    BOOL enable_dark_mode = light_mode == 0;
-    DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
-                          &enable_dark_mode, sizeof(enable_dark_mode));
+void Win32Window::SetWindowThemeDark(bool dark) {
+  if (dark_theme_ == dark) return;
+  dark_theme_ = dark;
+  if (window_handle_) {
+    UpdateTheme(window_handle_);
+    RedrawWindow(window_handle_, nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_FRAME | RDW_NOCHILDREN);
   }
+}
+
+void Win32Window::UpdateTheme(HWND window) {
+  bool dark = dark_theme_.value_or(false);
+  if (!dark_theme_.has_value()) {
+    DWORD light = 1;
+    DWORD size = sizeof(light);
+    dark = RegGetValueW(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,
+                        kGetPreferredBrightnessRegValue, RRF_RT_REG_DWORD,
+                        nullptr, &light, &size) == ERROR_SUCCESS && light == 0;
+  }
+
+  HIGHCONTRASTW contrast{};
+  contrast.cbSize = sizeof(contrast);
+  const bool use_palette =
+      SystemParametersInfoW(SPI_GETHIGHCONTRAST, contrast.cbSize, &contrast, 0) &&
+      !(contrast.dwFlags & HCF_HIGHCONTRASTON);
+  const BOOL dark_frame = use_palette && dark;
+  DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark_frame,
+                        sizeof(dark_frame));
+  // Explicit colors also work when the app and system themes differ. Reset
+  // them for high contrast so the user's accessibility palette takes priority.
+  COLORREF caption = kDefaultColor;
+  COLORREF text = kDefaultColor;
+  if (use_palette) {
+    caption = dark ? RGB(16, 23, 34) : RGB(243, 246, 251);
+    text = dark ? RGB(238, 242, 250) : RGB(22, 33, 50);
+  }
+  DwmSetWindowAttribute(window, kCaptionColor, &caption, sizeof(caption));
+  DwmSetWindowAttribute(window, kTextColor, &text, sizeof(text));
 }

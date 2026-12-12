@@ -301,7 +301,10 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
             if (error.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: Text(error, style: compact.copyWith(color: red)),
+                child: Text(
+                  error,
+                  style: context.fl.compact.copyWith(color: context.fl.danger),
+                ),
               ),
             if (dual)
               Row(
@@ -326,7 +329,7 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
                   ),
                 ],
               ),
-              const Text('移出名单后，下次新连接会按当前解密范围重试。', style: compact),
+              Text('移出名单后，下次新连接会按当前解密范围重试。', style: context.fl.compact),
               if (direct.isNotEmpty)
                 entries(
                   direct,
@@ -335,7 +338,7 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
                     title: Text(r['host'], style: mono),
                     subtitle: Text(
                       '${_bypassLabels[r['reason']] ?? r['reason']}\n${_tlsTime(r['since'])}',
-                      style: compact,
+                      style: context.fl.compact,
                     ),
                     trailing: TextButton(
                       onPressed: busy ? null : () => retry(r['host']),
@@ -348,18 +351,21 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
               Text('最近诊断 · ${diagnostics.length}'),
               space,
               if (diagnostics.isEmpty)
-                const Text('还没有 TLS 记录。启动代理并打开抓包后，请在测试应用里新建连接。', style: compact)
+                Text(
+                  '还没有 TLS 记录。启动代理并打开抓包后，请在测试应用里新建连接。',
+                  style: context.fl.compact,
+                )
               else
                 entries(diagnostics, (r) {
                   final color = switch (r['code']) {
-                    'decrypted' => mint,
+                    'decrypted' => context.fl.primary,
                     'client_rejected' ||
                     'client_handshake' ||
                     'issue_failed' ||
                     'origin_cert' ||
                     'origin_rejected' ||
-                    'origin_failed' => red,
-                    _ => muted,
+                    'origin_failed' => context.fl.danger,
+                    _ => context.fl.muted,
                   };
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 10),
@@ -372,12 +378,12 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(r['host'] ?? '—', style: mono),
-                            Text(_tlsTime(r['at']), style: compact),
+                            Text(_tlsTime(r['at']), style: context.fl.compact),
                           ],
                         ),
                         Text(
                           r['reason'] ?? '',
-                          style: compact.copyWith(color: color),
+                          style: context.fl.compact.copyWith(color: color),
                         ),
                       ],
                     ),
@@ -388,13 +394,16 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 title: Text('服务端证书 · ${certs.length}'),
-                subtitle: const Text(
+                subtitle: Text(
                   '高级选项，仅用于自有测试服务。常规抓包无需导入。',
-                  style: compact,
+                  style: context.fl.compact,
                 ),
                 expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text('仅在本次内核运行期间使用。匹配域名时优先出示导入的证书。', style: compact),
+                  Text(
+                    '仅在本次内核运行期间使用。匹配域名时优先出示导入的证书。',
+                    style: context.fl.compact,
+                  ),
                   if (certs.isNotEmpty)
                     entries(
                       certs,
@@ -406,12 +415,15 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
                         ),
                         subtitle: Text(
                           '${r['issuer']}  ·  ${_tlsTime(r['notAfter'], dateOnly: true)} 到期\nSHA-256  ${r['id']}',
-                          style: compact,
+                          style: context.fl.compact,
                         ),
                         trailing: IconButton(
                           tooltip: '移除服务端证书',
                           onPressed: busy ? null : () => removeCert(r),
-                          icon: const Icon(Icons.delete_outline, color: red),
+                          icon: Icon(
+                            Icons.delete_outline,
+                            color: context.fl.danger,
+                          ),
                         ),
                       ),
                     ),
@@ -454,7 +466,9 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
                   ? '已启用 · 对新连接生效'
                   : '已暂停 · 启动代理并抓包后生效'
             : '关闭时，HTTPS 保持加密。',
-        style: compact.copyWith(color: enabled && capturing ? mint : muted),
+        style: context.fl.compact.copyWith(
+          color: enabled && capturing ? context.fl.primary : context.fl.muted,
+        ),
       ),
     ),
     divider,
@@ -463,7 +477,7 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
       title: const Text('解密范围'),
       subtitle: Text(
         config == null ? '—' : _scopeSummary(config!),
-        style: compact,
+        style: context.fl.compact,
         maxLines: 3,
         overflow: TextOverflow.ellipsis,
       ),
@@ -478,11 +492,11 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
         'all' => '全局抓包',
         'scope' => '指定抓包',
         _ => '未抓包',
-      }, style: compact),
+      }, style: context.fl.compact),
       trailing: const Icon(Icons.chevron_right),
       onTap: busy ? null : widget.onCapture,
     ),
-    const Text('仅解密同时符合抓包与解密范围的连接。内核退出后保留范围，解密开关恢复关闭。', style: compact),
+    Text('仅解密同时符合抓包与解密范围的连接。内核退出后保留范围，解密开关恢复关闭。', style: context.fl.compact),
   ]);
 
   Widget trust() {
@@ -491,7 +505,7 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
       return box([
         const Text('本机根证书'),
         space,
-        Text(busy ? '正在检测…' : '状态未知，请刷新检测。', style: compact),
+        Text(busy ? '正在检测…' : '状态未知，请刷新检测。', style: context.fl.compact),
       ]);
     }
     final trusted = current['trusted'] == true;
@@ -512,27 +526,29 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
           const Text('本机根证书'),
           Text(
             label,
-            style: compact.copyWith(color: trusted && valid ? mint : red),
+            style: context.fl.compact.copyWith(
+              color: trusted && valid ? context.fl.primary : context.fl.danger,
+            ),
           ),
         ],
       ),
       space,
       Text(
         '${current['name']} · ${_tlsTime(current['notAfter'], dateOnly: true)} 到期',
-        style: compact,
+        style: context.fl.compact,
       ),
       space,
-      const Text('SHA-256 指纹', style: compact),
+      Text('SHA-256 指纹', style: context.fl.compact),
       SelectableText(current['sha256'], style: mono),
       if ((current['oldCount'] ?? 0) > 0)
         Text(
           '另有 ${current['oldCount']} 张同名证书。请核对上方指纹。',
-          style: compact.copyWith(color: cyan),
+          style: context.fl.compact.copyWith(color: context.fl.secondary),
         ),
       space,
       if ((current['detail'] ?? '').isNotEmpty)
-        Text(current['detail'], style: compact),
-      const Text('目标应用也需信任此证书。使用独立证书库的应用可能仍会拒绝连接。', style: compact),
+        Text(current['detail'], style: context.fl.compact),
+      Text('目标应用也需信任此证书。使用独立证书库的应用可能仍会拒绝连接。', style: context.fl.compact),
       space,
       Wrap(
         spacing: 10,
@@ -650,9 +666,9 @@ class _ScopeDialogState extends State<_ScopeDialog> {
               },
             ),
             space,
-            const Text(
+            Text(
               '每行一个域名或 IP，也可用逗号分隔。*.example.test 包含根域名和各级子域名。',
-              style: compact,
+              style: context.fl.compact,
             ),
           ],
         ],

@@ -14,9 +14,9 @@ extension _Devices on _Desk {
     else if (Platform.isWindows) ...[
       box([
         heading('同一局域网'),
-        const Text(
+        Text(
           '在电脑上生成二维码，打开手机的 FlowLens 设备联动页扫码。二维码两分钟内有效。',
-          style: compact,
+          style: context.fl.compact,
         ),
         space,
         FilledButton.icon(
@@ -27,9 +27,9 @@ extension _Devices on _Desk {
       ]),
       box([
         heading('USB 调试'),
-        const Text(
+        Text(
           '连接已授权的 Android 设备，在手机端开启 USB 联动。需要 Android SDK Platform Tools。',
-          style: compact,
+          style: context.fl.compact,
         ),
         space,
         OutlinedButton.icon(
@@ -41,9 +41,9 @@ extension _Devices on _Desk {
     ] else ...[
       box([
         heading('连接电脑'),
-        const Text(
+        Text(
           '电脑可查看本机调试数据、重发请求、编辑规则和处理断点。授权持续 30 分钟，可随时关闭。只连接自己的设备。',
-          style: compact,
+          style: context.fl.compact,
         ),
         space,
         if (status['paired'] == true)
@@ -66,7 +66,7 @@ extension _Devices on _Desk {
         ],
       ]),
     ],
-    const Text('手机独立代理和记录流量。电脑只连接调试会话，手机证书、订阅和插件管理权限不共享。', style: compact),
+    Text('手机独立代理和记录流量。电脑只连接调试会话，手机证书、订阅和插件管理权限不共享。', style: context.fl.compact),
   ]);
   Future<void> pairDevice(Gateway other) async {
     try {
@@ -238,7 +238,7 @@ extension _Devices on _Desk {
           title: const Text('USB 配对码'),
           content: SelectableText(
             v['code'],
-            style: mono.copyWith(color: mint, fontSize: 24),
+            style: mono.copyWith(color: context.fl.primary, fontSize: 24),
           ),
           actions: [
             TextButton(
@@ -310,7 +310,7 @@ extension _Devices on _Desk {
       view = 0;
       status = {};
     });
-    selectPage(2);
+    selectPage(dashboardPage);
   }
 }
 
