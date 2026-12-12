@@ -1,5 +1,3 @@
-//go:build windows
-
 package engine
 
 import (
@@ -12,11 +10,13 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/tunnel"
 )
 
 func TestTLSOwner(t *testing.T) {
@@ -34,7 +34,7 @@ func TestTLSOwner(t *testing.T) {
 
 // Use the real transparent listener, a loopback HTTPS server and two distinct
 // trust stores. Only the Android socket attribution is simulated.
-func testAndroidClientTrust(t *testing.T, e *Engine, api apiFunc, dst string, upstream *x509.CertPool) {
+func testAndroidClientTrust(t *testing.T, e *Engine, api func(string, string, string, int) string, dst string, upstream *x509.CertPool) {
 	const trusted = "dev.example.browser"
 	const rejected = "dev.example.native"
 	const bypass = "/api/tun/decrypt-bypass"
@@ -54,8 +54,9 @@ func testAndroidClientTrust(t *testing.T, e *Engine, api apiFunc, dst string, up
 	debug.AddCert(e.app.Engine.CA().GetCA())
 	run := func(app, want string, trust *x509.CertPool) {
 		t.Helper()
-		md := &C.Metadata{Type: C.TUN, NetWork: C.TCP, Process: app, SniffHost: "localhost", DstIP: addr.Addr(), DstPort: addr.Port()}
-		src := source{androidTun: true, md: md, id: e.history.next.Add(1), endpoint: "192.0.2.8:24012", diag: &e.diagnostics}
+		md := &C.Metadata{Type: C.TUN, NetWork: C.TCP, SrcIP: netip.MustParseAddr("192.0.2.8"), SrcPort: 24012,
+			Process: app, SniffHost: "localhost", DstIP: addr.Addr(), DstPort: addr.Port()}
+		previousID := e.history.next.Load()
 		conn, ingress := net.Pipe()
 		defer conn.Close()
 		conn.SetDeadline(time.Now().Add(6 * time.Second))
@@ -63,6 +64,14 @@ func testAndroidClientTrust(t *testing.T, e *Engine, api apiFunc, dst string, up
 		go func() {
 			defer close(done)
 			defer ingress.Close()
+			if runtime.GOOS == "android" {
+				if !e.inspect(ingress, md, tunnel.Proxies()["DIRECT"], nil) {
+					t.Error("Android did not capture the selected host")
+				}
+				return
+			}
+			// Desktop tests supply the Android attribution flag at the listener boundary.
+			src := source{androidTun: true, md: md, id: e.history.next.Add(1), endpoint: "192.0.2.8:24012", diag: &e.diagnostics}
 			e.app.Engine.Listener().ServeTransparent(incoming{ingress, src, endpoint(dst)})
 		}()
 		client := tls.Client(conn, &tls.Config{RootCAs: trust, ServerName: "localhost", NextProtos: []string{"http/1.1"}})
@@ -96,8 +105,11 @@ func testAndroidClientTrust(t *testing.T, e *Engine, api apiFunc, dst string, up
 			t.Fatal("transparent connection is still running")
 		}
 		rows := e.diagnosticsList().([]tlsDiagnostic)
-		process, _ := src.ProcsTLSOwner()
-		if len(rows) == 0 || rows[0].route != src.id || rows[0].Code != want || rows[0].Process != process || rows[0].Host != host {
+		process := app
+		if strings.HasPrefix(app, "UID ") {
+			process = ""
+		}
+		if len(rows) == 0 || rows[0].route <= previousID || rows[0].Code != want || rows[0].Process != process || rows[0].Host != host {
 			t.Fatalf("expected %s for %s, got %+v", want, app, rows)
 		}
 	}

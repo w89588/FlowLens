@@ -11,6 +11,26 @@ import (
 	"testing"
 )
 
+const editorFixture = `mode: rule
+mixed-port: 9090
+external-controller: 127.0.0.1:9999
+tun: {enable: true}
+dns:
+  enable: false
+  listen: 127.0.0.1:8053
+  nameserver: ["https://dns.example/dns-query?api=fixture-secret"]
+  use-hosts: false
+proxies:
+  - {name: P1, type: http, server: proxy.test, port: 443, username: fixture-secret-user, password: fixture-secret-value, tls: true}
+proxy-groups:
+  - {name: S1, type: select, proxies: [P1, DIRECT], hidden: true, icon: https://cdn.test/fixture-secret.png}
+  - {name: S2, type: select, proxies: [S1, DIRECT]}
+rules:
+  - GEOIP,PRIVATE,S1,no-resolve
+  - AND,((NETWORK,TCP),(DOMAIN-SUFFIX,test)),S1
+  - MATCH,S2
+`
+
 func TestMihomoLocalNodes(t *testing.T) {
 	before := slices.Clone(config.GetProxyNameList())
 	defer config.SetProxyNameList(before)
