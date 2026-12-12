@@ -167,7 +167,7 @@ extension _WindowControls on _Desk {
               'tun',
               '虚拟网卡 TUN',
               Platform.isWindows
-                  ? '接管 TCP 和 UDP。请先安装可选的 TUN 服务，或以管理员身份启动。'
+                  ? '接管 TCP 和 UDP。在“设置 → TUN 系统服务”中安装服务，或以管理员身份启动。'
                   : '使用系统 VPN，需在手机上确认授权。',
             ),
           ])

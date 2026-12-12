@@ -4,16 +4,12 @@ package winservice
 
 import (
 	"errors"
-	"fmt"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/svc"
-	"golang.org/x/sys/windows/svc/mgr"
 )
 
 const (
@@ -31,21 +27,9 @@ func trustedPrincipal(sid string) bool {
 	return sid == "S-1-5-18" || sid == "S-1-5-32-544" || sid == trustedInstaller
 }
 
-func secureFile(path string) error {
-	raw, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return err
-	}
-	attr, err := windows.GetFileAttributes(raw)
-	if err != nil {
-		return err
-	}
-	if attr&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+func secureACL(sd *windows.SECURITY_DESCRIPTOR, writeMask windows.ACCESS_MASK) error {
+	if sd == nil {
 		return errUnsafe
-	}
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
-	if err != nil {
-		return err
 	}
 	owner, _, err := sd.Owner()
 	if err != nil || owner == nil || !trustedPrincipal(owner.String()) {
@@ -55,9 +39,7 @@ func secureFile(path string) error {
 	if err != nil || acl == nil {
 		return errUnsafe
 	}
-	const mutable = windows.WRITE_DAC | windows.WRITE_OWNER | windows.DELETE | windows.FILE_WRITE_DATA |
-		windows.FILE_APPEND_DATA | windows.FILE_WRITE_ATTRIBUTES | windows.FILE_WRITE_EA |
-		0x40 /* FILE_DELETE_CHILD */ | windows.GENERIC_ALL | windows.GENERIC_WRITE
+	mutable := writeMask | windows.WRITE_DAC | windows.WRITE_OWNER | windows.DELETE | windows.GENERIC_ALL | windows.GENERIC_WRITE
 	for i := uint32(0); i < uint32(acl.AceCount); i++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(acl, i, &ace); err != nil {
@@ -79,24 +61,6 @@ func secureFile(path string) error {
 	return nil
 }
 
-func trustedDirectory(expected string) (string, error) {
-	base, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFilesX64, 0)
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(base, "Procs")
-	actual, err := os.Executable()
-	if err != nil || !strings.EqualFold(filepath.Clean(actual), filepath.Join(dir, expected)) {
-		return "", errIdentity
-	}
-	for _, path := range []string{dir, filepath.Join(dir, serviceBinary), filepath.Join(dir, clientBinary)} {
-		if err := secureFile(path); err != nil {
-			return "", err
-		}
-	}
-	return dir, nil
-}
-
 func tokenOwner(t windows.Token) (string, error) {
 	user, err := t.GetTokenUser()
 	if err != nil {
@@ -107,7 +71,7 @@ func tokenOwner(t windows.Token) (string, error) {
 
 func userSID(s string) bool {
 	sid, err := windows.StringToSid(s)
-	return err == nil && sid.String() == s && (strings.HasPrefix(s, "S-1-5-21-") || strings.HasPrefix(s, "S-1-12-1-"))
+	return err == nil && sid.String() == s && strings.Count(s, "-") == 7 && (strings.HasPrefix(s, "S-1-5-21-") || strings.HasPrefix(s, "S-1-12-1-"))
 }
 
 func pipeACL(owner string) (string, error) {
@@ -158,34 +122,7 @@ func verifyClient(c net.Conn, owner, dir string) error {
 	if !strings.EqualFold(windows.UTF16ToString(path[:n]), want) {
 		return errIdentity
 	}
-	if err := secureFile(dir); err != nil {
-		return err
-	}
-	return secureFile(want)
-}
-
-// Query-only SCM rights suffice for a non-elevated desktop process.
-func ServicePID() (uint32, error) {
-	scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
-	if err != nil {
-		return 0, err
-	}
-	defer windows.CloseServiceHandle(scm)
-	name, _ := windows.UTF16PtrFromString(Name)
-	h, err := windows.OpenService(scm, name, windows.SERVICE_QUERY_STATUS)
-	if err != nil {
-		return 0, err
-	}
-	service := mgr.Service{Handle: h, Name: Name}
-	defer service.Close()
-	status, err := service.Query()
-	if err != nil {
-		return 0, err
-	}
-	if status.State != svc.Running || status.ProcessId == 0 {
-		return 0, fmt.Errorf("%s 服务未运行", Name)
-	}
-	return status.ProcessId, nil
+	return checkRuntimeIntegrity(dir)
 }
 
 func verifyServer(c net.Conn) error {

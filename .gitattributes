@@ -9,3 +9,6 @@
 *.ico binary
 *.png binary
 *.jar binary
+# Preserve upstream Inno Setup files byte for byte, including CRLF.
+scripts/languages/ChineseSimplified.isl -text whitespace=cr-at-eol
+LICENSES/InnoSetup.txt -text whitespace=cr-at-eol

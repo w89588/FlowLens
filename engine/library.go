@@ -13,6 +13,7 @@ import (
 
 type libraryRequest struct {
 	Action, Revision, ID, Other, Name, YAML, URL, Snapshot string
+	Format                                                 string
 	Auto                                                   bool
 }
 
@@ -80,6 +81,9 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 	if r.Revision != l.Revision {
 		return nil, staleLibrary
 	}
+	if r.Action == "file-check" {
+		return inspectProfileDocument(r)
+	}
 	x := l.find(r.ID)
 	creating := r.Action == "create" || r.Action == "merge" || r.Action == "clone"
 	if x == nil && r.Action != "create" {
@@ -139,6 +143,14 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 		// Independent scene. Do not schedule a second automatic download by default.
 		p.Auto = false
 	case "create":
+		if r.Format != "" {
+			var err error
+			p, err = profileDocument(r)
+			if err != nil {
+				return nil, err
+			}
+			break
+		}
 		endpoint := strings.TrimSpace(r.URL)
 		if (endpoint == "") == (strings.TrimSpace(r.YAML) == "") {
 			return nil, errors.New("请选择 YAML 或 HTTPS 订阅之一")
@@ -205,11 +217,16 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 	}
 
 	active := e.profile
+	created := ""
 	if creating {
 		if err := validateLibraryProfile(p); err != nil {
 			return nil, err
 		}
-		l.Entries = append(l.Entries, libraryEntry{ID: token()[:24], Name: r.Name, Updated: time.Now().UnixMilli(), Saved: &p, Sources: sources})
+		if ctx.Err() != nil {
+			return nil, errors.New("操作已取消，未保存配置")
+		}
+		created = token()[:24]
+		l.Entries = append(l.Entries, libraryEntry{ID: created, Name: r.Name, Updated: time.Now().UnixMilli(), Saved: &p, Sources: sources})
 	} else if reason != "" {
 		old := x.profile(active)
 		x.Schedule = subscriptionSchedule{}
@@ -248,5 +265,9 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 		return nil, err
 	}
 	e.profile = active
-	return e.libraryView(!creating && reason != "" && x.ID == l.Active), nil
+	result := e.libraryView(!creating && reason != "" && x.ID == l.Active)
+	if created != "" {
+		result["createdID"] = created
+	}
+	return result, nil
 }

@@ -135,6 +135,9 @@ func (e *Engine) switchEntry(next string) error {
 		return errors.New("请先启动代理")
 	}
 	if next == "tun" {
+		if e.managingService {
+			return errors.New("正在管理 TUN 服务，请稍后再切换")
+		}
 		if err := checkTunAccess(); err != nil {
 			return err
 		}

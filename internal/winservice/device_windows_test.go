@@ -16,7 +16,7 @@ import (
 const account = "S-1-5-21-123-456-789-1001"
 
 func TestTunBrokerIdentity(t *testing.T) {
-	const exe = `C:\Program Files\Procs\procs-service.exe`
+	const exe = testService
 	cmd := syscall.EscapeArg(exe) + " serve " + account
 	if !isOurService(cmd, exe) {
 		t.Fatal("did not recognise registered executable")
@@ -30,7 +30,7 @@ func TestTunBrokerIdentity(t *testing.T) {
 	if err != nil || !strings.Contains(acl, account) || !strings.Contains(acl, "(D;;GA;;;NU)") || strings.Contains(acl, ";;;WD") {
 		t.Fatal("bad pipe permissions")
 	}
-	for _, sid := range []string{"", "S-1-5-18", "S-1-5-32-544", "S-1-1-0", account + ")(A;;GA;;;WD"} {
+	for _, sid := range []string{"", "S-1-5-18", "S-1-5-32-544", "S-1-1-0", "S-1-5-21-123", "S-1-12-1-12", account + ")(A;;GA;;;WD"} {
 		if _, err := pipeACL(sid); err == nil {
 			t.Fatal("unsafe trustee")
 		}

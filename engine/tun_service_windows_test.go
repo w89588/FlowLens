@@ -1,0 +1,98 @@
+package engine
+
+import (
+	"errors"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/metacubex/mihomo/listener/mixed"
+	"github.com/metacubex/mihomo/listener/sing_tun"
+	"github.com/mintfog/sniffy/procs/internal/winservice"
+)
+
+func TestTunServiceLocalConsent(t *testing.T) {
+	e := &Engine{}
+	for _, m := range []string{"GET", "POST"} {
+		w := httptest.NewRecorder()
+		e.dispatch(w, httptest.NewRequest(m, "/procs/tun-service", nil), true)
+		if w.Code != 403 {
+			t.Fatal("paired request allowed", m, w.Code)
+		}
+	}
+	status := winservice.Status{Manageable: true}
+	inspect := func() winservice.Status { return status }
+	var calls []string
+	api := func(method, body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		e.handleTunService(w, httptest.NewRequest(method, "/procs/tun-service", strings.NewReader(body)), inspect, func(a string) error {
+			calls = append(calls, a)
+			return nil
+		})
+		return w
+	}
+	if w := api("GET", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"manageable":true`) {
+		t.Fatal(w)
+	}
+	if w := api("DELETE", ""); w.Code != 405 {
+		t.Fatal(w)
+	}
+	const install = `{"action":"install","confirm":true}`
+	const repair = `{"action":"repair","confirm":true}`
+	const remove = `{"action":"uninstall","confirm":true}`
+	for _, body := range []string{"", `{"action":"install"}`, `{"action":"stop","confirm":true}`, `{"action":"install","confirm":true,"path":"D:"}`,
+		install + "{}", install + strings.Repeat(" ", 1024), repair, remove} {
+		if w := api("POST", body); w.Code != 400 {
+			t.Fatal(w)
+		}
+	}
+	status = winservice.Status{Message: "不可管理"}
+	if w := api("POST", install); w.Code != 400 {
+		t.Fatal(w)
+	}
+	status.Manageable = true
+	e.platform.tun = &sing_tun.Listener{}
+	if w := api("POST", install); w.Code != 400 || len(calls) != 0 {
+		t.Fatal(w, calls)
+	}
+	e.platform.tun = nil
+	if w := api("POST", install); w.Code != 200 {
+		t.Fatal(w)
+	}
+	status.Installed = true
+	if w := api("POST", install); w.Code != 400 {
+		t.Fatal(w)
+	}
+	for _, body := range []string{repair, remove} {
+		if w := api("POST", body); w.Code != 200 {
+			t.Fatal(w)
+		}
+	}
+	if strings.Join(calls, ",") != "install,repair,uninstall" {
+		t.Fatal(calls)
+	}
+}
+
+func TestTunServiceActionLeavesSystemProxyAlone(t *testing.T) {
+	e := &Engine{listener: &mixed.Listener{}}
+	e.platform.system = true
+	inspect := func() winservice.Status { return winservice.Status{Manageable: true} }
+	cancelled := errors.New("cancelled")
+	err := e.manageTunService("install", inspect, func(action string) error {
+		if !e.mu.TryLock() {
+			t.Fatal("engine held while waiting for UAC")
+		}
+		err := e.switchEntry("tun")
+		e.mu.Unlock()
+		if err == nil || !strings.Contains(err.Error(), "正在管理") || !e.platform.system {
+			t.Fatalf("TUN entry not guarded: %v", err)
+		}
+		if e.manageTunService("install", inspect, nil) == nil {
+			t.Fatal("parallel service change")
+		}
+		return cancelled
+	})
+	if !errors.Is(err, cancelled) || e.managingService || !e.platform.system {
+		t.Fatalf("bad state after cancellation %v", err)
+	}
+}

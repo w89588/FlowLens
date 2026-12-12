@@ -27,8 +27,13 @@ void main() {
         expect(status['https']['enabled'], false);
         expect(status['preferredPort'], 17891);
         expect(status['startup'], isA<bool>());
-        expect((await g.read('/procs/report'))['version'], '0.11.0');
+        expect((await g.read('/procs/report'))['version'], '0.12.0');
         expect((await g.read('/procs/app-update'))['stage'], 'idle');
+        final broker = await g.read('/procs/tun-service');
+        expect(broker['tun'], isFalse);
+        expect(broker['busy'], isFalse);
+        expect(broker['service']['manageable'], isFalse);
+        expect(broker['service']['message'], contains('便携版'));
         expect(
           (await g.liveEvents().first.timeout(
             const Duration(seconds: 5),
@@ -184,7 +189,27 @@ rules:
           'file': base64Encode(backup),
         });
         expect((await g.read('/procs/config'))['mode'], 'direct');
+        final library = await g.read('/procs/library');
+        final file = {
+          'revision': library['revision'],
+          'format': 'json',
+          'yaml': '{"mode":"rule","rules":["MATCH,DIRECT"]}',
+        };
+        final summary = await g.post('/procs/library', {
+          ...file,
+          'action': 'file-check',
+        });
+        expect(summary['rules'], 1);
+        final added = await g.post('/procs/library', {
+          ...file,
+          'action': 'create',
+          'name': '本机文件测试',
+        });
+        expect(added['active'], library['active']);
+        expect(added['createdID'], isNotEmpty);
+        expect(added['applied'], isFalse);
         final log = jsonEncode(await g.read('/procs/report'));
+        expect(log, isNot(contains('本机文件测试')));
         expect(log, isNot(contains('a.test')));
         expect(log, isNot(contains('only-in-temporary-test')));
         final ca = await g.caStatus();
@@ -231,6 +256,9 @@ rules:
         });
         expect(persistedBook['requests'].single['name'], '列表');
         expect(persistedBook['environments'].single['name'], '本地测试');
+        final stored = await restarted.read('/procs/library');
+        expect(stored['entries'].last['name'], '本机文件测试');
+        expect(stored['entries'].last['id'], isNot(stored['active']));
         final current = await restarted.read('/procs/config');
         expect(current['mode'], 'direct');
         expect(current['dns']['nameserver'], ['223.5.5.5']);
@@ -272,6 +300,7 @@ rules:
         'profile',
         'config',
         'library',
+        'tun-service',
         'report',
         'backup',
         'app-update',

@@ -110,7 +110,16 @@ func isOurService(path, exe string) bool {
 	return userSID(path[i+1:])
 }
 
-func waitState(service *mgr.Service, want svc.State) error {
+type registeredService interface {
+	Config() (mgr.Config, error)
+	UpdateConfig(mgr.Config) error
+	Query() (svc.Status, error)
+	Control(svc.Cmd) (svc.Status, error)
+	Start(...string) error
+	Delete() error
+}
+
+func waitState(service registeredService, want svc.State) error {
 	end := time.Now().Add(20 * time.Second)
 	for time.Now().Before(end) {
 		status, err := service.Query()
@@ -125,10 +134,10 @@ func waitState(service *mgr.Service, want svc.State) error {
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
-	return errors.New("等待 Windows TUN 服务状态超时")
+	return errTimeout
 }
 
-func stopService(service *mgr.Service) error {
+func stopService(service registeredService) error {
 	state, err := service.Query()
 	if err != nil {
 		return err
@@ -145,9 +154,9 @@ func stopService(service *mgr.Service) error {
 	return waitState(service, svc.Stopped)
 }
 
-// Manage is invoked by the elevated installer, never from the background IPC.
+// Manage runs only in the protected elevated helper, never in the broker IPC.
 func Manage(action string) error {
-	if action != "install" && action != "uninstall" && action != "stop" {
+	if !validAction(action) && action != "stop" {
 		return errIdentity
 	}
 	token := windows.GetCurrentProcessToken()
@@ -163,7 +172,7 @@ func Manage(action string) error {
 	if err != nil {
 		return err
 	}
-	if action == "install" && !userSID(owner) {
+	if (action == "install" || action == "repair") && !userSID(owner) {
 		return errors.New("请在交互 Windows 账户下安装")
 	}
 	m, err := mgr.Connect()
@@ -177,58 +186,82 @@ func Manage(action string) error {
 		return err
 	}
 	conf := mgr.Config{DisplayName: "Procs TUN", Description: "仅为已授权的 Procs 内核打开本机虚拟网卡，断开后释放。", StartType: mgr.StartAutomatic, ServiceType: windows.SERVICE_WIN32_OWN_PROCESS, ErrorControl: mgr.ErrorNormal}
-	var old mgr.Config
-	if created {
-		if action != "install" {
-			return nil
-		}
-		existing, err = m.CreateService(Name, exe, conf, "serve", owner)
-		if err != nil {
-			return err
-		}
+	if !created {
 		defer existing.Close()
-	} else {
-		defer existing.Close()
-		old, err = existing.Config()
-		if err != nil {
-			return err
-		}
-		if !isOurService(old.BinaryPathName, exe) || old.ServiceType != windows.SERVICE_WIN32_OWN_PROCESS || !strings.EqualFold(old.ServiceStartName, "LocalSystem") {
-			return errIdentity
-		}
-		if err := stopService(existing); err != nil {
-			return err
-		}
-		if action == "uninstall" {
-			return existing.Delete()
-		}
-		if action == "stop" {
-			return nil
-		}
-		conf.BinaryPathName = syscall.EscapeArg(exe) + " serve " + owner
-		if err := existing.UpdateConfig(conf); err != nil {
-			return err
-		}
+		return manageExisting(existing, action, exe, owner, conf)
 	}
-	if err = existing.Start(); err == nil {
-		err = waitState(existing, svc.Running)
+	if action == "repair" {
+		return errIdentity
 	}
+	if action != "install" {
+		return nil
+	}
+	existing, err = m.CreateService(Name, exe, conf, "serve", owner)
 	if err != nil {
-		if created {
-			_ = existing.Delete()
-		} else {
-			_ = existing.UpdateConfig(old)
+		return err
+	}
+	defer existing.Close()
+	if err = startService(existing); err != nil {
+		if existing.Delete() != nil {
+			return errors.Join(errRollback, err)
 		}
 	}
 	return err
 }
 
-func CheckAvailable() error {
-	if _, err := ServicePID(); err != nil {
-		return errors.New("请通过安装包启用 Procs TUN 服务，或以管理员身份打开 Procs")
+func startService(service registeredService) error {
+	if err := service.Start(); err != nil {
+		return err
 	}
-	if _, err := trustedDirectory(clientBinary); err != nil {
-		return errors.New("TUN 服务仅授权 Program Files 下完整安装的 Procs，请重新安装或以管理员身份运行")
+	return waitState(service, svc.Running)
+}
+
+var errRollback = errors.New("操作失败，无法完全恢复原服务状态，请检查 Windows 服务或使用安装程序修复")
+
+func manageExisting(service registeredService, action, exe, owner string, conf mgr.Config) error {
+	old, err := service.Config()
+	if err != nil {
+		return err
+	}
+	if !validRegistration(old, exe) || (!validAction(action) && action != "stop") {
+		return errIdentity
+	}
+	if (action == "install" || action == "repair") && !userSID(owner) {
+		return errIdentity
+	}
+	state, err := service.Query()
+	if err != nil {
+		return err
+	}
+	if err = stopService(service); err != nil {
+		return err
+	}
+	switch action {
+	case "uninstall":
+		return service.Delete()
+	case "stop":
+		return nil
+	}
+	// UpdateConfig can fail after changing only some SCM fields. Restore the
+	// validated prior command and account even if the update itself failed.
+	conf.BinaryPathName = syscall.EscapeArg(exe) + " serve " + owner
+	if err = service.UpdateConfig(conf); err == nil {
+		err = startService(service)
+	}
+	if err == nil {
+		return nil
+	}
+	if stopService(service) != nil || service.UpdateConfig(old) != nil ||
+		state.State == svc.Running && startService(service) != nil {
+		return errors.Join(errRollback, err)
+	}
+	return err
+}
+
+func CheckAvailable() error {
+	s := Inspect()
+	if !s.Running || !s.Authorized {
+		return errors.New(s.Message)
 	}
 	return nil
 }

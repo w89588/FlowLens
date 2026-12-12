@@ -1,7 +1,7 @@
 name: procs
 description: "Procs network workbench"
 publish_to: 'none'
-version: 0.11.0+11
+version: 0.12.0+12
 
 environment:
   sdk: ^3.14.0

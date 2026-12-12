@@ -4,6 +4,7 @@
 #include "resident_tray.h"
 
 #include <commdlg.h>
+#include <shlobj.h>
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 #include "utils.h"
@@ -11,6 +12,26 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+// Registry data identifies the installed desktop only. Never launch a core
+// from a path supplied by the registry, a profile, or the working directory.
+bool IsInstalledDesktop() {
+  std::wstring app(32768, L'\0');
+  const DWORD n = GetModuleFileNameW(nullptr, app.data(),
+                                     static_cast<DWORD>(app.size()));
+  if (n == 0 || n >= app.size()) return false;
+  app.resize(n);
+  std::wstring dir(32768, L'\0');
+  DWORD bytes = static_cast<DWORD>(dir.size() * sizeof(wchar_t));
+  if (RegGetValueW(HKEY_LOCAL_MACHINE, L"Software\\Procs", L"InstallDir",
+                   RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr,
+                   dir.data(), &bytes) != ERROR_SUCCESS) return false;
+  dir.resize(wcslen(dir.c_str()));
+  dir += L"\\procs.exe";
+  return CompareStringOrdinal(app.c_str(), -1, dir.c_str(), -1, TRUE) == CSTR_EQUAL;
+}
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -40,6 +61,22 @@ bool FlutterWindow::OnCreate() {
       &flutter::StandardMethodCodec::GetInstance());
   files.SetMethodCallHandler(
       [this](const auto& call, auto result) {
+        if (call.method_name() == "runtimeDirectory") {
+          if (!IsInstalledDesktop()) {
+            result->Success();
+            return;
+          }
+          PWSTR base = nullptr;
+          if (FAILED(SHGetKnownFolderPath(FOLDERID_ProgramFilesX64, 0,
+                                          nullptr, &base))) {
+            result->Error("runtime", "Cannot locate Program Files");
+            return;
+          }
+          const auto path = std::wstring(base) + L"\\Procs Runtime";
+          CoTaskMemFree(base);
+          result->Success(flutter::EncodableValue(Utf8FromUtf16(path.c_str())));
+          return;
+        }
         if (call.method_name() == "residentInit") {
           if (!tray_) {
             tray_ = std::make_unique<ResidentTray>(
@@ -69,7 +106,8 @@ bool FlutterWindow::OnCreate() {
         const bool pem = call.method_name() == "openPem";
         const bool backup = call.method_name() == "openBackup";
         const bool qr = call.method_name() == "openNodeQr";
-        if (!pem && !backup && !qr && call.method_name() != "openArchive") {
+        const bool profile = call.method_name() == "openProfile";
+        if (!pem && !backup && !qr && !profile && call.method_name() != "openArchive") {
           result->NotImplemented();
           return;
         }
@@ -79,13 +117,14 @@ bool FlutterWindow::OnCreate() {
         picker.hwndOwner = GetHandle();
         picker.lpstrFilter = pem
             ? L"PEM files (*.crt;*.pem;*.key;*.cer)\0*.crt;*.pem;*.key;*.cer\0All files\0*.*\0\0"
+            : profile ? L"Mihomo / Clash (*.yaml;*.yml;*.json)\0*.yaml;*.yml;*.json\0YAML (*.yaml;*.yml)\0*.yaml;*.yml\0JSON (*.json)\0*.json\0\0"
             : qr ? L"QR image (*.png;*.jpg;*.jpeg)\0*.png;*.jpg;*.jpeg\0\0"
             : backup ? L"Procs Backup (*.procs)\0*.procs\0\0"
                      : L"HTTP Archive (*.har)\0*.har\0All files\0*.*\0\0";
         picker.lpstrFile = buffer.data();
         picker.nMaxFile = static_cast<DWORD>(buffer.size());
         picker.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-        if (pem || backup || qr) picker.Flags |= OFN_DONTADDTORECENT;
+        if (pem || backup || qr || profile) picker.Flags |= OFN_DONTADDTORECENT;
         if (GetOpenFileNameW(&picker)) {
           result->Success(flutter::EncodableValue(Utf8FromUtf16(buffer.data())));
         } else if (CommDlgExtendedError() != 0) {

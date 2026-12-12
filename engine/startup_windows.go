@@ -3,7 +3,6 @@ package engine
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/mintfog/sniffy/procs/internal/winservice"
@@ -19,9 +18,12 @@ func startupCommand() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	exe := filepath.Join(filepath.Dir(p), "procs.exe")
-	if _, err = os.Stat(exe); err != nil {
-		return "", errors.New("未找到同目录的 Procs 主程序")
+	exe, err := winservice.DesktopExecutable(p)
+	if err != nil {
+		return "", err
+	}
+	if info, statErr := os.Stat(exe); statErr != nil || !info.Mode().IsRegular() {
+		return "", errors.New("未找到 Procs 主程序，请检查程序目录或修复安装")
 	}
 	return `"` + exe + `"`, nil
 }

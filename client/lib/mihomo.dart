@@ -320,6 +320,18 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
     await reload(discard: true);
   }
 
+  Future<void> importFile() async {
+    if (busy || widget.gateway.remote) return;
+    final changed = await _importProfileFile(
+      context,
+      widget.gateway,
+      hasDraft: draft.dirty,
+    );
+    if (!mounted || !changed) return;
+    await reload(discard: true);
+    if (mounted) await widget.onApplied();
+  }
+
   Future<void> source(bool subscription) async {
     if (draft.dirty &&
         !await widget.confirm(
@@ -478,7 +490,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                           : empty(
                               Icons.tune,
                               '暂时无法读取配置',
-                              '可以重新载入，也可以直接通过订阅或 YAML 修复配置。',
+                              '可以重新载入，也可以导入配置文件、订阅或粘贴 YAML。',
                               action: Wrap(
                                 alignment: WrapAlignment.center,
                                 children: [
@@ -576,6 +588,12 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
       icon: const Icon(Icons.add_link, size: 18),
       label: Text(cfg['subscription'] == true ? '更新订阅' : '导入订阅'),
     ),
+    if (!widget.gateway.remote)
+      OutlinedButton.icon(
+        onPressed: importFile,
+        icon: const Icon(Icons.file_open_outlined, size: 18),
+        label: const Text('导入文件'),
+      ),
     OutlinedButton.icon(
       onPressed: openLibrary,
       icon: const Icon(Icons.folder_open, size: 18),
@@ -596,7 +614,9 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
         builder: (c) => AlertDialog(
           scrollable: true,
           title: const Text('先导入代理节点'),
-          content: const Text('快速配置需要至少一个节点或节点提供方。可以手动添加本地节点、导入订阅或粘贴 YAML。'),
+          content: const Text(
+            '快速配置需要至少一个节点或节点提供方。可以手动添加本地节点、导入文件、导入订阅或粘贴 YAML。',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(c),
@@ -610,6 +630,11 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
               onPressed: () => Navigator.pop(c, 'yaml'),
               child: const Text('高级 YAML'),
             ),
+            if (!widget.gateway.remote)
+              TextButton(
+                onPressed: () => Navigator.pop(c, 'file'),
+                child: const Text('导入文件'),
+              ),
             FilledButton(
               onPressed: () => Navigator.pop(c, 'subscription'),
               child: const Text('导入订阅'),
@@ -621,6 +646,8 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
       if (choice == 'local') {
         await editNode();
         if (mounted && proxies.isNotEmpty) await quickSetup();
+      } else if (choice == 'file') {
+        await importFile();
       } else {
         await source(choice == 'subscription');
       }

@@ -78,6 +78,7 @@ type Engine struct {
 	listener                     *mixed.Listener
 	cancel                       context.CancelFunc
 	platform                     platformState
+	managingService              bool // guarded by mu, including TUN entry changes
 	pairing                      pairing
 	mcpToken                     atomic.Pointer[string]
 }
@@ -351,6 +352,9 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		return
 	}
 	switch path {
+	case "/procs/tun-service":
+		e.tunServiceAPI(w, r)
+		return
 	case "/procs/smart-routing":
 		e.smartAPI(w, r)
 		return

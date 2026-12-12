@@ -512,6 +512,18 @@ extension _Controls on _Desk {
     if (Platform.isWindows) ...residentSettings(),
     heading('备份与维护'),
     box([
+      if (Platform.isWindows && local != null && !local!.remote) ...[
+        ListTile(
+          leading: const Icon(Icons.admin_panel_settings_outlined),
+          title: const Text('TUN 系统服务'),
+          subtitle: const Text('查看服务状态，安装、修复或卸载服务', style: compact),
+          onTap: () => Navigator.push<void>(
+            context,
+            MaterialPageRoute(builder: (_) => TunServicePage(gateway: local!)),
+          ),
+        ),
+        const Divider(),
+      ],
       ListTile(
         leading: const Icon(Icons.dns_outlined),
         title: const Text('TUN 和地理数据库'),

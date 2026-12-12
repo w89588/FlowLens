@@ -3,8 +3,9 @@ part of 'main.dart';
 /// Profile names and history metadata only. The library API never returns YAML,
 /// URLs or saved credentials, including when viewing a snapshot.
 class LibraryPage extends StatefulWidget {
-  const LibraryPage({super.key, required this.gateway});
+  const LibraryPage({super.key, required this.gateway, this.hasDraft = false});
   final Gateway gateway;
+  final bool hasDraft;
   @override
   State<LibraryPage> createState() => _LibraryPageState();
 }
@@ -71,6 +72,24 @@ class _LibraryPageState extends State<LibraryPage> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> importFile() async {
+    if (busy || widget.gateway.remote) return;
+    final changed = await _importProfileFile(
+      context,
+      widget.gateway,
+      hasDraft: widget.hasDraft,
+      onSaved: (result) {
+        if (mounted) {
+          setState(() {
+            data = result;
+            issue = '';
+          });
+        }
+      },
+    );
+    if (mounted && changed) Navigator.pop(context, true);
   }
 
   Future<bool> confirm(
@@ -628,6 +647,12 @@ class _LibraryPageState extends State<LibraryPage> {
       appBar: AppBar(
         title: const Text('配置库'),
         actions: [
+          if (!widget.gateway.remote)
+            TextButton.icon(
+              onPressed: busy ? null : importFile,
+              icon: const Icon(Icons.file_open_outlined, size: 18),
+              label: const Text('导入文件'),
+            ),
           IconButton(
             onPressed: busy ? null : () => load(),
             tooltip: '刷新列表',

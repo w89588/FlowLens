@@ -92,7 +92,8 @@ if ($Target -ne 'android') {
     if (!$Inno) { $Inno = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" }
     if (Test-Path $Inno) {
         $digest = (Get-FileHash -LiteralPath $service -Algorithm SHA256).Hash
-        & $Inno /Qp "/DProcsVersion=$($release.Version)" "/DProcsBuild=$($release.Build)" "/DServiceDigest=$digest" "$PSScriptRoot\windows.iss"
+        $coreDigest = (Get-FileHash -LiteralPath "$dir\procs-core.exe" -Algorithm SHA256).Hash
+        & $Inno /Qp "/DCoreDigest=$coreDigest" "/DProcsVersion=$($release.Version)" "/DProcsBuild=$($release.Build)" "/DServiceDigest=$digest" "$PSScriptRoot\windows.iss"
         Assert-ProcsSuccess
     }
 }

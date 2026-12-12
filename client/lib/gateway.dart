@@ -8,6 +8,42 @@ import 'package:flutter/services.dart';
 
 typedef Json = Map<String, dynamic>;
 
+class ProfileDocument {
+  const ProfileDocument._(this.name, this.format, this.source, this.size);
+  static const maxSize = 8 * 1024 * 1024;
+  final String name, format, source;
+  final int size;
+
+  static String _format(String name) {
+    final match = RegExp(
+      r'\.(yaml|yml|json)$',
+      caseSensitive: false,
+    ).firstMatch(name);
+    if (match == null) {
+      throw const FormatException('请选择 .yaml、.yml 或 .json 的 Mihomo 配置文件');
+    }
+    return match[1]!.toLowerCase() == 'json' ? 'json' : 'yaml';
+  }
+
+  factory ProfileDocument.decode(String name, Uint8List bytes) {
+    final leaf = name.split(RegExp(r'[/\\]')).last;
+    final type = _format(leaf);
+    if (bytes.length > maxSize) throw const FormatException('配置文件超过 8 MiB');
+    String text;
+    try {
+      // The strict UTF-8 decoder consumes an optional leading BOM.
+      text = utf8.decode(bytes);
+    } on FormatException {
+      throw const FormatException('配置文件编码无效，请另存为 UTF-8 后重试');
+    }
+    if (text.trim().isEmpty) throw const FormatException('所选配置文件为空');
+    if (RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f]').hasMatch(text)) {
+      throw const FormatException('配置包含二进制或控制字符，请选择 UTF-8 文本文件');
+    }
+    return ProfileDocument._(leaf, type, text, bytes.length);
+  }
+}
+
 class Gateway {
   Gateway(this.base, this.token, {this.pin = '', this.worker}) {
     client = HttpClient(context: SecurityContext(withTrustedRoots: false))
@@ -34,10 +70,18 @@ class Gateway {
     String info;
     if (Platform.isWindows) {
       final exe = executableDir ?? File(Platform.resolvedExecutable).parent;
+      final runtime = executableDir == null
+          ? await platform.invokeMethod<String>('runtimeDirectory')
+          : null;
+      final directory = runtime ?? exe.path;
+      final core = File('$directory\\procs-core.exe');
+      if (!await core.exists()) {
+        throw Exception('未找到 Procs 内核，请重新运行安装程序或完整解压便携包。');
+      }
       worker = await Process.start(
-        '${exe.path}\\procs-core.exe',
+        core.path,
         [],
-        workingDirectory: exe.path,
+        workingDirectory: directory,
         environment: isolatedHome == null
             ? null
             : {'APPDATA': isolatedHome.path},
@@ -145,7 +189,9 @@ class Gateway {
       call.headers.contentType = ContentType.json;
       call.add(body is Uint8List ? body : utf8.encode(jsonEncode(body)));
     }
-    final response = await call.close().timeout(const Duration(seconds: 55));
+    final response = await call.close().timeout(
+      Duration(seconds: path == '/procs/tun-service' && method == 'POST' ? 150 : 55),
+    );
     final buf = BytesBuilder(copy: false);
     await for (final b in response.timeout(const Duration(seconds: 35))) {
       buf.add(b);
@@ -302,6 +348,58 @@ class Gateway {
     final name =
         'Procs-${DateTime.now().millisecondsSinceEpoch}.${har ? 'har' : 'crt'}';
     return saveDownload(name, out);
+  }
+
+  // There is deliberately no path argument. Windows supplies only the
+  // interactive picker's result and Android supplies one granted document.
+  Future<ProfileDocument?> pickProfile() async {
+    if (remote || !base.isScheme('http') || base.host != '127.0.0.1') {
+      throw StateError('请在本机导入配置文件');
+    }
+    try {
+      final selected = await platform.invokeMethod<Object>('openProfile');
+      if (selected == null) return null;
+      if (selected is Map &&
+          selected['name'] is String &&
+          selected['bytes'] is Uint8List) {
+        // Android's method codec may expose read-only platform memory.
+        // Never modify or retain that buffer, even on a decoding failure.
+        return ProfileDocument.decode(selected['name'], selected['bytes']);
+      } else if (Platform.isWindows && selected is String) {
+        final name = selected.split(RegExp(r'[/\\]')).last;
+        ProfileDocument._format(name);
+        final file = await File(selected).open();
+        try {
+          final length = await file.length();
+          if (length > ProfileDocument.maxSize) {
+            throw const FormatException('配置文件超过 8 MiB');
+          }
+          final bytes = await file.read(length + 1);
+          try {
+            if (bytes.length != length) {
+              throw const FormatException('读取时文件发生变化，请重新选择');
+            }
+            return ProfileDocument.decode(name, bytes);
+          } finally {
+            bytes.fillRange(0, bytes.length, 0);
+          }
+        } finally {
+          await file.close();
+        }
+      } else {
+        throw const FormatException('系统未返回可读取的配置文件');
+      }
+    } on PlatformException catch (e) {
+      throw FormatException(switch (e.code) {
+        'profile-type' => '请选择 .yaml、.yml 或 .json 的 Mihomo 配置文件',
+        'profile-size' => '配置文件超过 8 MiB',
+        _ => '未能打开或读取所选文件，请重新选择',
+      });
+    } on FormatException {
+      rethrow;
+    } catch (_) {
+      throw const FormatException('无法读取所选配置文件，请检查文件是否可用');
+    }
   }
 
   Future<Uint8List?> openBackup() async {

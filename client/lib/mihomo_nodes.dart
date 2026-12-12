@@ -14,7 +14,10 @@ extension _NodeActions on _MihomoState {
     }
     if (!mounted) return;
     final changed = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => LibraryPage(gateway: widget.gateway)),
+      MaterialPageRoute(
+        builder: (_) =>
+            LibraryPage(gateway: widget.gateway, hasDraft: draft.dirty),
+      ),
     );
     if (!mounted || changed != true) return;
     await reload(discard: true);

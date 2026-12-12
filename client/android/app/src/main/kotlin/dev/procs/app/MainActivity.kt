@@ -17,6 +17,7 @@ import java.net.InetSocketAddress
 class MainActivity : FlutterActivity() {
     private var archive: MethodChannel.Result? = null
     private var inputSizeMiB = 20
+    private var profileInput = false
     private var waiting: MethodChannel.Result? = null
     private var localPermission: MethodChannel.Result? = null
     override fun configureFlutterEngine(engine: FlutterEngine) {
@@ -56,17 +57,18 @@ class MainActivity : FlutterActivity() {
                     if (der == null) result.error("ca", "缺少当前根证书", null)
                     else DebugRoot.handle(this, der, call.method == "installCA", result)
                 }
-                "openArchive", "openPem", "openBackup" -> {
+                "openArchive", "openPem", "openBackup", "openProfile" -> {
                     if (archive != null) result.error("open","正在选择文件",null)
                     else {
                         archive = result
-                        inputSizeMiB = when(call.method) { "openPem" -> 2; "openBackup" -> 64; else -> 20 }
+                        profileInput = call.method == "openProfile"
+                        inputSizeMiB = when(call.method) { "openPem" -> 2; "openBackup" -> 64; "openProfile" -> 8; else -> 20 }
                         val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = "*/*"
                         }
                         try { startActivityForResult(pick,39) }
-                        catch(e: Exception) { archive=null; result.error("open",e.message,null) }
+                        catch(e: Exception) { archive=null; result.error("open",if(profileInput) "无法打开系统文件选择器" else e.message,null) }
                     }
                 }
                 "openReleasePage" -> runCatching {
@@ -106,24 +108,47 @@ class MainActivity : FlutterActivity() {
         if (code==39) {
             val reply = archive ?: return
             val limitMiB = inputSizeMiB
+            val profile = profileInput
             archive = null
+            profileInput = false
             val uri = data?.data
             if (status != Activity.RESULT_OK || uri == null) { reply.success(null); return }
             Thread {
                 runCatching {
-                    contentResolver.openInputStream(uri)?.use { input ->
+                    // Only consume the document chosen by the user. Do not
+                    // resolve a filesystem path or retain the URI permission.
+                    val name = if (profile) {
+                        require(uri.scheme == "content")
+                        val display = contentResolver.query(
+                            uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null
+                        )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                        val leaf = display.orEmpty().substringAfterLast('/').substringAfterLast('\\')
+                        if (leaf.substringAfterLast('.', "").lowercase() !in setOf("yaml","yml","json")) {
+                            error("profile-type")
+                        }
+                        leaf
+                    } else null
+                    val bytes = contentResolver.openInputStream(uri)?.use { input ->
                         val out = java.io.ByteArrayOutputStream()
                         val buf = ByteArray(65536)
                         while(true) {
                             val n = input.read(buf)
                             if(n < 0) break
-                            if(out.size() + n > limitMiB * 1024 * 1024) error("所选文件超过 $limitMiB MiB")
+                            if(out.size() + n > limitMiB * 1024 * 1024) error(if(profile) "profile-size" else "所选文件超过 $limitMiB MiB")
                             out.write(buf,0,n)
                         }
                         out.toByteArray()
                     } ?: error("无法读取文件")
+                    if (profile) mapOf("name" to name, "bytes" to bytes) else bytes
                 }.onSuccess { runOnUiThread { reply.success(it) } }
-                 .onFailure { runOnUiThread { reply.error("open",it.message,null) } }
+                 .onFailure { problem -> runOnUiThread {
+                     if (!profile) reply.error("open",problem.message,null)
+                     else when (problem.message) {
+                         "profile-type" -> reply.error("profile-type","请选择 YAML 或 JSON 配置文件",null)
+                         "profile-size" -> reply.error("profile-size","配置文件超过 8 MiB",null)
+                         else -> reply.error("open","无法读取所选配置文件",null)
+                     }
+                 } }
             }.start()
         }
         if(code==37) {

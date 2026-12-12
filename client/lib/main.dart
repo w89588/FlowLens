@@ -21,6 +21,8 @@ part 'mihomo_routing.dart';
 part 'mihomo_dns.dart';
 part 'dns_trace.dart';
 part 'library.dart';
+part 'library_import.dart';
+part 'tun_service.dart';
 part 'network_options.dart';
 part 'diagnostic_report.dart';
 part 'app_update.dart';

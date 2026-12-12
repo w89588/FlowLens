@@ -8,6 +8,7 @@ Procs 为独立项目，项目代码按 GPL-3.0 发布。它使用以下上游�
 | [Clash.Meta](https://github.com/chen08209/Clash.Meta/tree/fea29264f541cba170bb8b7dda84697aa1dbcc3b) | fea29264f541cba170bb8b7dda84697aa1dbcc3b | GPL-3.0，采用 FlClash 子模块中的分支。实际仓库以该版本的 .gitmodules 为准 |
 | [Sniffy](https://github.com/mintfog/sniffy/tree/8c7b66dcf15513f56bcf58977291f3b399dbf3de) | v1.0.0 | Copyright 2026 The mintfog Authors，Apache-2.0。用于捕获、会话、调试管道、重发与 MCP |
 | [gozxing](https://github.com/makiuchi-d/gozxing) | v0.1.1 | MIT，本地识别二维码，许可文本见 LICENSES/gozxing.txt |
+| [Inno Setup 简体中文语言文件](https://github.com/jrsoftware/issrc/blob/4b282c674e40ac27464dac3e2e3988dbf3135806/Files/Languages/ChineseSimplified.isl) | 6.5.0+ | 官方译本，维护者 Zhenghan Yang（Kira）。Inno Setup License，见 LICENSES/InnoSetup.txt |
 | [Flutter](https://github.com/flutter/flutter) | 3.50.1 | BSD-3-Clause，客户端运行时 |
 | [sing-tun](https://github.com/MetaCubeX/sing-tun) | v0.4.29 | TUN 协议栈，Windows 版本包含 Wintun 组件 |
 
