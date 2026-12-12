@@ -108,16 +108,16 @@ func proxyState(s *entryReport, cur previousProxy, err error, owned bool) {
 	matches := matchesProxyField(cur, proxyClaim(s.Port), "ProxyServer")
 	switch {
 	case owned && matches && enabled && !pac:
-		s.Proxy = "Procs 已接管"
+		s.Proxy = "FlowLens 已接管"
 	case owned:
 		s.Proxy = "系统代理已被其他程序更改"
 		s.Conflict = true
-		s.Notices = append(s.Notices, "系统代理已发生变化。请确认原代理客户端状态，Procs 不会强制接管。")
+		s.Notices = append(s.Notices, "系统代理已发生变化。请确认原代理客户端状态，FlowLens 不会强制接管。")
 	case enabled && matches:
 		s.Proxy = "系统代理指向本机配置端口"
 		if !s.Listening {
 			s.Conflict = true
-			s.Notices = append(s.Notices, "此端口当前并非由 Procs 监听。请检查系统代理，避免网络中断。")
+			s.Notices = append(s.Notices, "此端口当前并非由 FlowLens 监听。请检查系统代理，避免网络中断。")
 		}
 	case enabled || pac:
 		s.Proxy = "其他代理或 PAC 已启用"
@@ -185,7 +185,7 @@ func (e *Engine) entryHealth(s *entryReport) {
 		s.Notices = append(s.Notices, "TUN 已请求启动，但网卡未就绪。请检查其他 VPN 后重启入口。")
 		return
 	}
-	s.Adapter = fmt.Sprintf("Procs · MTU %d", iface.MTU)
+	s.Adapter = fmt.Sprintf("FlowLens · MTU %d", iface.MTU)
 	routes, covers, err := inspectRoutes(iface.Index)
 	if err != nil {
 		s.Notices = append(s.Notices, "无法读取 TUN 实际路由，请检查网络权限。")

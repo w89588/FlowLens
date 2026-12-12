@@ -91,8 +91,15 @@ function Invoke-IsolatedInstaller([string]$Directory, [string]$Binary, [string]$
 
 
 # Use a closed list of input sections. Drop the production [Setup], [Registry],
-# [Icons], and uninstall callback entirely rather than trying to patch every path.
+# [Icons], and uninstall actions. Exercise only mocked service/registry calls.
 $setup = Get-TestSection 'Setup'
+$icons = Get-TestSection 'Icons'
+Assert-InstallerCheck ($setup.Contains('AppId={{DA77BFBB-F9F6-4904-8890-699D97D989BE}') -and
+    $setup.Contains('DefaultDirName={autopf}\FlowLens') -and
+    $setup.Contains('OutputBaseFilename=FlowLens-{#ProcsVersion}-windows-x64-setup') -and
+    $setup.Contains('UninstallDisplayIcon={app}\FlowLens.exe') -and
+    $icons.Contains('Name: "{group}\FlowLens"; Filename: "{app}\FlowLens.exe"') -and
+    $icons.Contains('Name: "{autodesktop}\FlowLens"; Filename: "{app}\FlowLens.exe"')) 'Desktop rename changed the upgrade identity or shortcut targets.'
 $tasks = Get-TestSection 'Tasks'
 $files = Get-TestSection 'Files'
 $code = Get-TestSection 'Code'
@@ -107,17 +114,30 @@ Assert-InstallerCheck ($tunTask.Count -eq 2 -and
     $tunTask[0] -match ($taskPattern + 'Flags: unchecked; Check: not ServiceRegistered$') -and
     $tunTask[1] -match ($taskPattern + 'Check: ServiceRegistered$')) 'New TUN installs must be opt-in and upgrades must preserve an existing service.'
 
-# Only these four non-executable inputs may be embedded, in the original order.
+# Only these four file rules using inert inputs may be embedded, in the original order.
 $files = $files.Replace('..\build\procs-service.exe', 'fake\procs-service.exe')
-$files = $files.Replace('..\dist\Procs-{#ProcsVersion}-windows-x64\', 'fake\app\')
+$files = $files.Replace('..\dist\FlowLens-{#ProcsVersion}-windows-x64\', 'fake\app\')
 $expectedFiles = @'
 Source: "fake\procs-service.exe"; DestDir: "{tmp}"; DestName: "procs-check.exe"; Flags: dontcopy
-Source: "fake\app\*"; Excludes: "\procs-core.exe"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "fake\app\procs-core.exe"; DestDir: "{commonpf64}\Procs Runtime"; Flags: ignoreversion
-Source: "fake\procs-service.exe"; DestDir: "{commonpf64}\Procs Runtime"; Flags: ignoreversion
+Source: "fake\app\*"; Excludes: "\procs-core.exe,\procs.exe"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "fake\app\procs-core.exe"; DestDir: "{commonpf64}\Procs Runtime"; DestName: "procs-core.install"; Flags: ignoreversion deleteafterinstall
+Source: "fake\procs-service.exe"; DestDir: "{commonpf64}\Procs Runtime"; DestName: "procs-maintenance.exe"; Flags: ignoreversion
 '@
 Assert-InstallerCheck (($files -replace '\r','') -ceq ($expectedFiles -replace '\r','')) 'Review changed [Files] layout before testing.'
-$code = Set-TestFragment $code '(?ms)^procedure CurUninstallStepChanged\b.*\z' ''
+$reg = Get-TestSection 'Registry'
+Assert-InstallerCheck ($reg.EndsWith('AfterInstall: CommitRuntime') -and ($reg -split '\r?\n').Count -eq 3) 'The final registry entry must commit the staged payloads.'
+# In the inert fixture no real [Registry] section exists. Run the same commit
+# callback after staging the last mock payload instead.
+$files = $files.TrimEnd() + '; AfterInstall: CommitRuntime'
+$uninstallAt = $code.IndexOf('procedure StopUninstall(')
+Assert-InstallerCheck ($uninstallAt -gt 0) 'Missing uninstall logic.'
+$mockUninstall = $code.Substring($uninstallAt).Replace('procedure CurUninstallStepChanged(', 'procedure FixtureUninstall(')
+$code = $code.Substring(0,$uninstallAt).Replace('procedure CurStepChanged(', "$mockUninstall`r`nprocedure CurStepChanged(")
+$code = $code.Replace('if CurStep <> ssPostInstall then exit;', 'if (CurStep = ssDone) and FixtureRemove then FixtureUninstall(usUninstall); if CurStep <> ssPostInstall then exit;')
+$code = $code.Replace('RegDeleteValue(HKLM64, ', 'FixtureDelete(').Replace('RegDeleteValue(HKCU, ', 'FixtureDelete(')
+# The isolated fixture must never read or modify real taskbar/desktop links.
+$code = Set-TestFragment $code '(?ms)^function MatchesLink\(.*?^function UnderDirectory\(' 'function UnderDirectory('
+$code = Set-TestFragment $code '(?m)^  RetireLegacyIcons;' ''
 $code = Set-TestFragment $code '(?ms)\Aconst\s+ServiceKey\s*=.*?^var\s+PreviousDir: String;' @'
 const
   ServiceKey = 'fake-service';
@@ -127,7 +147,7 @@ var
   PreviousDir: String;
 '@
 $code = Set-TestFragment $code '(?ms)^var\s+Code: Integer;\s+begin\s+Result := False;\s+if \(Length\(Digest\)' "begin`r`n  Result := False;`r`n  if (Length(Digest)"
-$code = Set-TestFragment $code '(?ms)if Exec\(Exe, Action, ExtractFileDir\(Exe\), SW_HIDE, ewWaitUntilTerminated, Code\) then\s+Result := Code = 0;' "Log('PROCS_FIXTURE:' + Action); Result := True;"
+$code = Set-TestFragment $code '(?ms)if Exec\(Exe, Action, ExtractFileDir\(Exe\), SW_HIDE, ewWaitUntilTerminated, Code\) then begin\s+RuntimeCode := Code;\s+Result := Code = 0;\s+end;' "Result := FixtureExecute(Action); if not Result then RuntimeCode := 7;"
 $code = Set-TestFragment $code 'RegKeyExists\(HKLM64, ServiceKey\)' 'FixtureHasService'
 $code = $code.Replace('RegQueryStringValue(HKLM64, ', 'FixtureRead(').Replace('RegQueryStringValue(HKCU, ', 'FixtureRead(')
 $code = $code.Replace('RegWriteStringValue(HKCU, ', 'FixtureWrite(')
@@ -156,26 +176,52 @@ function New-TestInstaller([string]$Directory, [string]$Destination, [string]$Ex
     $app = Join-Path $Directory 'fake\app'
     $helper = Join-Path $Directory 'fake\procs-service.exe'
     Write-TestFile $helper 'mock-service'
-    Write-TestFile "$app\procs.exe" 'mock-app'
+    Write-TestFile "$app\FlowLens.exe" 'mock-app'
+    Write-TestFile "$app\procs.exe" 'stale-runner'
     Write-TestFile "$app\procs-core.exe" 'mock-core'
     Write-TestFile "$app\data\sample.txt" 'mock-data'
     $digest = (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash
+    $coreDigest = (Get-FileHash -LiteralPath "$app\procs-core.exe" -Algorithm SHA256).Hash
     $oldDigest = $digest
+    $mockActionResult = if ($Existing -eq 'deployment-fail') { "Action <> 'deploy-on'" } else { 'True' }
+    $remove = $Existing -eq 'remove'
+    if ($Directory -ceq (Join-Path $work 'first-default')) {
+        # Compile the complete production Pascal including [Registry] and the
+        # uninstall handler. Use inert files and /O- so no administrator binary
+        # is emitted or executed.
+        $production = $source.Replace('..\build\procs-service.exe', 'fake\procs-service.exe').Replace('..\dist\FlowLens-{#ProcsVersion}-windows-x64\', 'fake\app\')
+        $production = $production.Replace('languages\ChineseSimplified.isl', $languageFile).Replace('..\client\windows\runner\resources\app_icon.ico', "$project\client\windows\runner\resources\app_icon.ico")
+        $production = $production.Replace('OutputDir=..\dist', 'OutputDir=.')
+        $productionFile = Join-Path $Directory 'validate.iss'
+        Write-TestFile $productionFile $production
+        $check = & $Inno /O- '/DProcsVersion=1.2.3' '/DProcsBuild=4' "/DServiceDigest=$digest" "/DCoreDigest=$coreDigest" $productionFile 2>&1
+        Assert-InstallerCheck ($LASTEXITCODE -eq 0 -and !($check -match '(?i)\bwarning\b|警告')) ($check -join [Environment]::NewLine)
+        Assert-InstallerCheck (@(Get-ChildItem -LiteralPath $Directory -Filter '*.exe' -File).Count -eq 0) 'The syntax check must not emit a setup program.'
+        Write-Host '[compiled] Full installer and uninstaller (output disabled)'
+    }
     $hasService = $Existing -ne 'none'
     $registered = switch ($Existing) {
         'legacy' { $legacy }
         'other'  { Join-Path $Directory 'not-procs' }
         default  { $runtime }
     }
-    if ($hasService) {
-        $value = if ($Existing -eq 'bad-hash') { 'untrusted' } else { 'mock-previous-service' }
+    if ($hasService -and $Existing -ne 'missing') {
+        $value = if ($Existing -in 'bad-hash','damaged') { 'untrusted' } else { 'mock-previous-service' }
         Write-TestFile "$registered\procs-service.exe" $value
-        if ($Existing -ne 'bad-hash') {
+        if ($Existing -notin 'bad-hash','damaged') {
             $oldDigest = (Get-FileHash -LiteralPath "$registered\procs-service.exe" -Algorithm SHA256).Hash
         }
     }
+    if ($Existing -eq 'bad-hash') { $oldDigest = 'invalid' }
     $image = "$registered\procs-service.exe"
     if ($image.Contains(' ')) { $image = '"' + $image + '"' }
+    $priorDir = if ($Existing -in 'remove','same-dir') { $Destination } else { $legacy }
+    $priorCommand = switch ($Existing) {
+        'remove' { '"'+$Destination+'\FlowLens.exe"' }
+        'moved' { '"'+$priorDir+'\FlowLens.exe"' }
+        'unrelated' { '"'+$priorDir+'\procs.exe" --capture' }
+        default { '"'+$priorDir+'\procs.exe"' }
+    }
     $mocks = @"
 function InitializeSetup: Boolean;
 begin
@@ -187,28 +233,47 @@ begin
   Result := $hasService;
 end;
 
+function FixtureRemove: Boolean;
+begin
+  Result := $remove;
+end;
+
+function FixtureExecute(const Action: String): Boolean;
+begin
+  Log('PROCS_FIXTURE:' + Action);
+  Result := $mockActionResult;
+end;
+
+procedure FixtureDelete(const Key, Name: String);
+begin
+  if (Key = InstallKey) and (Name = 'InstallDir') then Log('PROCS_FIXTURE:forget');
+  if (Key = StartupKey) and (Name = 'Procs') then Log('PROCS_FIXTURE:unset');
+end;
+
 function FixtureRead(const Key, Name: String; var Value: String): Boolean;
 begin
   Result := False;
   if not FixtureHasService then Exit;
   if (Key = ServiceKey) and (Name = 'ImagePath') then
     Value := '$image serve S-1-5-21-123'
+  else if (Key = InstallKey) and (Name = 'InstallDir') then
+    Value := '$priorDir'
   else if (Key = InstallKey) and (Name = 'TunServiceSHA256') then
     Value := '$oldDigest'
   else if (Key = StartupKey) and (Name = 'Procs') then
-    Value := '"$legacy\procs.exe"'
+    Value := '$priorCommand'
   else Exit;
   Result := True;
 end;
 
 function FixtureWrite(const Key, Name, Value: String): Boolean;
 begin
-  Result := (Key = StartupKey) and (Name = 'Procs') and (Value = '"$Destination\procs.exe"');
+  Result := (Key = StartupKey) and (Name = 'Procs') and (Value = '"$Destination\FlowLens.exe"');
   if Result then Log('PROCS_FIXTURE:startup') else Log('PROCS_FIXTURE:unexpected');
 end;
 "@
     $testCode = $code.Replace('@@STUBS@@', $mocks).Replace('@@APP@@', $Destination)
-    $testCode = $testCode.Replace('{commonpf64}', $protected).Replace('{#ServiceDigest}', $digest)
+    $testCode = $testCode.Replace('{commonpf64}', $protected).Replace('{#ServiceDigest}', $digest).Replace('{#CoreDigest}', $coreDigest)
     $testFiles = $files.Replace('{commonpf64}', $protected)
     $script = @"
 [Setup]
@@ -259,7 +324,7 @@ $testCode
         Assert-InstallerCheck ($constant.Value -in '{tmp}', '{app}') "Unexpected constant $($constant.Value)."
     }
     # Explicitly allow only the Pascal calls reviewed for the fixture.
-    $allowed = 'Log|FixtureRead|FixtureWrite|ExpandConstant|AddBackslash|CompareText|Copy|Length|RemoveBackslashUnlessRoot|ExpandFileName|UnderDirectory|DirExists|GetShortName|InvalidTarget|Create|ScaleY|WizardSelectTasks|NextButtonClick|SuppressibleMsgBox|RunVerified|FileExists|GetSHA256OfFile|RegisteredAt|Pos|PrepareToInstall|ExtractTemporaryFile|WizardIsTaskSelected|CurStepChanged|if|or|and|not'
+    $allowed = 'CurPageChanged|StopUninstall|FixtureRemove|FixtureExecute|FixtureDelete|FixtureUninstall|RaiseException|Log|FixtureRead|FixtureWrite|ExpandConstant|AddBackslash|CompareText|Copy|Length|RemoveBackslashUnlessRoot|ExpandFileName|UnderDirectory|DirExists|GetShortName|InvalidTarget|Create|ScaleY|WizardSelectTasks|NextButtonClick|SuppressibleMsgBox|RunVerified|FileExists|GetSHA256OfFile|RegisteredAt|Pos|PrepareToInstall|ExtractTemporaryFile|WizardIsTaskSelected|CurStepChanged|if|or|and|not'
     $plain = $testCode -replace "'(?:''|[^'])*'", "''"
     foreach ($call in [regex]::Matches($plain, '\b(\w+)\s*\(')) {
         Assert-InstallerCheck ($call.Groups[1].Value -match "^($allowed)$") "Unexpected call $($call.Groups[1].Value)."
@@ -287,25 +352,37 @@ function Test-InstallerCase([string]$Name, [string]$Existing, [string]$Task, [st
     $events = [regex]::Matches($log, 'PROCS_FIXTURE:([a-z-]+)') | ForEach-Object { $_.Groups[1].Value }
     $actual = $events -join ','
     Assert-InstallerCheck ($actual -ceq $Expected) "$Name expected $Expected but got $actual (exit $result)."
+    if ($Existing -eq 'deployment-fail') {
+        Assert-InstallerCheck ($result -eq 8) "Unexpected deployment failure exit code $result."
+        Assert-InstallerCheck (!(Test-Path -LiteralPath "$runtime\procs-core.exe")) 'Failure replaced the active core.'
+        Assert-TestFile "$runtime\procs-service.exe" 'mock-previous-service'
+        Write-Host "[passed] $Name ($actual)"
+        return
+    }
     $reject = $Target -ne 'custom' -or $Existing -in 'other', 'bad-hash'
     if ($reject) {
         Assert-InstallerCheck ($result -ne 0) "$Name should be rejected."
-        foreach ($p in @("$dest\procs.exe","$runtime\procs-core.exe")) {
+        foreach ($p in @("$dest\FlowLens.exe","$runtime\procs-core.exe")) {
             Assert-InstallerCheck (!(Test-Path -LiteralPath $p)) "Unexpected partial installation $p."
         }
         if ($Existing -eq 'bad-hash') { Assert-TestFile "$runtime\procs-service.exe" 'untrusted' }
         if ($Existing -eq 'other') { Assert-TestFile "$dir\not-procs\procs-service.exe" 'mock-previous-service' }
     } else {
         Assert-InstallerCheck ($result -eq 0) "$Name failed with exit $result."
-        Assert-TestFile "$dest\procs.exe" 'mock-app'
+        Assert-TestFile "$dest\FlowLens.exe" 'mock-app'
         Assert-TestFile "$dest\data\sample.txt" 'mock-data'
-        Assert-TestFile "$runtime\procs-core.exe" 'mock-core'
-        Assert-TestFile "$runtime\procs-service.exe" 'mock-service'
-        foreach ($p in @("$dest\procs-core.exe","$dest\procs-service.exe","$runtime\procs.exe")) {
+        # A fake helper only records actions. No active binary may have been
+        # copied over the old service by Inno itself, even on a repair.
+        Assert-TestFile "$runtime\procs-maintenance.exe" 'mock-service'
+        if ($Existing -eq 'damaged') { Assert-TestFile "$runtime\procs-service.exe" 'untrusted' }
+        if ($Existing -in 'runtime','remove','same-dir','moved','unrelated') { Assert-TestFile "$runtime\procs-service.exe" 'mock-previous-service' }
+        if ($Existing -eq 'legacy') { Assert-TestFile "$dir\protected\Procs\procs-service.exe" 'mock-previous-service' }
+        foreach ($p in @("$dest\procs.exe","$dest\procs-core.exe","$dest\procs-service.exe","$runtime\FlowLens.exe","$runtime\procs-core.install","$runtime\procs-core.exe")) {
             Assert-InstallerCheck (!(Test-Path -LiteralPath $p)) "Wrong binary destination $p."
         }
         foreach ($p in @($dest,$runtime)) {
-            Assert-InstallerCheck (@(Get-ChildItem -LiteralPath $p -Recurse -File -Force).Count -eq 2) "Unexpected files under $p."
+            $count = if ($p -eq $dest -or $Existing -in 'runtime','damaged','remove','same-dir','moved','unrelated') { 2 } else { 1 }
+            Assert-InstallerCheck (@(Get-ChildItem -LiteralPath $p -Recurse -File -Force).Count -eq $count) "Unexpected files under $p."
         }
     }
     Write-Host "[passed] $Name ($actual)"
@@ -321,14 +398,21 @@ Assert-InstallerCheck (!(Test-Path -LiteralPath $work)) 'Fixture directory alrea
 Assert-TestDirectory $work
 [void][IO.Directory]::CreateDirectory($work)
 try {
-    Test-InstallerCase 'first-default' 'none' 'default' 'check-runtime'
-    Test-InstallerCase 'upgrade' 'runtime' 'default' 'check-runtime,stop,install,startup'
-    Test-InstallerCase 'upgrade-off' 'runtime' 'off' 'check-runtime,uninstall,startup'
-    Test-InstallerCase 'upgrade-on' 'runtime' 'on' 'check-runtime,stop,install,startup'
-    Test-InstallerCase 'first-off' 'none' 'off' 'check-runtime'
-    Test-InstallerCase 'first-on' 'none' 'on' 'check-runtime,install'
-    Test-InstallerCase 'migrate-default' 'legacy' 'default' 'check-runtime,uninstall,install,startup'
-    Test-InstallerCase 'migrate' 'legacy' 'on' 'check-runtime,uninstall,install,startup'
+    Test-InstallerCase 'first-default' 'none' 'default' 'check-runtime,deploy-off'
+    Test-InstallerCase 'upgrade' 'runtime' 'default' 'check-runtime,deploy-on,startup'
+    Test-InstallerCase 'rename-in-place' 'same-dir' 'default' 'check-runtime,deploy-on,startup'
+    Test-InstallerCase 'move-flowlens' 'moved' 'default' 'check-runtime,deploy-on,startup'
+    Test-InstallerCase 'preserve-unrelated-command' 'unrelated' 'default' 'check-runtime,deploy-on'
+    Test-InstallerCase 'upgrade-off' 'runtime' 'off' 'check-runtime,deploy-off,startup'
+    Test-InstallerCase 'upgrade-on' 'runtime' 'on' 'check-runtime,deploy-on,startup'
+    Test-InstallerCase 'first-off' 'none' 'off' 'check-runtime,deploy-off'
+    Test-InstallerCase 'first-on' 'none' 'on' 'check-runtime,deploy-on'
+    Test-InstallerCase 'migrate-default' 'legacy' 'default' 'check-runtime,deploy-on,startup'
+    Test-InstallerCase 'migrate' 'legacy' 'on' 'check-runtime,deploy-on,startup'
+    Test-InstallerCase 'repair-damaged' 'damaged' 'on' 'check-runtime,deploy-on,startup'
+    Test-InstallerCase 'repair-missing' 'missing' 'on' 'check-runtime,deploy-on,startup'
+    Test-InstallerCase 'failed-deploy' 'deployment-fail' 'on' 'check-runtime,deploy-on'
+    Test-InstallerCase 'uninstall' 'remove' 'on' 'check-runtime,deploy-on,remove-service,forget,unset'
     Test-InstallerCase 'collision' 'other' 'on' 'check-runtime'
     Test-InstallerCase 'bad-hash' 'bad-hash' 'on' 'check-runtime'
     Test-InstallerCase 'overlap' 'none' 'on' 'blocked' 'same'

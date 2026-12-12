@@ -88,7 +88,7 @@ class _DiagnosticReportPageState extends State<DiagnosticReportPage> {
     if (!mounted || ok != true) return;
     setState(() => busy = true);
     try {
-      final name = 'Procs-report-${DateTime.now().millisecondsSinceEpoch}.json';
+      final name = 'FlowLens-report-${DateTime.now().millisecondsSinceEpoch}.json';
       final path = await widget.gateway.saveDownload(
         name,
         Uint8List.fromList(utf8.encode(pretty.convert(snapshot))),
@@ -165,7 +165,7 @@ class _DiagnosticReportPageState extends State<DiagnosticReportPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          'Procs ${data['version']}  ·  ${data['os']} / ${data['architecture']}',
+                          'FlowLens ${data['version']}  ·  ${data['os']} / ${data['architecture']}',
                           style: const TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.w600,

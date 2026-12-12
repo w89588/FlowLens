@@ -220,3 +220,14 @@ func TestServiceRepairAndRecovery(t *testing.T) {
 		t.Fatal("foreign registration modified")
 	}
 }
+
+func TestServiceFailedRemovalRestartsPriorRegistration(t *testing.T) {
+	conf := mgr.Config{ServiceType: windows.SERVICE_WIN32_OWN_PROCESS, ServiceStartName: "LocalSystem", StartType: mgr.StartAutomatic, BinaryPathName: syscall.EscapeArg(testService) + " serve " + account}
+	for _, state := range []svc.State{svc.Running, svc.Stopped} {
+		f := &fakeRegisteredService{conf: conf, state: state}
+		err := manageExisting(&deleteFailure{f}, "uninstall", testService, account, conf)
+		if !errors.Is(err, windows.ERROR_ACCESS_DENIED) || f.state != state || f.updates != 0 {
+			t.Fatal("failed deletion changed previous state", f, err)
+		}
+	}
+}

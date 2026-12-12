@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+
 	"net/netip"
 	"strconv"
 	"strings"
@@ -199,12 +200,11 @@ func (e *Engine) isOwn(address string) bool {
 	if strings.EqualFold(host, "localhost") || ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
 		return true
 	}
-	if ip != nil {
-		if addrs, err := net.InterfaceAddrs(); err == nil {
-			for _, a := range addrs {
-				if v, _, err := net.ParseCIDR(a.String()); err == nil && v.Equal(ip) {
-					return true
-				}
+	if target, ok := netip.AddrFromSlice(ip); ok {
+		addrs, _ := localIPs(false)
+		for _, a := range addrs {
+			if a == target.Unmap() {
+				return true
 			}
 		}
 	}
@@ -227,7 +227,7 @@ func (e *Engine) routedDial(ctx context.Context, network, address string, report
 	}
 	o := types.GetOrigin(ctx)
 	src, ok := o.Addr.(source)
-	md := &C.Metadata{NetWork: C.TCP, Type: C.INNER, Process: "Procs"}
+	md := &C.Metadata{NetWork: C.TCP, Type: C.INNER, Process: "FlowLens"}
 	id := e.history.next.Add(1)
 	if ok {
 		md = src.md.Clone()

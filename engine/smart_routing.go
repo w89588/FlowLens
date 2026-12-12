@@ -287,7 +287,9 @@ func (s *smartRouting) consider(table smartTable, now time.Time) {
 	s.epoch++
 }
 
-func smartProbe(ctx context.Context, nodes []C.Proxy) {
+func smartProbe(ctx context.Context, nodes []C.Proxy) { runSmartProbe(ctx, nodes, nil) }
+
+func runSmartProbe(ctx context.Context, nodes []C.Proxy, stats *trafficInsights) {
 	jobs := make(chan C.Proxy, len(nodes))
 	for _, node := range nodes {
 		jobs <- node
@@ -304,7 +306,11 @@ func smartProbe(ctx context.Context, nodes []C.Proxy) {
 					return
 				}
 				inner, cancel := context.WithTimeout(ctx, 6*time.Second)
-				_, _ = p.URLTest(inner, smartURL, expected)
+				sample := stats.probe(p.Name())
+				delay, err := p.URLTest(inner, smartURL, expected)
+				if ctx.Err() == nil {
+					sample(delay, err)
+				}
 				cancel()
 			}
 		}()
@@ -320,7 +326,7 @@ func (e *Engine) smartProbeLocked(group string, nodes []C.Proxy, now time.Time) 
 	s.nextTest = now.Add(20 * time.Second)
 	go func() {
 		defer cancel()
-		smartProbe(ctx, nodes)
+		runSmartProbe(ctx, nodes, &e.insights)
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		// Keep cancel non-nil until every worker has returned. Even after

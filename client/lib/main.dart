@@ -11,6 +11,10 @@ import 'gateway.dart';
 import 'capture_filter.dart';
 
 part 'traffic.dart';
+part 'mihomo_trial.dart';
+part 'insights.dart';
+part 'rule_board.dart';
+part 'quick_actions.dart';
 part 'controls.dart';
 part 'tools.dart';
 part 'devices.dart';
@@ -70,17 +74,19 @@ const pretty = JsonEncoder.withIndent('  ');
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(
-    ProcsApp(captureOnly: Platform.isWindows && args.firstOrNull == 'capture'),
+    FlowLensApp(
+      captureOnly: Platform.isWindows && args.firstOrNull == 'capture',
+    ),
   );
 }
 
-class ProcsApp extends StatelessWidget {
-  const ProcsApp({super.key, this.gateway, this.captureOnly = false});
+class FlowLensApp extends StatelessWidget {
+  const FlowLensApp({super.key, this.gateway, this.captureOnly = false});
   final bool captureOnly;
   final Gateway? gateway;
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Procs',
+    title: '流镜 FlowLens',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       brightness: Brightness.dark,
@@ -158,6 +164,9 @@ const pages = [
   'HTTPS 调试',
   '网络诊断',
   '策略拓扑',
+  '流量统计',
+  '节点健康',
+  '快捷操作',
 ];
 const icons = [
   Icons.insights_rounded,
@@ -171,6 +180,9 @@ const icons = [
   Icons.https_outlined,
   Icons.monitor_heart_outlined,
   Icons.account_tree_outlined,
+  Icons.bar_chart_rounded,
+  Icons.query_stats_rounded,
+  Icons.bolt_outlined,
 ];
 const views = ['连接', 'HTTP', 'WebSocket', '流式', '已标记'];
 const paths = [
@@ -192,6 +204,18 @@ class _Desk extends State<Workbench> {
   Gateway get api => device ?? local!;
   bool get remote => device != null;
   Timer? timer;
+  String dismissedVersion = '';
+  String get availableVersion => status['appUpdate'] as String? ?? '';
+  Future<void> openUpdatePage() async {
+    if (remote || local == null || widget.captureOnly) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => AppUpdatePage(gateway: local!)),
+    );
+    if (mounted) await refresh(force: true);
+  }
+
+  bool quickOpen = false;
   bool booting = true, refreshing = false, working = false;
   bool applyingScene = false;
   String error = '', search = '', app = '', viewID = '';
@@ -296,6 +320,7 @@ class _Desk extends State<Workbench> {
         await api.post(path, value);
       });
   void resetView() {
+    feed.resetDetail();
     workspace.reset();
     feed.snapshot = null;
     rows = [];
@@ -347,6 +372,14 @@ class _Desk extends State<Workbench> {
     }
     if (remote && ![0, 3, 4, 6].contains(i)) {
       notify('请先切回本机');
+      return;
+    }
+    if (i == 11 || i == 12) {
+      openInsights(health: i == 12);
+      return;
+    }
+    if (i == 13) {
+      quickActions();
       return;
     }
     if (i == 10) {
@@ -404,7 +437,7 @@ class _Desk extends State<Workbench> {
         if (view == 0) {
           data = history;
         } else {
-          data = await g.list('${paths[view]}?pageSize=500');
+          data = await captureSnapshot(g, view, key);
           data.sort(
             (a, b) => (b['seq'] as int? ?? 0).compareTo(a['seq'] as int? ?? 0),
           );
@@ -416,6 +449,7 @@ class _Desk extends State<Workbench> {
           view > 0 &&
           currentID.isNotEmpty &&
           detail.isNotEmpty &&
+          !feed.detailPaused &&
           data != null) {
         for (final r in data) {
           if (r['id'] != currentID) continue;
@@ -463,7 +497,7 @@ class _Desk extends State<Workbench> {
               if (r['flow'] != null) r['flow']: r,
           };
         }
-        if (changed != null && currentID == viewID) {
+        if (changed != null && currentID == viewID && !feed.detailPaused) {
           detail = changed;
           detailsVersion.value++;
         }
@@ -525,17 +559,22 @@ class _Desk extends State<Workbench> {
         child: Column(
           children: [
             const Padding(
-              padding: EdgeInsets.fromLTRB(18, 26, 4, 24),
+              padding: EdgeInsets.fromLTRB(18, 16, 4, 10),
               child: Row(
                 children: [
                   Icon(Icons.waves_rounded, color: mint, size: 30),
                   gap,
-                  Text(
-                    'Procs',
-                    style: TextStyle(
-                      fontSize: 24,
-                      letterSpacing: -1,
-                      fontWeight: FontWeight.w700,
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'FlowLens',
+                        style: TextStyle(
+                          fontSize: 22,
+                          letterSpacing: -1,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -550,6 +589,9 @@ class _Desk extends State<Workbench> {
                     1,
                     if (!remote) 10,
                     if (!remote) 9,
+                    if (!remote) 11,
+                    if (!remote) 12,
+                    if (!remote) 13,
                     0,
                     httpsPage,
                     6,
@@ -557,7 +599,7 @@ class _Desk extends State<Workbench> {
                   ]) ...[
                     if (i == 2 || i == 0 || i == 6)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(13, 15, 0, 8),
+                        padding: const EdgeInsets.fromLTRB(13, 10, 0, 6),
                         child: Text(
                           i == 2
                               ? '网络'
@@ -581,9 +623,9 @@ class _Desk extends State<Workbench> {
                           },
                           borderRadius: BorderRadius.circular(9),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(
+                            padding: EdgeInsets.symmetric(
                               horizontal: 12,
-                              vertical: 13,
+                              vertical: mobile ? 14 : 10,
                             ),
                             child: Row(
                               children: [
@@ -611,6 +653,14 @@ class _Desk extends State<Workbench> {
                                     Icons.notifications_active_outlined,
                                     size: 14,
                                     color: Colors.orangeAccent,
+                                  ),
+                                if (i == 7 &&
+                                    !remote &&
+                                    availableVersion.isNotEmpty)
+                                  const Icon(
+                                    Icons.system_update_alt,
+                                    size: 15,
+                                    color: mint,
                                   ),
                                 if (i == 0)
                                   const Icon(
@@ -696,68 +746,106 @@ class _Desk extends State<Workbench> {
       );
     }
     final warning = error.isNotEmpty ? error : status['warning'] ?? '';
-    return Scaffold(
-      key: scaffold,
-      drawer: mobile && !widget.captureOnly ? Drawer(child: nav()) : null,
-      body: SafeArea(
-        child: Row(
-          children: [
-            if (!mobile && !widget.captureOnly) ...[
-              SizedBox(width: 181, child: nav()),
-              edge,
-            ],
-            Expanded(
-              child: Column(
-                children: [
-                  header(),
-                  if (Platform.isWindows && !widget.captureOnly)
-                    residentBanner(),
-                  divider,
-                  if (working) const LinearProgressIndicator(minHeight: 2),
-                  if (warning.isNotEmpty)
-                    ListTile(
-                      leading: const Icon(Icons.warning_amber, color: red),
-                      title: Text(warning, maxLines: 2),
-                      trailing: remote && !widget.captureOnly
-                          ? TextButton(
-                              onPressed: disconnect,
-                              child: const Text('断开'),
-                            )
-                          : null,
-                    ),
-                  if (widget.captureOnly && paused.isNotEmpty && page != 4)
-                    Material(
-                      color: const Color(0xff4d2e28),
-                      child: ListTile(
-                        dense: true,
-                        title: Text('有 ${paused.length} 条请求等待处理'),
-                        trailing: const Text('查看断点'),
-                        onTap: () => selectPage(4),
+    return quickShortcuts(
+      Scaffold(
+        key: scaffold,
+        drawer: mobile && !widget.captureOnly ? Drawer(child: nav()) : null,
+        body: SafeArea(
+          child: Row(
+            children: [
+              if (!mobile && !widget.captureOnly) ...[
+                SizedBox(width: 181, child: nav()),
+                edge,
+              ],
+              Expanded(
+                child: Column(
+                  children: [
+                    header(),
+                    if (Platform.isWindows && !widget.captureOnly)
+                      residentBanner(),
+                    divider,
+                    if (!widget.captureOnly &&
+                        !remote &&
+                        availableVersion.isNotEmpty &&
+                        availableVersion != dismissedVersion)
+                      Material(
+                        color: selected,
+                        child: Row(
+                          children: [
+                            gap,
+                            const Icon(
+                              Icons.system_update_alt,
+                              color: mint,
+                              size: 18,
+                            ),
+                            gap,
+                            Expanded(
+                              child: Text(
+                                '发现新版 $availableVersion',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: openUpdatePage,
+                              child: const Text('查看更新'),
+                            ),
+                            IconButton(
+                              tooltip: '本次不再提醒',
+                              onPressed: () => setState(
+                                () => dismissedVersion = availableVersion,
+                              ),
+                              icon: const Icon(Icons.close, size: 18),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  Expanded(
-                    child: switch (page) {
-                      0 => traffic(),
-                      1 => proxyNodes(),
-                      2 => mihomoProfiles(),
-                      3 || 4 || 5 => tools(),
-                      6 => devices(),
-                      httpsPage when !remote => _HttpsPage(
-                        gateway: local!,
-                        running: running,
-                        capture: capture,
-                        onCapture: captureMode,
-                        onChange: () => refresh(force: true),
-                        confirm: confirm,
-                        notify: notify,
+                    if (working) const LinearProgressIndicator(minHeight: 2),
+                    if (warning.isNotEmpty)
+                      ListTile(
+                        leading: const Icon(Icons.warning_amber, color: red),
+                        title: Text(warning, maxLines: 2),
+                        trailing: remote && !widget.captureOnly
+                            ? TextButton(
+                                onPressed: disconnect,
+                                child: const Text('断开'),
+                              )
+                            : null,
                       ),
-                      _ => settings(),
-                    },
-                  ),
-                ],
+                    if (widget.captureOnly && paused.isNotEmpty && page != 4)
+                      Material(
+                        color: const Color(0xff4d2e28),
+                        child: ListTile(
+                          dense: true,
+                          title: Text('有 ${paused.length} 条请求等待处理'),
+                          trailing: const Text('查看断点'),
+                          onTap: () => selectPage(4),
+                        ),
+                      ),
+                    Expanded(
+                      child: switch (page) {
+                        0 => traffic(),
+                        1 => proxyNodes(),
+                        2 => mihomoProfiles(),
+                        3 || 4 || 5 => tools(),
+                        6 => devices(),
+                        httpsPage when !remote => _HttpsPage(
+                          gateway: local!,
+                          running: running,
+                          capture: capture,
+                          onCapture: captureMode,
+                          onChange: () => refresh(force: true),
+                          confirm: confirm,
+                          notify: notify,
+                        ),
+                        _ => settings(),
+                      },
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

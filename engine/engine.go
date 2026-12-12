@@ -46,6 +46,10 @@ func (Config) IsLoggingEnabled() bool         { return false }
 func (Config) GetThreads() int                { return 5 }
 
 type Engine struct {
+	liveConfig                   *activeProfileConfig
+	trial                        *profileTrial
+	insights                     trafficInsights
+	ruleStats                    ruleCounters
 	changes                      changeHub
 	captureWorkspace             captureWorkspace
 	udp                          *socks.UDPListener
@@ -97,6 +101,7 @@ func New(base string) (*Engine, error) {
 	C.SetHomeDir(home)
 	inbound.SetAllowedIPs([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128"), netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.168.0.0/16"), netip.MustParsePrefix("172.16.0.0/12")})
 	e := &Engine{home: home, token: token(), live: make(map[uint64]net.Conn)}
+	e.restorePriorProxy()
 	if err = e.initGeo(); err != nil {
 		return nil, err
 	}
@@ -152,6 +157,7 @@ func New(base string) (*Engine, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	e.cancel = cancel
 	e.lifecycle = ctx
+	e.startInsights(ctx)
 	e.startSmart(ctx)
 	e.startNetworkHealth(ctx)
 	e.startCaptureWorkspace(ctx)
@@ -164,6 +170,7 @@ func New(base string) (*Engine, error) {
 	return e, nil
 }
 func (e *Engine) Close() {
+	e.stopTrial()
 	e.cancel()
 	e.stopCaptureWorkspace()
 	e.closePairing()
@@ -173,9 +180,11 @@ func (e *Engine) Close() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.stopNetwork()
+	e.stopInsights()
 	e.api.StopHub(ctx)
 	_ = e.app.Stop()
 	app.CloseFileLog()
+	closeProviders(e.liveConfig)
 	executor.Shutdown()
 	if c := cachefile.Cache(); c != nil && c.DB != nil {
 		_ = c.Close()
@@ -326,6 +335,9 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 			status["preferredPort"] = e.preferredPort
 			e.residentStatus(status)
 			e.sceneStatus(status)
+			status["trialUntil"] = e.trialUntil()
+			status["timeline"] = true
+			status["appUpdate"] = e.updateNotice()
 			status["smartRevision"] = e.smartRevision()
 		}
 		send(w, status, nil)
@@ -352,6 +364,27 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		return
 	}
 	switch path {
+	case "/procs/timeline":
+		if r.Method != "GET" {
+			http.Error(w, "GET required", 405)
+			return
+		}
+		v, err := e.captureTimeline(r)
+		send(w, v, err)
+		return
+	case "/procs/insights":
+		e.insightsAPI(w, r)
+		return
+	case "/procs/rule-hits":
+		if r.Method != "GET" {
+			http.Error(w, "GET required", 405)
+			return
+		}
+		e.mu.Lock()
+		stats := e.ruleStats.view(e.library.Revision)
+		e.mu.Unlock()
+		send(w, stats, nil)
+		return
 	case "/procs/tun-service":
 		e.tunServiceAPI(w, r)
 		return
@@ -418,6 +451,9 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 			send(w, e.https, nil)
 		case "/procs/https/diagnostics":
 			send(w, e.diagnosticsList(), nil)
+		case "/procs/pair-addresses":
+			addresses, err := pairAddresses()
+			send(w, addresses, err)
 		case "/procs/claim":
 			send(w, e.pairing.pending.Swap(nil), nil)
 		case "/procs/profile":
@@ -431,7 +467,7 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 				Revision string `json:"revision"`
 			}{p, e.library.Revision}, nil)
 		case "/procs/nodes":
-			send(w, nodes(), nil)
+			send(w, nodes(e.library.Revision), nil)
 		case "/procs/connections":
 			send(w, statistic.DefaultManager.Snapshot(), nil)
 		default:
@@ -470,7 +506,11 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		return
 	}
 	if path == "/procs/speed" {
+		sample := e.insights.probe(cmd.Name)
 		delay, err := speed(r.Context(), cmd.Name)
+		if r.Context().Err() == nil {
+			sample(delay, err)
+		}
 		send(w, delay, err)
 		return
 	}
@@ -483,6 +523,10 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	defer e.mu.Unlock()
 	var err error
 	var result any
+	if e.trial != nil && (path == "/procs/profile" || path == "/procs/mode" || path == "/procs/select") {
+		send(w, nil, errTrialActive)
+		return
+	}
 	switch path {
 	case "/procs/start":
 		err = e.start(cmd.Port, cmd.LAN)
@@ -529,6 +573,12 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	case "/procs/mode":
 		err = e.setProfileMode(cmd.Mode)
 	case "/procs/select":
+		// Older clients do not send a revision. A choice made from a snapshot
+		// must never mutate a new subscription with identical display names.
+		if cmd.Revision != "" && cmd.Revision != e.library.Revision {
+			err = staleLibrary
+			break
+		}
 		previous := ""
 		if proxy, ok := tunnel.AllProxies()[cmd.Group]; ok {
 			if g, ok := proxy.Adapter().(interface{ Now() string }); ok {

@@ -289,6 +289,7 @@ func testPairing(t *testing.T, e *Engine) {
 	check("POST", "/usb", pin, 200)
 	check("POST", "/usb", pin, 403)
 	check("GET", "/procs/status", "", 200)
+	check("GET", "/procs/pair-addresses", "", 403)
 	check("GET", "/api/sessions", "", 200)
 	check("POST", "/api/sessions/clear", "", 403)
 	check("POST", "/procs/system", "", 403)

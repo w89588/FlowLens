@@ -14,7 +14,10 @@ extension _Devices on _Desk {
     else if (Platform.isWindows) ...[
       box([
         heading('同一局域网'),
-        const Text('在电脑上生成二维码，打开手机的 Procs 设备联动页扫码。二维码两分钟内有效。', style: compact),
+        const Text(
+          '在电脑上生成二维码，打开手机的 FlowLens 设备联动页扫码。二维码两分钟内有效。',
+          style: compact,
+        ),
         space,
         FilledButton.icon(
           onPressed: invite,
@@ -88,15 +91,19 @@ extension _Devices on _Desk {
 
   Future<String?> chooseAddress() async {
     final addresses = [
-      for (final i in await NetworkInterface.list(
-        type: InternetAddressType.IPv4,
-      ))
-        for (final ip in i.addresses)
-          if (privateIP(ip.address)) (i.name, ip.address),
+      if (Platform.isAndroid) ...[
+        for (final ip in await local!.read('/procs/pair-addresses') as List)
+          if (ip is String && privateIP(ip)) ('本机局域网', ip),
+      ] else
+        for (final i in await NetworkInterface.list(
+          type: InternetAddressType.IPv4,
+        ))
+          for (final ip in i.addresses)
+            if (privateIP(ip.address)) (i.name, ip.address),
     ];
     if (!mounted) return null;
     if (addresses.isEmpty) {
-      notify('没有可用的局域网地址');
+      notify('没有可用的局域网 IPv4 地址，请通过 Wi-Fi 或网线连接电脑所在的局域网。');
       return null;
     }
     if (addresses.length == 1) return addresses.first.$2;
@@ -149,7 +156,7 @@ extension _Devices on _Desk {
     final text = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('扫描 Procs 二维码'),
+        title: const Text('扫描 FlowLens 二维码'),
         content: SizedBox(
           width: 300,
           height: 300,
@@ -175,12 +182,14 @@ extension _Devices on _Desk {
     await perform(() async {
       final pc = Gateway.paired(text);
       try {
-        if (!privateIP(pc.base.host) ||
-            !await confirm(
-              '连接 ${pc.base.host}',
-              '允许这台电脑读取调试记录、断点改写和重发请求，持续 30 分钟。',
-              '授权',
-            )) {
+        if (!privateIP(pc.base.host)) {
+          throw const FormatException('请在电脑上选择局域网 IPv4 地址后重新生成二维码');
+        }
+        if (!await confirm(
+          '连接 ${pc.base.host}',
+          '允许这台电脑读取调试记录、断点改写和重发请求，持续 30 分钟。',
+          '授权',
+        )) {
           return;
         }
         final addr = await chooseAddress();
@@ -191,10 +200,19 @@ extension _Devices on _Desk {
           'host': addr,
         });
         try {
-          await pc.post('/claim', info);
+          await pc.post('/claim', info).timeout(const Duration(seconds: 10));
           notify('电脑已配对');
-        } catch (_) {
+        } catch (error) {
           await local!.post('/procs/pair', {'enabled': false});
+          if (error is HandshakeException) {
+            throw Exception('电脑身份验证失败，请在自己的电脑上重新生成二维码。');
+          }
+          if (error is SocketException || error is TimeoutException) {
+            throw Exception('无法连接电脑，请检查两端是否在同一局域网，电脑所选网卡和防火墙是否允许连接。');
+          }
+          if (error.toString().contains('HTTP 403')) {
+            throw Exception('二维码已过期或已使用，请在电脑上重新生成。');
+          }
           rethrow;
         }
       } finally {
@@ -342,7 +360,7 @@ class _PairState extends State<_PairCode> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('用手机 Procs 扫码'),
+    title: const Text('用手机 FlowLens 扫码'),
     content: SizedBox(
       width: 300,
       height: 300,

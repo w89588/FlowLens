@@ -47,6 +47,11 @@ Future<bool> _importProfileFile(
 String _profileFileError(Object error) {
   final msg = error is FormatException ? error.message : error.toString();
   if (msg.contains('8 MiB')) return '配置文件超过 8 MiB，请选择较小的文件。';
+  if (msg.contains('依赖文件')) {
+    return '本地节点或规则集文件缺失、不可用或过大。导入仅包含所选文件，请改用内联内容或 HTTPS 提供器。';
+  }
+  if (msg.contains('提供器加载失败')) return '提供器没有加载到有效节点或规则，请检查数据源。';
+  if (msg.contains('试运行')) return '请先保留或回退正在试运行的配置。';
   if (msg.contains('UTF-8')) {
     return '请选择 UTF-8 编码的 YAML 或 JSON 文本文件，支持 UTF-8 BOM。';
   }

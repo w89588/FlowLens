@@ -89,7 +89,12 @@ func (p *Profile) updateSubscription(dl downloadedProfile) error {
 			renameRuleTargets(base.Rule, renamed)
 			renameRuleTargets(next.Rule, renamed)
 			local := slices.Clone(rules)
-			renameRuleTargets(local, renamed)
+			// Local rows use final group names. Only migrate stale references.
+			missing := maps.Clone(renamed)
+			for _, v := range renamed {
+				delete(missing, v)
+			}
+			renameRuleTargets(local, missing)
 			patch["rules"] = mergeLines(base.Rule, local, next.Rule, ruleIdentity)
 		}
 		if dns, ok := patch["dns"].(map[string]any); ok {
@@ -250,6 +255,9 @@ func mergeUpdatedGroups(base, next *config.RawConfig, value any, renamed map[str
 		n = append(n, name)
 	}
 	patches := map[string]map[string]any{}
+	for k, v := range groupRenames(list, false) {
+		renamed[k] = v
+	}
 	for i, v := range list {
 		row, _ := v.(map[string]any)
 		name, origin := str(row["name"]), str(row["originalName"])
@@ -274,6 +282,10 @@ func mergeUpdatedGroups(base, next *config.RawConfig, value any, renamed map[str
 				if members, ok := stringList(row[k]); ok {
 					was, _ := stringList(old[origin][k])
 					now, _ := stringList(fresh[origin][k])
+					if k == "proxies" {
+						was = renamedMembers(was, renamed)
+						now = renamedMembers(now, renamed)
+					}
 					patch[k] = mergeLines(was, members, now, unchanged)
 				}
 			}

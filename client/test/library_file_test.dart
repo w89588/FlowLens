@@ -108,7 +108,7 @@ Future<_ImportGateway> _start(
   await t.pumpWidget(
     library
         ? MaterialApp(home: LibraryPage(gateway: api))
-        : ProcsApp(gateway: api),
+        : FlowLensApp(gateway: api),
   );
   await t.pumpAndSettle();
   return api;

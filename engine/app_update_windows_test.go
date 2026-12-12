@@ -27,7 +27,7 @@ func TestAppUpdateUnsignedWindowsFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := appUpdateStatus{Name: "Procs-0.9.0-windows-x64-setup.exe", Target: "windows-x64", Stage: "ready", Size: size, SHA256: hex.EncodeToString(hash.Sum(nil))}
+	s := appUpdateStatus{Name: "FlowLens-0.9.0-windows-x64-setup.exe", Target: "windows-x64", Stage: "ready", Size: size, SHA256: hex.EncodeToString(hash.Sum(nil))}
 	read := func(_ context.Context, _ bool, _ int64, w io.Writer) error {
 		_, err := io.Copy(w, io.NewSectionReader(f, 0, size))
 		return err

@@ -22,13 +22,18 @@ import (
 )
 
 type editorRequest struct {
-	Sample    *routeSample
-	Revision  string
-	CheckOnly bool
-	Inspect   bool
-	Reset     bool
-	Follow    *bool
-	Changes   map[string]any
+	Compare      []routeSample
+	TrialAction  string
+	TrialSeconds int
+	TrialUntil   int64
+	Restore      []string
+	Sample       *routeSample
+	Revision     string
+	CheckOnly    bool
+	Inspect      bool
+	Reset        bool
+	Follow       *bool
+	Changes      map[string]any
 }
 
 // Called with Engine.mu held. The quick selector and the visual editor must
@@ -48,6 +53,9 @@ func (e *Engine) setProfileMode(mode string) error {
 		return errors.New("无法保存分流模式，请检查磁盘空间与目录权限")
 	}
 	e.profile = p
+	if e.liveConfig != nil {
+		e.liveConfig.General.Mode = m
+	}
 	tunnel.SetMode(m)
 	return nil
 }
@@ -85,6 +93,54 @@ func (e *Engine) configEditor(w http.ResponseWriter, r *http.Request) {
 		send(w, nil, errors.New("配置已变更，请重新加载后再保存"))
 		return
 	}
+	if req.TrialAction != "" {
+		if e.trial == nil || req.TrialUntil != e.trialUntil() || req.CheckOnly || req.Reset || len(req.Changes) > 0 || len(req.Restore) > 0 || req.Follow != nil || req.TrialSeconds != 0 || (req.TrialAction != "keep" && req.TrialAction != "revert") {
+			send(w, nil, errors.New("试运行状态已变更，请重新载入"))
+			return
+		}
+		if err = e.finishTrial(req.TrialAction == "keep"); err != nil {
+			send(w, nil, err)
+			return
+		}
+		raw, err = rawProfile(e.profile)
+		if err != nil {
+			send(w, nil, err)
+			return
+		}
+		view, _ = e.profileView(e.profile, raw)
+		send(w, view, nil)
+		return
+	}
+	if e.trial != nil && (!req.CheckOnly || req.TrialSeconds != 0) {
+		send(w, nil, errTrialActive)
+		return
+	}
+	if req.TrialSeconds != 0 && (req.CheckOnly || req.Reset || req.TrialSeconds < 30 || req.TrialSeconds > 300) {
+		send(w, nil, errors.New("试运行时长应为 30 至 300 秒"))
+		return
+	}
+	renamed := groupRenames(req.Changes["proxy-groups"], false)
+	if req.Reset || slices.Contains(req.Restore, "proxy-groups") {
+		renamed = groupRenames(p.Overrides["proxy-groups"], true)
+	}
+	for k, v := range groupRenames(req.Changes[localNodes], false) {
+		renamed[k] = v
+	}
+	p.Selections = migrateSelections(p.Selections, renamed)
+	if len(req.Restore) > 0 {
+		if req.Reset || len(req.Changes) != 0 || req.Follow != nil {
+			send(w, nil, errors.New("请单独还原指定覆盖项"))
+			return
+		}
+		p.Overrides = maps.Clone(p.Overrides)
+		for _, key := range req.Restore {
+			if _, ok := p.Overrides[key]; !ok {
+				send(w, nil, errors.New("覆盖项已变化，请重新载入"))
+				return
+			}
+			delete(p.Overrides, key)
+		}
+	}
 	if req.Follow != nil {
 		if p.URL == "" || req.Reset {
 			send(w, nil, errors.New("仅订阅配置可以修改更新策略"))
@@ -111,7 +167,7 @@ func (e *Engine) configEditor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var sim map[string]any
-	if (req.Sample != nil || req.Inspect) && !req.CheckOnly {
+	if (req.Sample != nil || req.Inspect || req.Compare != nil) && !req.CheckOnly {
 		send(w, nil, errors.New("连接回放只能用于预检"))
 		return
 	}
@@ -120,13 +176,37 @@ func (e *Engine) configEditor(w http.ResponseWriter, r *http.Request) {
 		defer config.SetProxyNameList(previous)
 		var cfg *config.Config
 		cfg, err = compileProfile(p)
+		if req.Compare != nil && err == nil {
+			if req.Sample != nil || req.Inspect || len(req.Compare) == 0 || len(req.Compare) > 8 {
+				send(w, nil, errors.New("请选择 1 至 8 个目标对比出口"))
+				return
+			}
+			before, problem := compileProfile(e.profile)
+			if problem != nil {
+				send(w, nil, problem)
+				return
+			}
+			rows := make([]any, 0, len(req.Compare))
+			for i, s := range req.Compare {
+				s.Trace = true
+				current, a := e.simulate(before, s, active, active)
+				next, b := e.simulateSelection(cfg, s, raw, active, p.Selections)
+				if a != nil || b != nil {
+					send(w, nil, fmt.Errorf("第 %d 行目标无效，请填写域名或 IP", i+1))
+					return
+				}
+				rows = append(rows, map[string]any{"before": current, "after": next})
+			}
+			send(w, map[string]any{"comparison": rows}, nil)
+			return
+		}
 		if req.Inspect {
 			send(w, inspectProfile(p, raw, err), nil)
 			return
 		}
 		if err == nil && req.Sample != nil {
-			sim, err = e.simulate(cfg, *req.Sample, raw, active)
-			if err == nil && len(req.Changes) > 0 {
+			sim, err = e.simulateSelection(cfg, *req.Sample, raw, active, p.Selections)
+			if err == nil && (len(req.Changes) > 0 || req.Reset || len(req.Restore) > 0) {
 				sample := *req.Sample
 				sample.Trace = true
 				current, problem := compileProfile(e.profile)
@@ -137,6 +217,8 @@ func (e *Engine) configEditor(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+	} else if req.TrialSeconds != 0 {
+		err = e.beginTrial(p, req.TrialSeconds)
 	} else {
 		err = e.apply(p, true)
 		e.logAction("/procs/config", err)
@@ -171,9 +253,8 @@ func (e *Engine) profileView(p Profile, raw *config.RawConfig) (map[string]any, 
 	data, _ := json.Marshal(struct {
 		YAML, URL, ID string
 		Follow        bool
-		Auto          bool
 		Overrides     map[string]any
-	}{p.YAML, p.URL, e.library.Active, p.Follow, p.Auto, p.Overrides})
+	}{p.YAML, p.URL, e.library.Active, p.Follow, p.Overrides})
 	secrets := map[string]string{}
 	mask := func(s string) string {
 		v := hiddenPrefix + e.editorDigest(s)[:20] + "⟫"
@@ -271,10 +352,16 @@ func (e *Engine) profileView(p Profile, raw *config.RawConfig) (map[string]any, 
 	d := raw.DNS
 	apps, _ := applicationPolicies(p.Overrides[appPolicies])
 	name := ""
+	var undo map[string]any
 	if item := e.library.find(e.library.Active); item != nil {
 		name = item.Name
+		if len(item.History) > 0 {
+			h := item.History[0]
+			undo = map[string]any{"snapshot": h.ID, "at": h.At, "reason": h.Reason, "revision": e.library.Revision}
+		}
 	}
 	return map[string]any{
+		"trialUntil": e.trialUntil(), "undo": undo, "libraryRevision": e.library.Revision,
 		"profileName": name, appPolicies: apps, "captureApps": captureApplications(p),
 		localSets: sets, "follow": p.Follow, "usage": p.Usage, "profileId": e.library.Active,
 		"revision": e.editorDigest(string(data)), "subscription": p.URL != "", "auto": p.Auto, "overrides": fields,
@@ -387,6 +474,10 @@ func editOverrides(old, changes, view map[string]any, secrets map[string]string)
 				return nil, errors.New("dns 设置格式错误")
 			}
 			prev, _ := old[key].(map[string]any)
+			// Store outbound references against their subscription identities.
+			// A round trip after A→B must not bind the former A to a different
+			// group named B or lose the binding on a later rename.
+			sourceNames := groupRenames(old["proxy-groups"], true)
 			patch := maps.Clone(prev)
 			if patch == nil {
 				patch = map[string]any{}
@@ -397,6 +488,11 @@ func editOverrides(old, changes, view map[string]any, secrets map[string]string)
 					if err != nil {
 						return nil, err
 					}
+					for _, item := range rows {
+						row := item.(map[string]any)
+						servers, _ := stringList(row["servers"])
+						row["servers"] = renameDNSServers(servers, sourceNames)
+					}
 					v = rows
 				} else if list, ok := stringList(v); ok {
 					for i, line := range list {
@@ -406,7 +502,7 @@ func editOverrides(old, changes, view map[string]any, secrets map[string]string)
 						}
 						list[i] = item
 					}
-					v = list
+					v = renameDNSServers(list, sourceNames)
 				}
 				patch[property] = v
 			}
@@ -419,6 +515,13 @@ func editOverrides(old, changes, view map[string]any, secrets map[string]string)
 			result[key] = groups
 		default:
 			return nil, errors.New("此配置项不允许通过可视编辑器修改")
+		}
+	}
+	if aliases := groupRenames(changes["proxy-groups"], false); len(aliases) > 0 && changes["rules"] == nil {
+		if previous, ok := stringList(result["rules"]); ok {
+			rules := slices.Clone(previous)
+			renameRuleTargets(rules, aliases)
+			result["rules"] = rules
 		}
 	}
 	return result, nil
@@ -471,7 +574,7 @@ func applyOverrides(raw *config.RawConfig, edits map[string]any) error {
 		}
 	}
 	if groups, ok := edits["proxy-groups"]; ok {
-		return applyGroups(raw, groups)
+		return applyGroups(raw, groups, edits["rules"] != nil)
 	}
 	return nil
 }

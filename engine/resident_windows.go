@@ -24,6 +24,7 @@ type residentPrefs struct {
 
 type residentState struct {
 	prefs                                                 residentPrefs
+	quarantined                                           bool
 	recovery, displaced, stopPending, retry, portConflict bool
 	message, recoveryError, systemFingerprint             string
 }
@@ -97,10 +98,32 @@ func (r *residentState) recordError(err error) {
 	r.portConflict = strings.Contains(r.message, "无法监听")
 }
 
+// This must run before profile decryption, geodata and the API listener. A
+// failed engine startup must not strand Windows on a dead loopback port.
+func (e *Engine) restorePriorProxy() {
+	_ = e.setSystem(false) // setSystem keeps the record and the retry reason on failure.
+	if e.resident.quarantined {
+		// The rest of startup can still fail, e.g. on a damaged profile.
+		// Do not let the next launch apply stale remembered ownership.
+		e.loadResident()
+		e.forgetInterruptedEntry()
+	}
+}
+
+func (e *Engine) forgetInterruptedEntry() {
+	if p := e.resident.prefs; p.Running {
+		p.Running, p.Entry, p.Fingerprint = false, "manual", ""
+		_ = e.storeResident(p)
+	}
+}
+
 func (e *Engine) recoverNetwork() {
-	// Clean up any unfinished previous transaction before considering startup.
-	// Restoring an interrupted proxy is independent of the opt-in to auto-start.
-	if err := e.setSystem(false); err != nil {
+	// A damaged journal never constitutes consent to resume a remembered entry.
+	if e.resident.quarantined {
+		e.forgetInterruptedEntry()
+		return
+	}
+	if e.resident.recovery {
 		if prev, journalErr := e.readJournal(); journalErr == nil && e.warning == "" {
 			cur, readErr := e.proxyStore().read()
 			if readErr == nil && matchesProxyField(cur, proxyClaim(prev.Port), "ProxyServer") && cur.Enabled != nil && *cur.Enabled == 1 {

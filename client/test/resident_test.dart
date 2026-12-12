@@ -50,7 +50,7 @@ Future<void> _setup(WidgetTester t, _ResidentMock api) async {
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.resetPhysicalSize);
   addTearDown(t.view.resetDevicePixelRatio);
-  await t.pumpWidget(ProcsApp(gateway: api));
+  await t.pumpWidget(FlowLensApp(gateway: api));
   await t.pumpAndSettle();
 }
 

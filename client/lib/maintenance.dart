@@ -9,10 +9,11 @@ extension _Maintenance on _Desk {
       if (!mounted || restore && file == null) return;
       final values = await form(
         restore ? '恢复加密备份' : '导出加密配置库',
-        {'备份密码': '', if (!restore) '再次输入': ''},
-        hint: restore
-            ? '仅恢复可信来源的备份。导入前会预检所有配置并在本机保存原配置库副本。'
-            : '请设置至少 10 个字符的独立密码。密码不会保存，忘记后无法恢复。',
+        {
+          '备份密码': '',
+          if (!restore) ...{'再次输入': '', '仅当前配置（不含历史）': false},
+        },
+        hint: restore ? '仅恢复可信来源的备份。导入前会预检所有配置并在本机保存原配置库副本。' : '请设置至少 10 个字符的独立密码。大配置库可仅备份当前已保存的配置，含订阅与本地覆盖，不含版本历史和其他来源。恢复会替换整个配置库。',
         secret: {'备份密码', '再次输入'},
         action: restore ? '下一步' : '加密并导出',
       );
@@ -47,9 +48,14 @@ extension _Maintenance on _Desk {
           final out = await api.bytes(
             '/procs/backup',
             method: 'POST',
-            body: {'action': 'export', 'password': password},
+            body: {
+              'action': 'export',
+              'password': password,
+              if (values['仅当前配置（不含历史）'] == true) 'currentOnly': true,
+            },
           );
-          final name = 'Procs-${DateTime.now().millisecondsSinceEpoch}.procs';
+          final name =
+              'FlowLens-${DateTime.now().millisecondsSinceEpoch}.flowlens';
           final saved = await api.saveDownload(name, out);
           notify('加密配置库已保存到 $saved');
         }

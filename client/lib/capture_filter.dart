@@ -156,6 +156,33 @@ class CaptureFilter {
   static bool _same(String token, String value) => value == token;
   static String _text(Object? value) => value is String ? value : '';
 
+  // A linked connection has no HTTP method, status or path. Evaluate those
+  // on the owning request, then independently check the connection's own
+  // target and process. Never borrow the request host to admit another IP.
+  bool matchesLinkedRoute(
+    Map<String, dynamic> row,
+    Map<String, dynamic> route, {
+    required String process,
+  }) {
+    if (row['id'] == null ||
+        row['id'] != route['flow'] ||
+        row['request'] is! Map ||
+        !matches(row, process: process)) {
+      return false;
+    }
+    if (!active) return true;
+    final method = row['request']['method'];
+    final url = Uri.tryParse(_text(row['request']['url']));
+    return matches({
+      ...route,
+      'method': method,
+      'statusCode': row['response']?['status'],
+      'path': url?.path.isEmpty == true && url?.hasAuthority == true
+          ? '/'
+          : url?.path,
+    });
+  }
+
   bool matches(Map<String, dynamic> row, {String? process}) {
     if (!active) return true;
     if (_uses('apps')) {
@@ -163,6 +190,13 @@ class CaptureFilter {
           .trim()
           .toLowerCase();
       if (!_matches('apps', app, _same)) return false;
+      if (values('excludeApps').isNotEmpty &&
+          [row['process'], row['processName']].any(
+            (v) =>
+                values('excludeApps').contains(_text(v).trim().toLowerCase()),
+          )) {
+        return false;
+      }
     }
     final request = row['request'] is Map ? row['request'] as Map : const {};
     if (_uses('methods')) {
@@ -193,6 +227,19 @@ class CaptureFilter {
           ? uri!.host
           : Uri.tryParse('//$target')?.host ?? '';
       if (!_matches('hosts', _plainHost(host), _matchHost)) return false;
+      if (values('excludeHosts').isNotEmpty) {
+        for (final value in [row['ip'], row['host'], request['host']]) {
+          if (value is! String || value.isEmpty) continue;
+          final alias =
+              InternetAddress.tryParse(value)?.address ??
+              Uri.tryParse('//$value')?.host ??
+              '';
+          if (values('excludeHosts')
+              .any((v) => _matchHost(v, _plainHost(alias)))) {
+            return false;
+          }
+        }
+      }
     }
     if (_uses('paths')) {
       var path =

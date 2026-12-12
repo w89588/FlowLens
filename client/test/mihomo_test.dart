@@ -156,7 +156,7 @@ Future<_ConfigMock> _start(
   addTearDown(t.view.resetPhysicalSize);
   addTearDown(t.view.resetDevicePixelRatio);
   final api = mock ?? _ConfigMock();
-  await t.pumpWidget(ProcsApp(gateway: api));
+  await t.pumpWidget(FlowLensApp(gateway: api));
   await t.pumpAndSettle();
   expect(find.text('订阅配置'), findsOneWidget);
   expect(find.text('更新订阅'), findsOneWidget);
@@ -340,7 +340,7 @@ void main() {
           'DOMAIN-SUFFIX,staging.example.com,DIRECT',
         ]),
       );
-      expect(rules.last, 'MATCH,Procs 快速策略');
+      expect(rules.last, 'MATCH,FlowLens 快速策略');
       await _press(t, '快速配置');
       await _press(t, '自定义');
       final input = find.byKey(const ValueKey('自定义规则，每行一条'));
@@ -348,7 +348,7 @@ void main() {
       await t.enterText(input, '');
       await _press(t, '生成草稿');
       expect(find.text('请至少填写一条分流规则。'), findsOneWidget);
-      final custom = ['DOMAIN,dev.example,Procs 快速策略', 'MATCH,DIRECT'];
+      final custom = ['DOMAIN,dev.example,FlowLens 快速策略', 'MATCH,DIRECT'];
       await t.enterText(input, custom.join('\n'));
       await _press(t, '生成草稿');
       await _press(t, '预检');
@@ -534,7 +534,7 @@ void main() {
     final List rules = api.requests.single['changes']['rules'];
     expect(rules.last, 'MATCH,DIRECT');
     expect(
-      rules.where((r) => r == 'DOMAIN-SUFFIX,example.test,Procs 快速策略').length,
+      rules.where((r) => r == 'DOMAIN-SUFFIX,example.test,FlowLens 快速策略').length,
       1,
     );
     expect(t.takeException(), isNull);
@@ -546,8 +546,8 @@ void main() {
       final api = _ConfigMock();
       api.active['mode'] = 'direct';
       api.active['proxy-groups'].add(<String, dynamic>{
-        'name': 'Procs 快速策略',
-        'originalName': 'Procs 快速策略',
+        'name': 'FlowLens 快速策略',
+        'originalName': 'FlowLens 快速策略',
         'type': 'select',
         'proxies': ['DIRECT'],
         'use': [],
@@ -567,14 +567,14 @@ void main() {
       expect(patch['mode'], 'rule');
       final List groups = patch['proxy-groups'];
       expect(groups.length, 3);
-      expect(groups[1]['name'], 'Procs 快速策略');
+      expect(groups[1]['name'], 'FlowLens 快速策略');
       expect(groups[1]['proxies'], ['DIRECT']);
-      expect(groups.last['name'], 'Procs 快速策略 2');
+      expect(groups.last['name'], 'FlowLens 快速策略 2');
       expect(groups.last['include-all'], true);
       expect(groups.last['type'], 'url-test');
       expect(patch['rules'], contains('GEOSITE,cn,DIRECT'));
       expect(patch['rules'], contains('GEOIP,CN,DIRECT'));
-      expect(patch['rules'].last, 'MATCH,Procs 快速策略 2');
+      expect(patch['rules'].last, 'MATCH,FlowLens 快速策略 2');
       await _press(t, '快速配置');
       await _press(t, '故障转移');
       await _press(t, '仅局域网直连');

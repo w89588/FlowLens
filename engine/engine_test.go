@@ -22,6 +22,7 @@ func TestNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Close()
+	t.Run("profile-trial", func(t *testing.T) { testProfileTrialLifecycle(t, e) })
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)

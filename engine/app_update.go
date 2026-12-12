@@ -1,7 +1,7 @@
 package engine
 
 import (
-	"bytes"
+	"archive/zip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -21,29 +21,35 @@ import (
 	"time"
 )
 
-const releasePage = "https://github.com/w89588/procs/releases/latest"
-const releaseAPI = "repos/w89588/procs/releases/"
+const releasePage = "https://github.com/w89588/FlowLens/releases/latest"
+const releaseAPI = "repos/w89588/FlowLens/releases/"
 const maxUpdateBytes = 512 << 20
 
 type appUpdateState struct {
-	mu     sync.Mutex
-	status appUpdateStatus
-	cancel context.CancelFunc
+	started bool
+	wake    chan struct{}
+	mu      sync.Mutex
+	status  appUpdateStatus
+	cancel  context.CancelFunc
 }
 
 type appUpdateStatus struct {
-	Current  string `json:"current"`
-	Target   string `json:"target"`
-	Stage    string `json:"stage"`
-	Version  string `json:"version,omitempty"`
-	Name     string `json:"name,omitempty"`
-	SHA256   string `json:"sha256,omitempty"`
-	Size     int64  `json:"size,omitempty"`
-	Received int64  `json:"received"`
-	ViaGH    bool   `json:"viaGH"`
-	Signed   bool   `json:"signed"`
-	Message  string `json:"message,omitempty"`
-	assetID  int64
+	Auto      bool   `json:"automatic"`
+	LastCheck int64  `json:"lastCheck,omitempty"`
+	NextCheck int64  `json:"nextCheck,omitempty"`
+	Portable  bool   `json:"portable,omitempty"`
+	Current   string `json:"current"`
+	Target    string `json:"target"`
+	Stage     string `json:"stage"`
+	Version   string `json:"version,omitempty"`
+	Name      string `json:"name,omitempty"`
+	SHA256    string `json:"sha256,omitempty"`
+	Size      int64  `json:"size,omitempty"`
+	Received  int64  `json:"received"`
+	ViaGH     bool   `json:"viaGH"`
+	Signed    bool   `json:"signed"`
+	Message   string `json:"message,omitempty"`
+	assetID   int64
 }
 
 func (s appUpdateStatus) busy() bool {
@@ -58,7 +64,14 @@ func currentAppStatus() appUpdateStatus {
 	case "android/arm64":
 		target = "android-arm64"
 	}
-	return appUpdateStatus{Current: Version, Target: target, Stage: "idle"}
+	portable := false
+	if target == "windows-x64" {
+		if exe, err := os.Executable(); err == nil {
+			info, err := os.Stat(filepath.Join(filepath.Dir(exe), "FlowLens.exe"))
+			portable = err == nil && info.Mode().IsRegular()
+		}
+	}
+	return appUpdateStatus{Current: Version, Target: target, Stage: "idle", Portable: portable}
 }
 
 var appVersionRE = regexp.MustCompile("^(0|[1-9][0-9]{0,8})[.](0|[1-9][0-9]{0,8})[.](0|[1-9][0-9]{0,8})$")
@@ -102,11 +115,14 @@ func parseAppRelease(data []byte, s appUpdateStatus) (appUpdateStatus, error) {
 		s.Stage = "latest"
 		return s, nil
 	}
-	prefix := "Procs-" + version + "-" + s.Target
+	prefix := "FlowLens-" + version + "-" + s.Target
 	var names []string
 	switch s.Target {
 	case "windows-x64":
 		names = []string{prefix + "-setup.exe"}
+		if s.Portable {
+			names = []string{prefix + ".zip"}
+		}
 	case "android-arm64":
 		names = []string{prefix + ".apk", prefix + "-test.apk"}
 	}
@@ -152,7 +168,7 @@ func (e *Engine) readUpdate(ctx context.Context, viaGH bool, id int64, out io.Wr
 		return errors.New("发布请求无效")
 	}
 	req.Header.Set("Accept", accept)
-	req.Header.Set("User-Agent", "Procs-Update/"+Version)
+	req.Header.Set("User-Agent", "FlowLens-Update/"+Version)
 	resp, err := client.Do(req)
 	if err != nil {
 		return errors.New("无法连接 GitHub，请检查网络或使用发布页")
@@ -225,6 +241,29 @@ func verifyUpdateFile(path string, s appUpdateStatus) (bool, error) {
 	n, err := io.Copy(h, io.LimitReader(f, s.Size+1))
 	if err != nil || n != s.Size || hex.EncodeToString(h.Sum(nil)) != s.SHA256 {
 		return false, invalid
+	}
+	if s.Portable && s.Target == "windows-x64" && strings.HasSuffix(s.Name, ".zip") {
+		z, err := zip.NewReader(f, s.Size)
+		if err == nil {
+			var app, core bool
+			prefix := strings.TrimSuffix(s.Name, ".zip") + "/"
+			for _, entry := range z.File {
+				name := filepath.ToSlash(entry.Name)
+				if entry.UncompressedSize64 == 0 {
+					continue
+				}
+				if name == prefix+"FlowLens.exe" {
+					app = true
+				}
+				if name == prefix+"procs-core.exe" {
+					core = true
+				}
+			}
+			if app && core {
+				return false, nil
+			}
+		}
+		return false, errors.New("便携包缺少主程序或内核，请在发布页核对")
 	}
 	return verifyPlatformPackage(path, f, s.Size)
 }
@@ -351,27 +390,14 @@ func (e *Engine) runUpdate(ctx context.Context, action string, viaGH, confirmed 
 	if old.busy() {
 		return nil, errors.New("更新任务正在进行中")
 	}
+	if action == "auto-on" || action == "auto-off" {
+		return e.setReleaseAuto(action == "auto-on")
+	}
 	if action == "check" {
 		if viaGH && old.Target != "windows-x64" {
 			return nil, errors.New("此平台请在浏览器登录 GitHub")
 		}
-		s := currentAppStatus()
-		s.Stage, s.ViaGH = "checking", viaGH
-		state.status = s
-		state.mu.Unlock()
-		var buf bytes.Buffer
-		lookup, cancel := context.WithTimeout(ctx, 25*time.Second)
-		defer cancel()
-		err := e.readUpdate(lookup, viaGH, 0, &updateWriter{out: &buf, limit: 2 << 20})
-		if err == nil {
-			s, err = parseAppRelease(buf.Bytes(), s)
-		}
-		state.mu.Lock()
-		if err != nil {
-			s.Stage, s.Message = "idle", err.Error()
-		}
-		state.status = s
-		return s, nil
+		return e.checkReleaseLocked(ctx, viaGH, false, time.Now(), e.readUpdate), nil
 	}
 	if digest == "" || digest != old.SHA256 || viaGH != old.ViaGH {
 		return nil, errors.New("发布信息已变化，请重新检查")
@@ -393,7 +419,7 @@ func (e *Engine) runUpdate(ctx context.Context, action string, viaGH, confirmed 
 	if action != "install" {
 		return nil, errors.New("不支持的升级操作")
 	}
-	if old.Target == "windows-x64" && !old.Signed {
+	if old.Target == "windows-x64" && (old.Portable || !old.Signed) {
 		return nil, errors.New("未签名的测试包仅支持打开下载目录")
 	}
 	path := filepath.Join(dir, old.Name)

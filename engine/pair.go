@@ -14,12 +14,49 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 )
+
+func parseLocalIPs(value string) ([]netip.Addr, error) {
+	if value == "denied" {
+		return nil, errors.New("请在系统设置中允许流镜访问局域网后重试")
+	}
+	var out []netip.Addr
+	for _, item := range strings.Fields(value) {
+		addr, err := netip.ParseAddr(item)
+		if err != nil || addr.Zone() != "" || addr.Is4In6() {
+			return nil, errors.New("无法读取本机网络地址，请重新连接 Wi-Fi 后重试")
+		}
+		out = append(out, addr)
+	}
+	return out, nil
+}
+
+// Only offer the current device's private IPv4 addresses. Never substitute
+// another interface (or a wildcard) when the network changes after selection.
+func pairAddresses() ([]string, error) {
+	ips, err := localIPs(true)
+	if err != nil {
+		return nil, err
+	}
+	return privateLANAddresses(ips), nil
+}
+
+func privateLANAddresses(ips []netip.Addr) []string {
+	out := make([]string, 0, len(ips))
+	for _, ip := range ips {
+		if ip.Is4() && ip.IsPrivate() && !slices.Contains(out, ip.String()) {
+			out = append(out, ip.String())
+		}
+	}
+	return out
+}
 
 type pairing struct {
 	mu      sync.Mutex
@@ -51,20 +88,14 @@ func (e *Engine) pair(on, lan bool, host string, invite bool) (any, error) {
 	}
 	addr := "127.0.0.1"
 	if lan {
-		list, err := net.InterfaceAddrs()
+		list, err := pairAddresses()
 		if err != nil {
 			return nil, err
 		}
-		for _, a := range list {
-			ip, _, _ := net.ParseCIDR(a.String())
-			if ip.To4() != nil && ip.IsPrivate() && (host == "" || ip.String() == host) {
-				addr = ip.String()
-				break
-			}
+		if host == "" || !slices.Contains(list, host) {
+			return nil, errors.New("本机局域网地址已变化，请确认两台设备连接同一局域网后重新配对")
 		}
-		if addr == "127.0.0.1" {
-			return nil, errors.New("请连接局域网并选择本机地址")
-		}
+		addr = host
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -80,6 +111,9 @@ func (e *Engine) pair(on, lan bool, host string, invite bool) (any, error) {
 		return nil, err
 	}
 	ln, err := net.Listen("tcp4", net.JoinHostPort(addr, "0"))
+	if err != nil && lan {
+		return nil, errors.New("无法监听所选局域网地址，请检查局域网权限和网络连接后重试")
+	}
 	if err != nil {
 		return nil, err
 	}

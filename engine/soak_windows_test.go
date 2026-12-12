@@ -26,6 +26,9 @@ func TestLocalCaptureSoak(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Close()
+	e.insights.mu.Lock()
+	e.insights.data.Enabled = true
+	e.insights.mu.Unlock()
 	if err = e.start(0, false); err != nil {
 		t.Fatal(err)
 	}
@@ -132,6 +135,27 @@ traffic:
 	stats := &e.captureWorkspace.stats
 	if stats.filtered.Load() != uint64(workers*rounds/2) || stats.written.Load() != uint64(workers*rounds/2) || stats.missed.Load() != 0 || stats.overflow.Load() != 0 {
 		t.Error("unexpected archive filtering or queue totals")
+	}
+	e.insights.sample(time.Now())
+	e.insights.mu.Lock()
+	var total, apps, hosts, nodes volume
+	accumulate := func(out *volume, v volume) { out.Up += v.Up; out.Down += v.Down }
+	for _, d := range e.insights.data.Days {
+		accumulate(&total, d.Total)
+		for _, v := range d.Apps {
+			accumulate(&apps, v)
+		}
+		for _, v := range d.Hosts {
+			accumulate(&hosts, v)
+		}
+		for _, v := range d.Nodes {
+			accumulate(&nodes, v)
+		}
+	}
+	e.insights.mu.Unlock()
+	t.Logf("flow totals=%+v apps=%+v hosts=%+v nodes=%+v", total, apps, hosts, nodes)
+	if total.Down < int64(workers*rounds*2048) || total.Up == 0 || total != apps || total != hosts || total != nodes {
+		t.Error("short flows missing or dimensions diverged")
 	}
 	e.app.Service.ClearSessions()
 	e.history.clear()

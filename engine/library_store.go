@@ -177,6 +177,9 @@ func (e *Engine) writeRouting(name string, plain []byte) error {
 	return nil
 }
 func (e *Engine) saveLibrary(p Profile, l profileLibrary) error {
+	if e.trial != nil {
+		return errTrialActive
+	}
 	l.Revision = token()[:24]
 	data, err := json.Marshal(routingStore{p, l})
 	if err != nil {
@@ -191,7 +194,21 @@ func (e *Engine) saveLibrary(p Profile, l profileLibrary) error {
 
 // The caller holds Engine.mu and is responsible for transport encryption.
 func (e *Engine) exportLibrary() ([]byte, error) {
-	return json.Marshal(routingStore{e.profile, e.copyLibrary()})
+	return e.exportProfiles(false)
+}
+func (e *Engine) exportProfiles(currentOnly bool) ([]byte, error) {
+	l := e.copyLibrary()
+	p := e.profile
+	if e.trial != nil {
+		p = e.trial.prior
+	}
+	if currentOnly {
+		entry := *l.find(l.Active)
+		entry.History = nil
+		entry.Sources = nil
+		l.Entries = []libraryEntry{entry}
+	}
+	return json.Marshal(routingStore{p, l})
 }
 func validateLibraryProfile(p Profile) error {
 	previous := config.GetProxyNameList()
@@ -200,6 +217,9 @@ func validateLibraryProfile(p Profile) error {
 	return err
 }
 func (e *Engine) importLibrary(b []byte) error {
+	if e.trial != nil {
+		return errTrialActive
+	}
 	in, err := decodeRouting(b)
 	if err != nil {
 		return err

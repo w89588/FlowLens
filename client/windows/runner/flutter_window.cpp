@@ -28,7 +28,7 @@ bool IsInstalledDesktop() {
                    RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr,
                    dir.data(), &bytes) != ERROR_SUCCESS) return false;
   dir.resize(wcslen(dir.c_str()));
-  dir += L"\\procs.exe";
+  dir += L"\\FlowLens.exe";
   return CompareStringOrdinal(app.c_str(), -1, dir.c_str(), -1, TRUE) == CSTR_EQUAL;
 }
 }  // namespace
@@ -86,6 +86,11 @@ bool FlutterWindow::OnCreate() {
           result->Success(flutter::EncodableValue(tray_->Configure(hide && *hide)));
           return;
         }
+        if (call.method_name() == "quickShortcut" && tray_) {
+          const auto* enabled = std::get_if<bool>(call.arguments());
+          result->Success(flutter::EncodableValue(enabled && tray_->Shortcut(*enabled)));
+          return;
+        }
         if (call.method_name() == "residentShowMenu" && tray_) {
           result->Success(flutter::EncodableValue(tray_->ShowMenu(call.arguments())));
           return;
@@ -119,7 +124,7 @@ bool FlutterWindow::OnCreate() {
             ? L"PEM files (*.crt;*.pem;*.key;*.cer)\0*.crt;*.pem;*.key;*.cer\0All files\0*.*\0\0"
             : profile ? L"Mihomo / Clash (*.yaml;*.yml;*.json)\0*.yaml;*.yml;*.json\0YAML (*.yaml;*.yml)\0*.yaml;*.yml\0JSON (*.json)\0*.json\0\0"
             : qr ? L"QR image (*.png;*.jpg;*.jpeg)\0*.png;*.jpg;*.jpeg\0\0"
-            : backup ? L"Procs Backup (*.procs)\0*.procs\0\0"
+            : backup ? L"FlowLens Backup (*.flowlens;*.procs)\0*.flowlens;*.procs\0\0"
                      : L"HTTP Archive (*.har)\0*.har\0All files\0*.*\0\0";
         picker.lpstrFile = buffer.data();
         picker.nMaxFile = static_cast<DWORD>(buffer.size());

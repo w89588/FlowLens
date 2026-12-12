@@ -275,6 +275,7 @@ class _ArchivePageState extends State<_ArchivePage> {
   late final Timer monitor;
   bool checking = false;
   int revision = 0;
+  final detailRevision = ValueNotifier<int>(0);
   String issue = '';
   Json rules = {}, storage = {};
   String group = '', query = '';
@@ -282,7 +283,7 @@ class _ArchivePageState extends State<_ArchivePage> {
   List<String> groups = [];
   DateTimeRange? period;
   List<Json> rows = [];
-  int page = 1, total = 0, size = 30;
+  int page = 1, total = 0, size = 30, rangeTotal = 0;
   late CaptureFilter policy = widget.policy;
   Json get range => {
     if (period != null) ...{
@@ -312,20 +313,28 @@ class _ArchivePageState extends State<_ArchivePage> {
   @override
   void dispose() {
     monitor.cancel();
+    detailRevision.dispose();
     search.dispose();
     super.dispose();
   }
 
   Future<void> checkStorage() async {
-    if (!mounted ||
-        busy ||
-        checking ||
-        ModalRoute.of(context)?.isCurrent != true) {
+    if (!mounted || busy || checking) {
       return;
     }
     final generation = revision;
     checking = true;
     try {
+      final latest = CaptureFilter.fromJson(
+        await widget.gateway.read('/procs/filters'),
+      );
+      if (!mounted || generation != revision) return;
+      if (latest.signature != policy.signature) {
+        setState(() => rows = []);
+        await reload();
+        return;
+      }
+      if (ModalRoute.of(context)?.isCurrent != true) return;
       // Poll the counters only. A full list refresh would shift rows under
       // the user's pointer and decrypt up to 30 records unnecessarily.
       final prefs = await call();
@@ -333,7 +342,15 @@ class _ArchivePageState extends State<_ArchivePage> {
       final next = prefs['storage'];
       if (next is Json) setState(() => storage = next);
     } catch (_) {
-      // Keep the last good counters. An explicit refresh displays errors.
+      if (mounted && generation == revision) {
+        detailRevision.value++;
+        setState(() {
+          rows = [];
+          rangeTotal = 0;
+          more = false;
+          issue = '存档或显示策略不可用，请刷新重试';
+        });
+      }
     } finally {
       checking = false;
     }
@@ -374,7 +391,7 @@ class _ArchivePageState extends State<_ArchivePage> {
     stopRequested = false;
   }
 
-  Future<Json?> loadPage() async {
+  Future<Json?> loadPage(CaptureFilter filter) async {
     final pageRows = <Json>[];
     var before = cursors[page - 1];
     while (mounted && !stopRequested) {
@@ -396,7 +413,14 @@ class _ArchivePageState extends State<_ArchivePage> {
         return data;
       }
       anchor = data['anchor'];
-      pageRows.addAll((data['rows'] as List).cast<Json>());
+      // Fill this visible page before advancing its cursor. A sparse display
+      // filter can otherwise produce dozens of empty pages.
+      pageRows.addAll(
+        (data['rows'] as List).cast<Json>().where(
+          (row) =>
+              row['unavailable'] == true ? !filter.active : filter.matches(row),
+        ),
+      );
       final cursor = data['cursor'] as String;
       if (data['more'] == true && (cursor.isEmpty || cursor == before)) {
         throw const FormatException('存档检索未取得进展，请刷新重试');
@@ -405,10 +429,14 @@ class _ArchivePageState extends State<_ArchivePage> {
       if (data['more'] != true || pageRows.length >= size) {
         cursors.length = page;
         if (data['more'] == true) cursors.add(before);
-        return {...data, 'rows': pageRows};
+        return {
+          ...data,
+          'rows': pageRows,
+          'estimate': filter.active || data['estimate'] == true,
+        };
       }
       final n = data['total'] as int;
-      final scanned = n - (data['remaining'] as int);
+      final scanned = n - (data['remaining'] as int? ?? n);
       setState(() {
         ratio = n == 0 ? null : scanned / n;
         progress = '已检索 $scanned / $n 条，本页匹配 ${pageRows.length} 条';
@@ -421,6 +449,7 @@ class _ArchivePageState extends State<_ArchivePage> {
   Future<void> reload([Json? action, bool turning = false]) async {
     if (!mounted || busy) return;
     revision++;
+    detailRevision.value++;
     setState(() {
       if (!turning) {
         page = 1;
@@ -463,15 +492,28 @@ class _ArchivePageState extends State<_ArchivePage> {
         issue = prefs['warning'] ?? '';
       }
       if (!mounted) return;
-      if (query.isNotEmpty || widget.favorites) {
+      final initial = CaptureFilter.fromJson(
+        await widget.gateway.read('/procs/filters'),
+      );
+      if (!mounted) return;
+      if (initial.signature != policy.signature) {
+        setState(() {
+          rows = [];
+          page = 1;
+          anchor = '';
+          cursors.length = 1;
+        });
+      }
+      if (query.isNotEmpty || widget.favorites || initial.active) {
         setState(() => progress = '检索匹配记录…');
       }
-      final data = await loadPage();
+      final data = await loadPage(initial);
       if (!mounted) return;
       if (data == null) {
         setState(() {
           page = 1;
           total = 0;
+          rangeTotal = 0;
           rows = [];
           more = false;
           approximate = false;
@@ -484,15 +526,23 @@ class _ArchivePageState extends State<_ArchivePage> {
         await widget.gateway.read('/procs/filters'),
       );
       if (!mounted) return;
+      if (initial.signature != latest.signature) {
+        throw const FormatException('检索期间显示策略已变更，请刷新重试');
+      }
       setState(() {
         policy = latest;
+        rangeTotal = data['total'];
         if (page > 1 && data['rows'].isEmpty && data['more'] == false) {
           page--;
           more = false;
           approximate = false;
           total = (page - 1) * size + lastPageCount;
           rows = rows
-              .where((v) => v['unavailable'] == true || policy.matches(v))
+              .where(
+                (v) => v['unavailable'] == true
+                    ? !policy.active
+                    : policy.matches(v),
+              )
               .toList();
           return;
         }
@@ -505,7 +555,10 @@ class _ArchivePageState extends State<_ArchivePage> {
             : data['total'];
         rows = (data['rows'] as List)
             .cast<Json>()
-            .where((r) => r['unavailable'] == true || policy.matches(r))
+            .where(
+              (r) =>
+                  r['unavailable'] == true ? !policy.active : policy.matches(r),
+            )
             .toList();
       });
     } catch (e) {
@@ -514,6 +567,7 @@ class _ArchivePageState extends State<_ArchivePage> {
           issue = '$e';
           rows = [];
           page = 1;
+          rangeTotal = 0;
           total = 0;
           more = false;
           approximate = false;
@@ -661,28 +715,61 @@ class _ArchivePageState extends State<_ArchivePage> {
   }
 
   Future<void> detail(Json item, {bool preview = false}) async {
+    final key = detailRevision.value;
+    bool current() =>
+        mounted &&
+        key == detailRevision.value &&
+        rows.any((v) => v['key'] == item['key']);
     try {
       final latest = CaptureFilter.fromJson(
         await widget.gateway.read('/procs/filters'),
       );
+      if (!current()) return;
+      if (!latest.matches(item) || latest.signature != policy.signature) {
+        await reload();
+        return;
+      }
       final data = await call({'action': 'read', 'key': item['key']});
-      if (!mounted) return;
-      if (!latest.matches(data)) {
+      if (!current()) return;
+      final latestAfterRead = CaptureFilter.fromJson(
+        await widget.gateway.read('/procs/filters'),
+      );
+      if (!mounted || !current()) return;
+      if (latest.signature != latestAfterRead.signature ||
+          !latestAfterRead.matches(data)) {
         await reload();
         return;
       }
       if (preview) {
-        await _openCapturePreview(context, data);
+        await _openCapturePreview(
+          context,
+          data,
+          revision: detailRevision,
+          latest: () => current() ? data : null,
+        );
         return;
       }
-      await openCaptureJson(context, {
-        ...data,
-        'request': _messageJson(data['request']),
-        if (data['response'] != null)
-          'response': _messageJson(data['response']),
-      });
+      await openCaptureJson(
+        context,
+        {
+          ...data,
+          'request': _messageJson(data['request']),
+          if (data['response'] != null)
+            'response': _messageJson(data['response']),
+        },
+        revision: detailRevision,
+        visible: current,
+      );
     } catch (e) {
-      if (mounted) setState(() => issue = '$e');
+      if (mounted) {
+        detailRevision.value++;
+        setState(() {
+          issue = '$e';
+          rows = [];
+          rangeTotal = 0;
+          more = false;
+        });
+      }
     }
   }
 
@@ -843,7 +930,7 @@ class _ArchivePageState extends State<_ArchivePage> {
                     query.isEmpty &&
                     search.text.trim().isEmpty)
                   TextButton(
-                    onPressed: busy || total == 0
+                    onPressed: busy || rangeTotal == 0
                         ? null
                         : () async {
                             final request = <String, dynamic>{
@@ -855,7 +942,7 @@ class _ArchivePageState extends State<_ArchivePage> {
                             };
                             if (!await confirm(
                               '永久清理记录？',
-                              '将分批删除$label内全部存档（当前 $total 条），包括收藏和显示过滤隐藏的记录。中途可停止，已删除的记录无法恢复。',
+                              '将分批删除$label内全部存档（当前 $rangeTotal 条），包括收藏和显示过滤隐藏的记录。中途可停止，已删除的记录无法恢复。',
                               '清理',
                             )) {
                               return;
@@ -901,6 +988,8 @@ class _ArchivePageState extends State<_ArchivePage> {
                       child: Text(
                         busy
                             ? '读取本地存档…'
+                            : policy.active && rangeTotal > 0
+                            ? '当前显示策略下没有匹配的会话'
                             : total == 0
                             ? widget.favorites
                                   ? '暂无匹配的收藏。可从本地历史中选择会话加入分组。'

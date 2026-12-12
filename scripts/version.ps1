@@ -19,9 +19,9 @@ function Get-ProcsVersion {
         Version = $version
         Build = $build
         Flutter = "$version+$build"
-        BaseName = "Procs-$version"
-        Windows = "Procs-$version-windows-x64"
-        Android = "Procs-$version-android-arm64-test.apk"
+        BaseName = "FlowLens-$version"
+        Windows = "FlowLens-$version-windows-x64"
+        Android = "FlowLens-$version-android-arm64-test.apk"
     }
 }
 

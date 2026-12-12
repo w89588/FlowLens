@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/metacubex/mihomo/config"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -68,6 +69,20 @@ func inspectProfileDocument(r libraryRequest) (_ map[string]any, err error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, defs := range []map[string]map[string]any{raw.ProxyProvider, raw.RuleProvider} {
+		for _, def := range defs {
+			if str(def["type"]) == "file" {
+				if err = validateLibraryProfile(p); err != nil {
+					return nil, err
+				}
+				return profileFileSummary(raw), nil
+			}
+		}
+	}
+	return profileFileSummary(raw), nil
+}
+
+func profileFileSummary(raw *config.RawConfig) map[string]any {
 	return map[string]any{"mode": raw.Mode.String(), "nodes": len(raw.Proxy), "groups": len(raw.ProxyGroup), "rules": len(raw.Rule),
-		"providers": len(raw.ProxyProvider) + len(raw.RuleProvider)}, nil
+		"providers": len(raw.ProxyProvider) + len(raw.RuleProvider)}
 }

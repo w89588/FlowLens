@@ -161,7 +161,7 @@ func Manage(action string) error {
 	}
 	token := windows.GetCurrentProcessToken()
 	if !token.IsElevated() {
-		return errors.New("管理 Procs TUN 服务需要管理员权限")
+		return errors.New("管理 FlowLens TUN 服务需要管理员权限")
 	}
 	dir, err := trustedDirectory(serviceBinary)
 	if err != nil {
@@ -185,7 +185,7 @@ func Manage(action string) error {
 	if err != nil && !created {
 		return err
 	}
-	conf := mgr.Config{DisplayName: "Procs TUN", Description: "仅为已授权的 Procs 内核打开本机虚拟网卡，断开后释放。", StartType: mgr.StartAutomatic, ServiceType: windows.SERVICE_WIN32_OWN_PROCESS, ErrorControl: mgr.ErrorNormal}
+	conf := serviceConfiguration()
 	if !created {
 		defer existing.Close()
 		return manageExisting(existing, action, exe, owner, conf)
@@ -196,7 +196,15 @@ func Manage(action string) error {
 	if action != "install" {
 		return nil
 	}
-	existing, err = m.CreateService(Name, exe, conf, "serve", owner)
+	return createService(m, exe, owner, conf)
+}
+
+func serviceConfiguration() mgr.Config {
+	return mgr.Config{DisplayName: "FlowLens TUN", Description: "仅为已授权的 FlowLens 内核打开本机虚拟网卡，断开后释放。", StartType: mgr.StartAutomatic, ServiceType: windows.SERVICE_WIN32_OWN_PROCESS, ErrorControl: mgr.ErrorNormal}
+}
+
+func createService(m *mgr.Mgr, exe, owner string, conf mgr.Config) error {
+	existing, err := m.CreateService(Name, exe, conf, "serve", owner)
 	if err != nil {
 		return err
 	}
@@ -238,7 +246,12 @@ func manageExisting(service registeredService, action, exe, owner string, conf m
 	}
 	switch action {
 	case "uninstall":
-		return service.Delete()
+		if err = service.Delete(); err != nil && state.State == svc.Running {
+			if restartErr := startService(service); restartErr != nil {
+				return errors.Join(errRollback, err, restartErr)
+			}
+		}
+		return err
 	case "stop":
 		return nil
 	}

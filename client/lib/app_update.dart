@@ -33,8 +33,8 @@ class _AppUpdateState extends State<AppUpdatePage> {
 
   void schedule() {
     poll?.cancel();
-    if (!mounted || !working) return;
-    poll = Timer(const Duration(seconds: 1), refresh);
+    if (!mounted || !working && status['automatic'] != true) return;
+    poll = Timer(Duration(seconds: working ? 1 : 30), refresh);
   }
 
   Future<void> refresh() async {
@@ -88,7 +88,7 @@ class _AppUpdateState extends State<AppUpdatePage> {
     final prompt = switch (name) {
       'check' when viaGH => (
         '使用 GitHub CLI 检查？',
-        '本次将运行本机的 gh，使用已有登录状态读取 w89588/procs 最新正式发布。Procs 不读取或保存令牌。',
+        '本次将运行本机的 gh，使用已有登录状态读取 w89588/FlowLens 最新正式发布。FlowLens 不读取或保存令牌。',
         '使用 gh 检查',
       ),
       'download' => (
@@ -98,7 +98,7 @@ class _AppUpdateState extends State<AppUpdatePage> {
       ),
       'page' => (
         '打开 GitHub 发布页？',
-        '将在系统浏览器打开 github.com/w89588/procs/releases/latest。如为私有仓库，请使用有访问权限的账号登录。',
+        '将在系统浏览器打开 github.com/w89588/FlowLens/releases/latest。如为私有仓库，请使用有访问权限的账号登录。',
         '打开浏览器',
       ),
       'folder' => (
@@ -157,6 +157,14 @@ class _AppUpdateState extends State<AppUpdatePage> {
     }
   }
 
+  String localTime(dynamic raw) {
+    if (raw is! int || raw <= 0) return '尚未检查';
+    return DateTime.fromMillisecondsSinceEpoch(raw)
+        .toLocal()
+        .toString()
+        .substring(0, 16);
+  }
+
   String mb(num n) => (n / 1048576).toStringAsFixed(1);
   @override
   Widget build(BuildContext context) {
@@ -165,7 +173,7 @@ class _AppUpdateState extends State<AppUpdatePage> {
     final problem = issue.isEmpty ? status['message'] ?? '' : issue;
     final title = switch (stage) {
       'checking' => '正在检查更新',
-      'available' => '发现新版本 ${status['version']}',
+      'published' || 'available' => '发现新版本 ${status['version']}',
       'latest' => '当前已是最新版本',
       'downloading' => '正在下载安装包',
       'verifying' => '正在重新校验',
@@ -185,8 +193,8 @@ class _AppUpdateState extends State<AppUpdatePage> {
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 30),
                     children: [
                       heading(
-                        'Procs · ${windows
-                            ? 'Windows x64'
+                        'FlowLens · ${windows
+                            ? (status['portable'] == true ? 'Windows x64 便携版' : 'Windows x64')
                             : android
                             ? 'Android ARM64'
                             : '本机'}',
@@ -237,7 +245,9 @@ class _AppUpdateState extends State<AppUpdatePage> {
                         if (ready && windows) ...[
                           space,
                           Text(
-                            status['signed'] == true
+                            status['portable'] == true
+                                ? '已校验便携包。请退出 FlowLens，将 ZIP 解压到新目录后运行。'
+                                : status['signed'] == true
                                 ? 'Windows 已验证数字签名。'
                                 : '此测试包没有数字签名。摘要仅用于核对发布文件，应用不会启动未签名的安装包。',
                             style: compact,
@@ -293,10 +303,41 @@ class _AppUpdateState extends State<AppUpdatePage> {
                           ],
                         ),
                       ]),
-                      heading('选择检查方式'),
+                      if (windows || android) ...[
+                        heading('自动检查'),
+                        box([
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('自动检查 GitHub Release'),
+                            subtitle: const Text(
+                              '启动 20 秒后检查正式版，此后每 12 小时检查。连接失败后约 30 分钟重试。只提示，不自动下载或安装。',
+                              style: compact,
+                            ),
+                            value: status['automatic'] == true,
+                            onChanged: working || busy
+                                ? null
+                                : (v) => action(
+                                    v ? 'auto-on' : 'auto-off',
+                                    useGH: false,
+                                  ),
+                          ),
+                          Text(
+                            '上次检查　${localTime(status['lastCheck'])}',
+                            style: compact,
+                          ),
+                          if (status['automatic'] == true &&
+                              status['nextCheck'] != null &&
+                              !ready)
+                            Text(
+                              '下次检查　${localTime(status['nextCheck'])}',
+                              style: compact,
+                            ),
+                        ]),
+                      ],
+                      heading('手动检查'),
                       box([
                         const Text(
-                          '只在点击后访问 GitHub。公开检查无需登录，私有仓库请使用已登录的账号。',
+                          '自动检查仅访问 GitHub 公开接口，无需登录。手动使用 gh 时需单独确认。',
                           style: compact,
                         ),
                         space,
@@ -329,7 +370,7 @@ class _AppUpdateState extends State<AppUpdatePage> {
                         ),
                         space,
                         const SelectableText(
-                          'github.com/w89588/procs/releases/latest',
+                          'github.com/w89588/FlowLens/releases/latest',
                           style: compact,
                         ),
                         if (android) ...[

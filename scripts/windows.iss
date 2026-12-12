@@ -4,12 +4,13 @@
 
 [Setup]
 AppId={{DA77BFBB-F9F6-4904-8890-699D97D989BE}
-AppName=Procs
+AppName=FlowLens（流镜）
 AppVersion={#ProcsVersion}
 VersionInfoVersion={#ProcsVersion}.{#ProcsBuild}
-AppPublisher=Procs
-DefaultDirName={autopf}\Procs
-DefaultGroupName=Procs
+AppPublisher=FlowLens
+DefaultDirName={autopf}\FlowLens
+DefaultGroupName=FlowLens
+UsePreviousGroup=no
 DisableDirPage=no
 AllowUNCPath=no
 UsePreviousTasks=no
@@ -19,9 +20,9 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 SetupIconFile=..\client\windows\runner\resources\app_icon.ico
-UninstallDisplayIcon={app}\procs.exe
+UninstallDisplayIcon={app}\FlowLens.exe
 OutputDir=..\dist
-OutputBaseFilename=Procs-{#ProcsVersion}-windows-x64-setup
+OutputBaseFilename=FlowLens-{#ProcsVersion}-windows-x64-setup
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
@@ -32,24 +33,30 @@ RestartApplications=no
 Name: "chinesesimp"; MessagesFile: "languages\ChineseSimplified.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked; Check: not ExistingDesktopIcon
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Check: ExistingDesktopIcon
 Name: "tunservice"; Description: "安装或保留 TUN 系统服务（可稍后在设置中管理）"; GroupDescription: "虚拟网卡服务"; Flags: unchecked; Check: not ServiceRegistered
 Name: "tunservice"; Description: "安装或保留 TUN 系统服务（可稍后在设置中管理）"; GroupDescription: "虚拟网卡服务"; Check: ServiceRegistered
 
 [Files]
 Source: "..\build\procs-service.exe"; DestDir: "{tmp}"; DestName: "procs-check.exe"; Flags: dontcopy
-Source: "..\dist\Procs-{#ProcsVersion}-windows-x64\*"; Excludes: "\procs-core.exe"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\dist\Procs-{#ProcsVersion}-windows-x64\procs-core.exe"; DestDir: "{commonpf64}\Procs Runtime"; Flags: ignoreversion
-Source: "..\build\procs-service.exe"; DestDir: "{commonpf64}\Procs Runtime"; Flags: ignoreversion
+Source: "..\dist\FlowLens-{#ProcsVersion}-windows-x64\*"; Excludes: "\procs-core.exe,\procs.exe"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\FlowLens-{#ProcsVersion}-windows-x64\procs-core.exe"; DestDir: "{commonpf64}\Procs Runtime"; DestName: "procs-core.install"; Flags: ignoreversion deleteafterinstall
+Source: "..\build\procs-service.exe"; DestDir: "{commonpf64}\Procs Runtime"; DestName: "procs-maintenance.exe"; Flags: ignoreversion
 
 [Registry]
-Root: HKLM64; Subkey: "Software\Procs"; ValueType: string; ValueName: "InstallDir"; ValueData: "{app}"; Flags: uninsdeletevalue uninsdeletekeyifempty
-Root: HKLM64; Subkey: "Software\Procs"; ValueType: string; ValueName: "TunServiceSHA256"; ValueData: "{#ServiceDigest}"; Flags: uninsdeletevalue
-Root: HKLM64; Subkey: "Software\Procs"; ValueType: string; ValueName: "CoreSHA256"; ValueData: "{#CoreDigest}"; Flags: uninsdeletevalue
+Root: HKLM64; Subkey: "Software\Procs"; ValueType: string; ValueName: "PendingInstallDir"; ValueData: "{app}"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKLM64; Subkey: "Software\Procs"; ValueType: string; ValueName: "PendingTunServiceSHA256"; ValueData: "{#ServiceDigest}"; Flags: uninsdeletevalue
+Root: HKLM64; Subkey: "Software\Procs"; ValueType: string; ValueName: "PendingCoreSHA256"; ValueData: "{#CoreDigest}"; Flags: uninsdeletevalue; AfterInstall: CommitRuntime
+
+[UninstallDelete]
+Type: files; Name: "{commonpf64}\Procs Runtime\procs-core.exe"
+Type: files; Name: "{commonpf64}\Procs Runtime\procs-service.exe"
+Type: dirifempty; Name: "{commonpf64}\Procs Runtime"
 
 [Icons]
-Name: "{group}\Procs"; Filename: "{app}\procs.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\Procs"; Filename: "{app}\procs.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\FlowLens"; Filename: "{app}\FlowLens.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\FlowLens"; Filename: "{app}\FlowLens.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Code]
 const
@@ -58,6 +65,8 @@ const
   StartupKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
 var
   PreviousDir: String;
+  RuntimeReady: Boolean;
+  RuntimeCode: Integer;
 
 function RuntimeDir: String;
 begin
@@ -72,6 +81,44 @@ end;
 function ServiceRegistered: Boolean;
 begin
   Result := RegKeyExists(HKLM64, ServiceKey);
+end;
+
+// Keep the old AppId, service name and Run value. Only the desktop app
+// and shortcuts are renamed. Never remove a link with a different target.
+function MatchesLink(const Link, Target: String): Boolean;
+var
+  Shell, Shortcut: Variant;
+begin
+  Result := False;
+  if not FileExists(Link) then exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(Link);
+    Result := (CompareText(Shortcut.TargetPath, Target) = 0) and (Shortcut.Arguments = '');
+  except
+    Log('Could not verify an existing shortcut. Leaving it unchanged.');
+  end;
+end;
+
+function ExistingDesktopIcon: Boolean;
+begin
+  Result := MatchesLink(ExpandConstant('{autodesktop}\Procs.lnk'), PreviousDir + '\procs.exe') or
+            MatchesLink(ExpandConstant('{autodesktop}\FlowLens.lnk'), PreviousDir + '\FlowLens.exe');
+end;
+
+procedure RetireLegacyIcons;
+var
+  Link: String;
+begin
+  Link := ExpandConstant('{autoprograms}\Procs\Procs.lnk');
+  if MatchesLink(Link, PreviousDir + '\procs.exe') and
+     FileExists(ExpandConstant('{group}\FlowLens.lnk')) then begin
+    if DeleteFile(Link) then RemoveDir(ExpandConstant('{autoprograms}\Procs'));
+  end;
+  Link := ExpandConstant('{autodesktop}\Procs.lnk');
+  if MatchesLink(Link, PreviousDir + '\procs.exe') and
+     (not WizardIsTaskSelected('desktopicon') or FileExists(ExpandConstant('{autodesktop}\FlowLens.lnk'))) then
+    DeleteFile(Link);
 end;
 
 function UnderDirectory(const Path, Parent: String): Boolean;
@@ -105,7 +152,7 @@ begin
   Hint.Width := WizardForm.SelectDirBrowseLabel.Width;
   Hint.AutoSize := False;
   Hint.WordWrap := True;
-  Hint.Caption := '可自选主程序目录。内核和 TUN 服务文件将单独安装到受保护的目录：' + #13#10 + RuntimeDir + #13#10 + 'TUN 服务可在下一步选装，也可稍后在 Procs 设置中管理。';
+  Hint.Caption := '可自选主程序目录。内核和 TUN 服务文件将单独安装到受保护的目录：' + #13#10 + RuntimeDir + #13#10 + 'TUN 服务可在下一步选装，也可稍后在 FlowLens 设置中管理。';
   if ServiceRegistered then begin
     Hint.Caption := Hint.Caption + #13#10 + '已检测到服务。取消勾选将卸载原服务。';
   end;
@@ -128,8 +175,10 @@ begin
   Result := False;
   if (Length(Digest) <> 64) or not FileExists(Exe) then exit;
   if CompareText(GetSHA256OfFile(Exe), Digest) <> 0 then exit;
-  if Exec(Exe, Action, ExtractFileDir(Exe), SW_HIDE, ewWaitUntilTerminated, Code) then
+  if Exec(Exe, Action, ExtractFileDir(Exe), SW_HIDE, ewWaitUntilTerminated, Code) then begin
+    RuntimeCode := Code;
     Result := Code = 0;
+  end;
 end;
 
 function RegisteredAt(const Dir: String): Boolean;
@@ -146,7 +195,7 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  CheckExe, Digest, Dir, Action: String;
+  CheckExe, Digest: String;
 begin
   Result := '主程序不能与受保护的运行目录重叠，请重新选择安装目录。';
   if InvalidTarget(ExpandConstant('{app}')) then exit;
@@ -157,16 +206,50 @@ begin
   Result := '';
   if not ServiceRegistered then exit;
   Result := '无法确认已有 ProcsTun 服务的来源。为避免误操作，已保留原服务，请先检查旧版安装。';
-  if not RegQueryStringValue(HKLM64, InstallKey, 'TunServiceSHA256', Digest) then exit;
-  Action := 'uninstall';
-  if RegisteredAt(RuntimeDir) then begin
-    Dir := RuntimeDir;
-    if WizardIsTaskSelected('tunservice') then Action := 'stop';
-  end else if RegisteredAt(LegacyDir) then
-    Dir := LegacyDir
-  else exit;
-  Result := '无法安全停止旧版 TUN 服务。请退出 Procs，检查旧版安装后重试。';
-  if RunVerified(Dir + '\procs-service.exe', Action, Digest) then Result := '';
+  if not RegQueryStringValue(HKLM64, InstallKey, 'TunServiceSHA256', Digest) or (Length(Digest) <> 64) then exit;
+  if not RegisteredAt(RuntimeDir) and not RegisteredAt(LegacyDir) then exit;
+  // Read-only preflight. The prior program may be missing or corrupt.
+  Result := '';
+end;
+
+procedure CommitRuntime;
+var
+  Action, Payload: String;
+begin
+  if RuntimeReady then exit;
+  // Stage everything before the service is touched. Only the verified helper
+  // in the fixed directory can perform or roll back the transition.
+  if WizardIsTaskSelected('tunservice') then Action := 'deploy-on'
+  else Action := 'deploy-off';
+  Payload := RuntimeDir + '\procs-core.install';
+  try
+    if FileExists(Payload) and (CompareText(GetSHA256OfFile(Payload), '{#CoreDigest}') = 0) then
+      RuntimeReady := RunVerified(RuntimeDir + '\procs-maintenance.exe', Action, '{#ServiceDigest}');
+  finally
+    RegDeleteValue(HKLM64, InstallKey, 'PendingInstallDir');
+    RegDeleteValue(HKLM64, InstallKey, 'PendingTunServiceSHA256');
+    RegDeleteValue(HKLM64, InstallKey, 'PendingCoreSHA256');
+  end;
+  if not RuntimeReady then begin
+    if RuntimeCode = 7 then
+      RaiseException('升级失败，未能完全恢复原服务。请先检查 Windows 服务状态并重新运行安装程序。');
+    RaiseException('未能更新受保护的运行文件或 TUN 服务。请关闭 FlowLens，检查安装权限和服务状态后重试。');
+  end;
+end;
+
+// Inno can reach the finish page after a callback exception. Never report
+// success for a failed deployment, including unattended installations.
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and not RuntimeReady then begin
+    WizardForm.FinishedHeadingLabel.Caption := 'FlowLens 安装未完成';
+    WizardForm.FinishedLabel.Caption := '部分主程序文件可能已复制。请关闭 FlowLens，检查运行目录和 TUN 服务状态，然后重新运行安装程序。';
+  end;
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  if RuntimeReady then Result := 0 else Result := 8;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -174,14 +257,20 @@ var
   Command: String;
 begin
   if CurStep <> ssPostInstall then exit;
-  if WizardIsTaskSelected('tunservice') then begin
-    if not RunVerified(RuntimeDir + '\procs-service.exe', 'install', '{#ServiceDigest}') then
-      SuppressibleMsgBox('TUN 服务未能启动。主程序仍可使用，请在“设置 → TUN 系统服务”中检查并修复。', mbError, MB_OK, IDOK);
-  end;
-  if (CompareText(PreviousDir, ExpandConstant('{app}')) <> 0) and
-     RegQueryStringValue(HKCU, StartupKey, 'Procs', Command) and
-     (CompareText(Command, '"' + PreviousDir + '\procs.exe"') = 0) then
-    RegWriteStringValue(HKCU, StartupKey, 'Procs', '"' + ExpandConstant('{app}\procs.exe') + '"');
+  if not RuntimeReady then exit;
+  RetireLegacyIcons;
+  if RegQueryStringValue(HKCU, StartupKey, 'Procs', Command) and
+     ((CompareText(Command, '"' + PreviousDir + '\procs.exe"') = 0) or
+      (CompareText(Command, '"' + PreviousDir + '\FlowLens.exe"') = 0)) and
+     (CompareText(Command, '"' + ExpandConstant('{app}\FlowLens.exe') + '"') <> 0) then
+    if not RegWriteStringValue(HKCU, StartupKey, 'Procs', '"' + ExpandConstant('{app}\FlowLens.exe') + '"') then
+      Log('Unable to update the sign-in command. Re-enable it in FlowLens settings.');
+end;
+
+procedure StopUninstall(const Reason: String);
+begin
+  SuppressibleMsgBox(Reason, mbError, MB_OK, IDOK);
+  Abort;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -189,12 +278,17 @@ var
   Command: String;
 begin
   if CurUninstallStep <> usUninstall then exit;
-  if ServiceRegistered then begin
-    if not RegisteredAt(RuntimeDir) or
-       not RunVerified(RuntimeDir + '\procs-service.exe', 'uninstall', '{#ServiceDigest}') then
-      RaiseException('无法安全卸载 Procs TUN 服务。请退出 Procs，修复安装后再试。');
-  end;
+  if not RegQueryStringValue(HKLM64, InstallKey, 'InstallDir', Command) or
+     (CompareText(Command, ExpandConstant('{app}')) <> 0) then
+    StopUninstall('当前安装位置与记录不符，已停止卸载。');
+  if ServiceRegistered and not RegisteredAt(RuntimeDir) then
+    StopUninstall('检测到同名的其他服务，已停止卸载。');
+  if not RunVerified(RuntimeDir + '\procs-maintenance.exe', 'remove-service', '{#ServiceDigest}') then
+    StopUninstall('无法安全卸载 FlowLens TUN 服务。请退出 FlowLens，修复安装后再试。');
+  RegDeleteValue(HKLM64, InstallKey, 'InstallDir');
+  RegDeleteValue(HKLM64, InstallKey, 'TunServiceSHA256');
+  RegDeleteValue(HKLM64, InstallKey, 'CoreSHA256');
   if RegQueryStringValue(HKCU, StartupKey, 'Procs', Command) and
-    (CompareText(Command, '"' + ExpandConstant('{app}\procs.exe') + '"') = 0) then
+    (CompareText(Command, '"' + ExpandConstant('{app}\FlowLens.exe') + '"') = 0) then
     RegDeleteValue(HKCU, StartupKey, 'Procs');
 end;

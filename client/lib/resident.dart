@@ -2,6 +2,7 @@ part of 'main.dart';
 
 class _Resident {
   bool active = false, quitting = false, restarting = false, menuOpen = false;
+  bool shortcut = false;
   bool? hide;
   Timer? wake;
   final List<DateTime> failures = [];
@@ -48,6 +49,8 @@ extension _ResidentControls on _Desk {
     Gateway.platform.setMethodCallHandler((call) async {
       if (!mounted) return;
       switch (call.method) {
+        case 'quickShortcut':
+          await quickActions();
         case 'residentClose':
           await _exitResident();
         case 'residentMenu':
@@ -208,8 +211,14 @@ extension _ResidentControls on _Desk {
     resident.menuOpen = true;
     try {
       final menu = _TrayActions();
-      final entries = <List<Object>>[menu.item('显示 Procs', _showResident)];
+      final entries = <List<Object>>[menu.item('显示 FlowLens', _showResident)];
       if (local != null && !resident.restarting && !remote) {
+        entries.add(
+          menu.item('快捷操作中心', () async {
+            await _showResident();
+            if (mounted) await quickActions();
+          }),
+        );
         entries.add(menu.item('打开抓包窗口', openCapture));
         entries.add([]);
         entries.add(menu.item(running ? '停止代理' : '启动代理', startStop));
@@ -251,6 +260,19 @@ extension _ResidentControls on _Desk {
               }, checked: status['mode']?.toString().toLowerCase() == pair.$1),
           ]),
         );
+        try {
+          final Json library = await local!
+              .read('/procs/library')
+              .timeout(const Duration(milliseconds: 800));
+          final profiles = <List<Object>>[
+            for (final item in _maps(library['entries']))
+              menu.item(item['name'], () async {
+                await _showResident();
+                if (mounted) await quickLibrary(library, item);
+              }, checked: item['id'] == library['active']),
+          ];
+          if (profiles.isNotEmpty) entries.add(menu.group('切换配置', profiles));
+        } catch (_) {}
         Json currentNodes = {};
         try {
           currentNodes = await local!
@@ -274,6 +296,7 @@ extension _ResidentControls on _Desk {
                 () => command('/procs/select', {
                   'group': entry.key,
                   'name': name,
+                  'revision': g['revision'],
                 }),
                 checked: g['now'] == name,
               ),
@@ -298,7 +321,7 @@ extension _ResidentControls on _Desk {
         if (groups.isNotEmpty) entries.add(menu.group('代理节点', groups));
       }
       entries.add([]);
-      entries.add(menu.item('退出 Procs', _exitResident));
+      entries.add(menu.item('退出 FlowLens', _exitResident));
       if (!mounted) return;
       final id = await Gateway.platform.invokeMethod<int>(
         'residentShowMenu',
@@ -316,6 +339,18 @@ extension _ResidentControls on _Desk {
 
   List<Widget> residentSettings() => [
     heading('Windows 常驻与恢复'),
+    box([
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: resident.shortcut,
+        onChanged: resident.active ? setGlobalShortcut : null,
+        title: const Text('全局快捷键 Ctrl + Alt + K'),
+        subtitle: const Text(
+          '仅本次运行有效，最小化时也能打开快捷操作。主窗口内可用 Ctrl + K 搜索、Ctrl + Shift + P 启停代理。',
+          style: compact,
+        ),
+      ),
+    ]),
     box([
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
@@ -344,7 +379,7 @@ extension _ResidentControls on _Desk {
                 if (v &&
                     !await confirm(
                       '允许自动恢复网络入口？',
-                      '以后打开 Procs、登录自启或内核重启时，将恢复上次运行的本机代理，并按上次选择启用系统代理或 TUN。关闭前手动停止代理，下次将保持停止。Windows 代理设置变化时不会自动接管。',
+                      '以后打开 FlowLens、登录自启或内核重启时，将恢复上次运行的本机代理，并按上次选择启用系统代理或 TUN。关闭前手动停止代理，下次将保持停止。Windows 代理设置变化时不会自动接管。',
                       '允许恢复',
                     )) {
                   return;

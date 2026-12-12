@@ -6,18 +6,22 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.VpnService
-import android.widget.Toast
+import android.app.Activity
+import android.os.ResultReceiver
 import mobile.Mobile
 
 class TunnelService: VpnService() {
     companion object {
         const val START = "dev.procs.app.START"
+        const val REPLY = "dev.procs.app.REPLY"
+        private val worker=java.util.concurrent.Executors.newSingleThreadExecutor()
         const val STOP = "dev.procs.app.STOP"
     }
     @Volatile private var attached=false
+    @Volatile private var revoked=false
 
     // Changing the network feeding the VPN does not re-establish the tunnel.
-    // Procs itself is excluded from its VPN and uses the new app default.
+    // FlowLens itself is excluded from its VPN and uses the new app default.
     @Synchronized
     fun updateUnderlay(network: android.net.Network?) {
         if (attached) setUnderlyingNetworks(network?.let { arrayOf(it) })
@@ -32,50 +36,74 @@ class TunnelService: VpnService() {
             UnderlayWatch.detach(this)
             Mobile.detach()
         }
-        stopForeground(STOP_FOREGROUND_REMOVE)
     }
-    @Synchronized
+    @Suppress("DEPRECATION")
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
+        val reply=intent?.getParcelableExtra<ResultReceiver>(REPLY)
         if (intent?.action == STOP) {
-            disconnect()
-            stopSelf(startId)
+            worker.execute {
+                disconnect()
+                if(stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE)
+                reply?.send(Activity.RESULT_OK,null)
+            }
             return START_NOT_STICKY
         }
         if (intent?.action != START) {
             if (!attached) stopSelf(startId)
             return START_NOT_STICKY
         }
-        val channel="procs_vpn"
-        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(channel,"本地 VPN",NotificationManager.IMPORTANCE_LOW))
-        val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
-        startForeground(1701, Notification.Builder(this,channel)
-            .setSmallIcon(android.R.drawable.ic_lock_lock).setContentTitle("Procs · 本地 VPN")
-            .setContentText("点击管理分流和调试").setContentIntent(open).setOngoing(true).build())
-        if (!attached) {
+        try {
+            val channel="procs_vpn"
+            getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(channel,"本地 VPN",NotificationManager.IMPORTANCE_LOW))
+            val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
+            startForeground(1701, Notification.Builder(this,channel)
+                .setSmallIcon(android.R.drawable.ic_lock_lock).setContentTitle("FlowLens · 本地 VPN")
+                .setContentText("点击管理分流和调试").setContentIntent(open).setOngoing(true).build())
+        }catch(e:Exception){
+            reply?.send(Activity.RESULT_CANCELED,null)
+            if(!attached)stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        worker.execute {
             try {
-                val config=org.json.JSONObject(Mobile.tunSettings())
-                val builder=Builder().setSession("Procs").setMtu(config.getInt("mtu"))
-                    .addAddress("172.22.44.1",30).addAddress("fd42:7072::1",126)
-                    .setBlocking(false).setMetered(false)
-                    .addDisallowedApplication(packageName)
-                val prefixes=config.getJSONArray("routes")
-                for(i in 0 until prefixes.length()) {
-                    val prefix=prefixes.getString(i).split("/")
-                    builder.addRoute(prefix[0],prefix[1].toInt())
-                }
-                if(config.getBoolean("dnsHijack")) builder.addDnsServer("172.22.44.2")
-                val tun=builder.establish() ?: error("无法建立 VPN")
-                Mobile.attach(tun.detachFd())
-                attached=true
-                UnderlayWatch.attach(this)
+                check(!revoked)
+                if(!attached) attachTunnel()
+                check(!revoked)
+                reply?.send(Activity.RESULT_OK,null)
             }catch(e:Exception){
                 disconnect()
-                Toast.makeText(this,"VPN 启动失败，请检查授权和网络入口",Toast.LENGTH_LONG).show()
-                stopSelf()
+                if(stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE)
+                reply?.send(Activity.RESULT_CANCELED,null)
             }
         }
         return START_NOT_STICKY
     }
-    override fun onRevoke(){disconnect();stopSelf()}
-    override fun onDestroy(){disconnect();super.onDestroy()}
+
+    private fun attachTunnel(){
+        val config=org.json.JSONObject(Mobile.tunSettings())
+        val builder=Builder().setSession("FlowLens").setMtu(config.getInt("mtu"))
+            .addAddress("172.22.44.1",30).addAddress("fd42:7072::1",126)
+            .setBlocking(false).setMetered(false)
+            .addDisallowedApplication(packageName)
+        val prefixes=config.getJSONArray("routes")
+        for(i in 0 until prefixes.length()) {
+            val prefix=prefixes.getString(i).split("/")
+            builder.addRoute(prefix[0],prefix[1].toInt())
+        }
+        if(config.getBoolean("dnsHijack")) builder.addDnsServer("172.22.44.2")
+        val tun=builder.establish() ?: error("无法建立 VPN")
+        Mobile.attach(tun.detachFd())
+        attached=true
+        UnderlayWatch.attach(this)
+    }
+    override fun onRevoke(){
+        revoked=true
+        worker.execute {disconnect()}
+        stopSelf()
+    }
+    override fun onDestroy(){
+        revoked=true
+        worker.execute {disconnect()}
+        super.onDestroy()
+    }
 }

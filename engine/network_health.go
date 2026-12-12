@@ -28,6 +28,9 @@ var healthOwner atomic.Pointer[networkHealth]
 
 func init() {
 	statistic.DefaultRequestNotify = func(t statistic.Tracker) {
+		if s := currentInsights.Load(); s != nil {
+			s.join(t.ID(), t.Info())
+		}
 		if h := healthOwner.Load(); h != nil {
 			h.join(t.ID(), t.Info())
 		}
@@ -59,6 +62,7 @@ type networkHealth struct {
 	truncated         bool
 	probing           bool
 	next              time.Time
+	nodeGeneration    uint64
 	records           map[string][]C.DelayHistory
 }
 
@@ -210,9 +214,27 @@ func mergedDelays(a, b []C.DelayHistory) []C.DelayHistory {
 	return v
 }
 
-func (h *networkHealth) recordDelay(name string, d C.DelayHistory) {
+// This history belongs to the live proxy objects, unlike the opt-in daily
+// aggregates. Names can be reused by unrelated subscriptions or trials.
+func (h *networkHealth) resetNodeHistory() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.nodeGeneration++
+	h.records = nil
+}
+
+func (h *networkHealth) generation() uint64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.nodeGeneration
+}
+
+func (h *networkHealth) recordDelay(generation uint64, name string, d C.DelayHistory) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if generation != h.nodeGeneration {
+		return
+	}
 	if h.records == nil {
 		h.records = map[string][]C.DelayHistory{}
 	}

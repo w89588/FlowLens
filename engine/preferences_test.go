@@ -141,7 +141,7 @@ func (k *testStartupStore) SetStringValue(name, value string) error {
 func (k *testStartupStore) DeleteValue(name string) error { return k.SetStringValue(name, "") }
 
 func TestLoginStartup(t *testing.T) {
-	const app = `"C:\Program Files\Procs\procs.exe"`
+	const app = `"C:\Program Files\Procs\FlowLens.exe"`
 	const other = `"D:\portable\procs.exe"`
 	k := &testStartupStore{}
 	for _, enabled := range []bool{false, true, true, false, false} {
@@ -153,6 +153,34 @@ func TestLoginStartup(t *testing.T) {
 	for _, enabled := range []bool{true, false} {
 		if err := updateStartupValue(k, app, enabled); err == nil || k.value != other {
 			t.Fatal("unrelated startup value overwritten")
+		}
+	}
+}
+
+func TestStartupRename(t *testing.T) {
+	const cmd = `"E:\中文 安装\Procs\FlowLens.exe"`
+	const old = `"e:\中文 安装\Procs\procs.exe"`
+	if startupValue != "Procs" {
+		t.Fatal("changing the Run value name leaves an extra startup entry")
+	}
+	for initial, want := range map[string]string{"": "", old: cmd, cmd: cmd, old + " --capture": old + " --capture", `"D:\Other\procs.exe"`: `"D:\Other\procs.exe"`} {
+		k := &testStartupStore{value: initial}
+		for range 2 {
+			if err := migrateStartupValue(k, cmd); err != nil || k.value != want {
+				t.Fatalf("auto migration %q: %v, got %q, want %q", initial, err, k.value, want)
+			}
+		}
+	}
+	for _, enable := range []bool{true, false} {
+		k := &testStartupStore{value: old}
+		if err := updateStartupValue(k, cmd, enable); err != nil || (enable && k.value != cmd) || (!enable && k.value != "") {
+			t.Fatalf("legacy startup migration %t: %v, %s", enable, err, k.value)
+		}
+		for _, unrelated := range []string{old + " --capture", cmd + " --capture", `"D:\其他\procs.exe"`, `"D:\其他\FlowLens.exe"`} {
+			k.value = unrelated
+			if err := updateStartupValue(k, cmd, enable); err == nil || k.value != unrelated {
+				t.Fatalf("overwrote unrelated startup %s", unrelated)
+			}
 		}
 	}
 }

@@ -200,7 +200,7 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
         ? 'Android 11 及以上需在系统安全设置中选择“安装证书 → CA 证书”，再选下载目录里的公开证书。返回后请重新检测。'
         : '将公开根证书安装到当前 Windows 用户的受信任根证书存储。';
     if (!await widget.confirm(
-      '信任 Procs 根证书？',
+      '信任 FlowLens 根证书？',
       '$note\n\n使用此信任库的应用将接受它签发的站点证书。只在受控测试环境使用，结束调试后请从系统移除不再需要的信任。\n\nSHA-256\n${active['sha256']}',
       Platform.isAndroid ? '继续安装' : '确认安装',
     )) {
@@ -265,7 +265,7 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
   Future<void> removeCert(Json row) async {
     if (!await widget.confirm(
       '移除服务端证书？',
-      '后续连接将按规则选择其他匹配证书或由 Procs 动态签发。\n\n${row['hosts'].join('、')}',
+      '后续连接将按规则选择其他匹配证书或由 FlowLens 动态签发。\n\n${row['hosts'].join('、')}',
       '确认移除',
     )) {
       return;

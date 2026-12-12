@@ -109,7 +109,7 @@ rules: ["MATCH,DIRECT"]
 			t.Fatalf("GET config: %s", get.Body.String())
 		}
 		for _, kind := range []string{"select", "url-test", "fallback"} {
-			group := map[string]any{"name": "Procs 快速策略", "type": kind, "proxies": []string{}, "use": []string{}, "include-all": true}
+			group := map[string]any{"name": "FlowLens 快速策略", "type": kind, "proxies": []string{}, "use": []string{}, "include-all": true}
 			if kind != "select" {
 				group["url"], group["interval"], group["lazy"] = "https://www.gstatic.com/generate_204", 300, true
 			}
@@ -123,11 +123,11 @@ rules: ["MATCH,DIRECT"]
 				}
 				body, _ := json.Marshal(editorRequest{Revision: str(result.Data["revision"]), CheckOnly: true, Changes: map[string]any{
 					"proxy-groups": []any{group},
-					"rules":        append(rules, "MATCH,Procs 快速策略"),
+					"rules":        append(rules, "MATCH,FlowLens 快速策略"),
 				}})
 				rr := httptest.NewRecorder()
 				preview.configEditor(rr, httptest.NewRequest("POST", "/procs/config", bytes.NewReader(body)))
-				if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"include-all":true`) || !strings.Contains(rr.Body.String(), "MATCH,Procs 快速策略") {
+				if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"include-all":true`) || !strings.Contains(rr.Body.String(), "MATCH,FlowLens 快速策略") {
 					t.Fatalf("geodata-mode=%s, group=%s: %s", geo, kind, rr.Body.String())
 				}
 				if preview.profile.Overrides != nil || tunnel.Mode() != mode {

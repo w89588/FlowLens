@@ -12,6 +12,9 @@ class _LiveGateway extends Gateway {
   Json filters = {};
   List<Json> history = [];
   List<Json> requestsHTTP = [];
+  List<Json> secondPage = [];
+  Json? delta;
+  String? cursor;
   List<Json> streams = [];
   Completer<Json>? delay;
   bool closed = false;
@@ -71,6 +74,7 @@ class _LiveGateway extends Gateway {
           'capture': {'mode': 'all'},
           'mode': 'rule',
           'changes': true,
+          'timeline': delta != null,
         };
       case '/procs/config':
         return <String, dynamic>{
@@ -94,7 +98,13 @@ class _LiveGateway extends Gateway {
       case '/procs/history':
         return [...history];
       case '/api/sessions':
+        if (Uri.parse(path).queryParameters['page'] == '2') {
+          return [...secondPage];
+        }
         return [...requestsHTTP];
+      case '/procs/timeline':
+        cursor = Uri.parse(path).queryParameters['after'];
+        return delta;
       case '/api/sessions/f':
         return requestsHTTP.single;
       case '/api/stream-sessions':
@@ -133,7 +143,7 @@ Future<_LiveGateway> _start(WidgetTester t, {bool only = true}) async {
   addTearDown(t.view.resetDevicePixelRatio);
   final api = _LiveGateway();
   addTearDown(api.close);
-  await t.pumpWidget(ProcsApp(gateway: api, captureOnly: only));
+  await t.pumpWidget(FlowLensApp(gateway: api, captureOnly: only));
   await t.pumpAndSettle();
   if (only) {
     api.emit('ready');
@@ -151,6 +161,160 @@ Future<void> _tap(WidgetTester t, String label) async {
 }
 
 void main() {
+  test('分流按最终出口判定，连接超时与策略拒绝分开', () {
+    expect(
+      routeDisposition({
+        'chain': ['DIRECT', '选择'],
+      }),
+      '直连',
+    );
+    expect(
+      routeDisposition({
+        'chain': ['出口', '自动', '选择'],
+      }),
+      '代理',
+    );
+    expect(routeDisposition({'error': 'dial timeout'}), '失败');
+    expect(routeDisposition({'error': 'REJECT'}), '拒绝');
+    expect(routeDisposition({}), '待确认');
+  });
+
+  testWidgets('HTTP 检索关联节点，按 2xx 筛选保留分流，但不展示已排除连接', (t) async {
+    final a = await _start(t);
+    a.history = [
+      {
+        ...a.route(),
+        'chain': ['OsakaNode', '策略'],
+        'flow': 'f',
+      },
+    ];
+    a.requestsHTTP = [a.http('allowed.test')];
+    a.filters = {
+      'statuses': ['2xx'],
+      'methods': ['GET'],
+      'paths': ['/view'],
+    };
+    await _tap(t, 'HTTP');
+    await t.enterText(find.byType(TextField).first, 'OsakaNode');
+    await t.pumpAndSettle();
+    await _tap(t, 'https://allowed.test/view');
+    expect(find.textContaining('OsakaNode').evaluate(), isNotEmpty);
+    expect(find.textContaining('策略 → OsakaNode'), findsOneWidget);
+    a.history = [
+      {...a.history.first, 'target': 'secret.test:443'},
+    ];
+    a.filters = {
+      'statuses': ['2xx'],
+      'excludeHosts': ['secret.test'],
+    };
+    a.emit('reset');
+    await _drain(t);
+    expect(find.text('没有匹配的流量'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, '');
+    await t.pumpAndSettle();
+    await _tap(t, 'https://allowed.test/view');
+    expect(find.textContaining('OsakaNode'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('已标记独立于最近 500 条，重新打开后分页查找并继续应用排除策略', (t) async {
+    final a = await _start(t);
+    a.requestsHTTP = [a.http('allowed.test')];
+    await _tap(t, 'HTTP');
+    await _tap(t, 'https://allowed.test/view');
+    await t.tap(find.byTooltip('标记'));
+    await t.pumpAndSettle();
+    await _tap(t, '已标记');
+    a.secondPage = a.requestsHTTP;
+    a.requestsHTTP = [
+      for (int i = 0; i < 500; i++)
+        {...a.http('other.test'), 'id': 'other$i', 'seq': 12 + i},
+    ];
+    for (final row in a.requestsHTTP) {
+      a.emit('http', row);
+    }
+    await _drain(t);
+    expect(find.text('https://allowed.test/view'), findsOneWidget);
+    await _tap(t, '连接');
+    await _tap(t, '已标记');
+    expect(find.text('https://allowed.test/view'), findsOneWidget);
+    expect(find.textContaining('other.test'), findsNothing);
+    a.filters = {
+      'excludeHosts': ['allowed.test'],
+    };
+    a.emit('reset');
+    await _drain(t);
+    expect(find.text('没有匹配的流量'), findsOneWidget);
+    a.filters = {};
+    a.secondPage = [];
+    a.emit('reset');
+    await _drain(t);
+    expect(find.text('标记的会话已过期'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('暂停流式详情不读正文，恢复时只请求所选会话的增量', (t) async {
+    final a = await _start(t);
+    a.delta = {'offset': 501, 'retained': 2, 'row': a.stream(502)};
+    a.streams = [a.stream(501)];
+    await _tap(t, '流式');
+    await _tap(t, 'https://allowed.test/stream');
+    await t.tap(find.byTooltip('暂停滚动'));
+    await t.pumpAndSettle();
+    a.requests.clear();
+    a.streams = [a.stream(502)];
+    for (int i = 0; i < 10; i++) {
+      a.emit('stream', {...a.stream(502), 'messages': <Json>[]});
+      await _drain(t);
+    }
+    a.emit('reset');
+    await _drain(t);
+    expect(find.text('message 501'), findsOneWidget);
+    expect(
+      a.requests.where((s) => s.endsWith('/s') || s == '/procs/timeline'),
+      isEmpty,
+    );
+    await t.tap(find.byTooltip('继续跟随'));
+    await t.pumpAndSettle();
+    expect(a.cursor, '501');
+    expect(find.text('message 502'), findsOneWidget);
+    expect(find.textContaining('累计 502 条 · 保留最近 2 条'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  test('增量拼接遵循服务端保留窗口和累计序号，不能跨会话拼接', () {
+    final prior = <String, dynamic>{
+      'id': 's',
+      'messageCount': 100,
+      'messages': <Json>[
+        {'data': 'old'},
+        {'data': 'keep'},
+      ],
+    };
+    final patch = <String, dynamic>{
+      'offset': 100,
+      'retained': 2,
+      'row': <String, dynamic>{
+        'id': 's',
+        'messageCount': 101,
+        'messages': <Json>[
+          {'data': 'new'},
+        ],
+      },
+    };
+    final result = mergeCaptureTimeline(prior, patch);
+    expect((result['messages'] as List).map((x) => x['data']), ['keep', 'new']);
+    expect(
+      () => mergeCaptureTimeline({...prior, 'id': 'other'}, patch),
+      throwsFormatException,
+    );
+    expect(
+      () => mergeCaptureTimeline({...prior, 'messageCount': 95}, patch),
+      throwsFormatException,
+    );
+    final reset = mergeCaptureTimeline(prior, {...patch, 'retained': 1});
+    expect(reset['messages'], hasLength(1));
+  });
+
   testWidgets('实时会话随协议切换，过滤条件失配立即关闭详情', (t) async {
     final api = await _start(t);
     api.filters = {

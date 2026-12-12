@@ -162,7 +162,7 @@ extension _WindowControls on _Desk {
           for (final option in [
             ('manual', '仅本机端口', '应用手动连接 HTTP / SOCKS 代理，不接管系统网络。'),
             if (Platform.isWindows)
-              ('system', '系统代理', '让使用 Windows 系统代理的应用通过 Procs 连接。'),
+              ('system', '系统代理', '让使用 Windows 系统代理的应用通过 FlowLens 连接。'),
             (
               'tun',
               '虚拟网卡 TUN',
@@ -294,6 +294,12 @@ extension _WindowControls on _Desk {
                 ],
               ],
               const Spacer(),
+              if (!only && !remote && box.maxWidth >= 660)
+                IconButton(
+                  tooltip: '快捷操作 · Ctrl + K',
+                  onPressed: working ? null : () => quickActions(),
+                  icon: const Icon(Icons.bolt_outlined, color: mint),
+                ),
               if (remote) ...[
                 if (only)
                   const Text('远程手机', style: compact)

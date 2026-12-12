@@ -10,6 +10,7 @@ import (
 )
 
 type Owner interface {
+	LocalIPs(lanOnly bool) string
 	Protect(data []byte, seal bool) ([]byte, error)
 	Resolve(src, dst string, proto int32) string
 }
@@ -23,10 +24,12 @@ func Start(base string, owner Owner) (string, error) {
 	if core == nil {
 		engine.SettingsCrypt = owner.Protect
 		engine.SetResolver(owner.Resolve)
+		engine.SetLocalIPs(owner.LocalIPs)
 		c, err := engine.New(base)
 		if err != nil {
 			return "", err
 		}
+		c.StartReleaseChecks()
 		core = c
 	}
 	return core.Endpoint(), nil

@@ -18,7 +18,7 @@ internal fun Activity.installUpdate(path: String, result: MethodChannel.Result) 
             val folder = File(filesDir, "Procs/updates")
             val file = File(path)
             require(file.isAbsolute && file.canonicalFile == file && file.parentFile == folder &&
-                file.name.matches(Regex("""Procs-\d+\.\d+\.\d+-android-arm64(-test)?\.apk""")) &&
+                file.name.matches(Regex("""FlowLens-\d+\.\d+\.\d+-android-arm64(-test)?\.apk""")) &&
                 file.isFile) { "仅允许打开应用自己的更新包" }
             val flags = PackageManager.GET_SIGNING_CERTIFICATES
             val candidate = packageManager.getPackageArchiveInfo(path, flags) ?: error("无法读取安装包信息")

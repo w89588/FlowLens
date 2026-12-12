@@ -112,7 +112,7 @@ void main() {
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
     final api = NetworkStub();
-    await t.pumpWidget(ProcsApp(gateway: api));
+    await t.pumpWidget(FlowLensApp(gateway: api));
     await t.pumpAndSettle();
     Future<void> click(String label) async {
       final target = find.text(label).last;
@@ -168,7 +168,7 @@ void main() {
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
-      await t.pumpWidget(ProcsApp(gateway: Stub(), captureOnly: true));
+      await t.pumpWidget(FlowLensApp(gateway: Stub(), captureOnly: true));
       await t.pumpAndSettle();
       expect(find.text('example.test:80'), findsOneWidget);
       await t.tap(find.text('HTTP'));
@@ -196,7 +196,7 @@ void main() {
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
-      await t.pumpWidget(ProcsApp(gateway: Stub()));
+      await t.pumpWidget(FlowLensApp(gateway: Stub()));
       await t.pumpAndSettle();
       expect(find.text('example.test:80'), findsNothing);
       await t.tap(find.text('手动代理'));

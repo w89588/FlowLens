@@ -100,7 +100,7 @@ Future<_CaptureGateway> _open(WidgetTester t, double width) async {
   addTearDown(t.view.resetPhysicalSize);
   final g = _CaptureGateway();
   addTearDown(g.close);
-  await t.pumpWidget(ProcsApp(gateway: g, captureOnly: true));
+  await t.pumpWidget(FlowLensApp(gateway: g, captureOnly: true));
   await t.pumpAndSettle();
   return g;
 }
@@ -119,6 +119,77 @@ Future<void> refresh(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets('收紧过滤会关闭独立 JSON 树，不能保留已排除报文', (t) async {
+    final g = await _open(t, 1400);
+    await tap(t, 'HTTP');
+    await tap(t, 'https://api.test/feed');
+    await t.tap(find.byTooltip('查看 JSON 树'));
+    await t.pumpAndSettle();
+    expect(
+      find.text('https://api.test/feed', findRichText: true),
+      findsWidgets,
+    );
+    g.rules = {
+      'excludeHosts': ['api.test'],
+    };
+    await refresh(t);
+    expect(
+      find.textContaining('private-api', findRichText: true),
+      findsNothing,
+    );
+    expect(
+      find.text('https://api.test/feed', findRichText: true),
+      findsNothing,
+    );
+    expect(find.text('https://other.test/feed'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('桌面详情加宽后能切回应用栏，保留选中的请求', (t) async {
+    await _open(t, 1350);
+    await tap(t, 'HTTP');
+    await tap(t, 'https://api.test/feed');
+    expect(find.text('所有应用'), findsOneWidget);
+    await t.tap(find.byTooltip('放大详情'));
+    await t.pumpAndSettle();
+    expect(find.text('所有应用'), findsNothing);
+    expect(find.byTooltip('筛选应用'), findsOneWidget);
+    expect(
+      find.textContaining('private-api', findRichText: true),
+      findsWidgets,
+    );
+    await t.tap(find.byTooltip('还原详情宽度'));
+    await t.pumpAndSettle();
+    expect(find.text('所有应用'), findsOneWidget);
+    expect(
+      find.textContaining('private-api', findRichText: true),
+      findsWidgets,
+    );
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('横屏详情与路由面板在过滤收紧时关闭或遮蔽', (t) async {
+    final g = await _open(t, 720);
+    t.view.physicalSize = const Size(720, 380);
+    await t.pumpAndSettle();
+    await tap(t, 'HTTP');
+    await tap(t, 'https://api.test/feed');
+    await t.tap(find.byTooltip('路由与时序'));
+    await t.pumpAndSettle();
+    expect(find.text('最终出口'), findsOneWidget);
+    g.rules = {
+      'excludeHosts': ['api.test'],
+    };
+    await refresh(t);
+    expect(find.text('最终出口'), findsNothing);
+    expect(
+      find.textContaining('private-api', findRichText: true),
+      findsNothing,
+    );
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
   for (final width in [360.0, 780.0, 1440.0]) {
     testWidgets('filter, reopen and clear $width', (t) async {
       final g = await _open(t, width);
@@ -143,7 +214,7 @@ void main() {
       expect(find.text('https://api.test/stream'), findsOneWidget);
       expect(find.text('https://other.test/stream'), findsNothing);
       await t.pumpWidget(const SizedBox());
-      await t.pumpWidget(ProcsApp(gateway: g, captureOnly: true));
+      await t.pumpWidget(FlowLensApp(gateway: g, captureOnly: true));
       await t.pumpAndSettle();
       expect(find.text('other.test:443'), findsNothing);
       await tap(t, '清空过滤');

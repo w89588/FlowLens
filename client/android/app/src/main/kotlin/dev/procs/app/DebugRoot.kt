@@ -38,7 +38,7 @@ internal object DebugRoot {
                         if (file == null) {
                             activity.startActivity(KeyChain.createInstallIntent().apply {
                                 putExtra(KeyChain.EXTRA_CERTIFICATE, cert.encoded)
-                                putExtra(KeyChain.EXTRA_NAME, "Procs Local Debug CA")
+                                putExtra(KeyChain.EXTRA_NAME, "FlowLens Local Debug CA")
                             })
                             result.success("请在系统界面确认安装，返回后刷新证书状态")
                         } else {
@@ -63,7 +63,7 @@ internal object DebugRoot {
             CertificateFactory.getInstance("X.509").generateCertificate(it) as X509Certificate
         }
         check(cert.basicConstraints >= 0 && cert.subjectX500Principal == cert.issuerX500Principal &&
-            cert.encoded.contentEquals(expected)) { "请刷新并重新确认当前 Procs 根证书" }
+            cert.encoded.contentEquals(expected)) { "请刷新并重新确认当前 FlowLens 根证书" }
         return cert
     }
 
@@ -93,7 +93,7 @@ internal object DebugRoot {
     private fun savePublicRoot(context: Context, der: ByteArray): String {
         val resolver = context.contentResolver
         val id = MessageDigest.getInstance("SHA-256").digest(der).take(6).joinToString("") { "%02X".format(it) }
-        val name = "Procs-CA-$id.crt"
+        val name = "FlowLens-CA-$id.crt"
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, "application/x-x509-ca-cert")

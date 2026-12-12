@@ -1,6 +1,6 @@
-# Procs 第三方组件说明
+# FlowLens 第三方组件说明
 
-Procs 为独立项目，项目代码按 GPL-3.0 发布。它使用以下上游实现与资源。
+FlowLens 为独立项目，项目代码按 GPL-3.0 发布。它使用以下上游实现与资源。
 
 | 项目 | 版本或提交 | 许可证和用途 |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ Procs 为独立项目，项目代码按 GPL-3.0 发布。它使用以下上游�
 | [Flutter](https://github.com/flutter/flutter) | 3.50.1 | BSD-3-Clause，客户端运行时 |
 | [sing-tun](https://github.com/MetaCubeX/sing-tun) | v0.4.29 | TUN 协议栈，Windows 版本包含 Wintun 组件 |
 
-Procs 在 2026-12-12 修改了 Mihomo 和 Sniffy。修改内容包括流量交接、原始进程信息传递、出口选择、调试会话与分流结果关联、数据目录和本机 CA 隔离、本地接口和关闭流程。差异文件在 `patches` 内，保留原作者版权信息。应用界面、生命周期管理与配对服务由 Procs 实现。
+FlowLens 在 2026-12-13 修改了 Mihomo 和 Sniffy。修改内容包括流量交接、原始进程信息传递、出口选择、调试会话与分流结果关联、数据目录、本机 CA 隔离、提供器缓存与失败恢复、本地接口和关闭流程。差异文件在 `patches` 内，保留原作者版权信息。应用界面、生命周期管理与配对服务由 FlowLens 实现。
 
 项目根目录的 LICENSE 以及 LICENSES 目录保存主要许可文本。Flutter 打包的第三方声明在 flutter_assets/NOTICES.Z 中。Go 模块与 Flutter 依赖版本见 go.mod、go.sum 和 client/pubspec.lock。Wintun 预编译组件的条款单独见 LICENSES/Wintun.txt。
 

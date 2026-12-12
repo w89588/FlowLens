@@ -151,6 +151,10 @@ func (e *Engine) subscriptionStatus(now time.Time) map[string]any {
 
 func (e *Engine) refreshLibrary(ctx context.Context, fetch fetchProfile, now time.Time) {
 	e.mu.Lock()
+	if e.trial != nil {
+		e.mu.Unlock()
+		return
+	}
 	var ids []string
 	for _, x := range e.library.Entries {
 		if due := x.nextRefresh(x.profile(e.profile), now); due > 0 && due <= now.UnixMilli() {
@@ -180,7 +184,7 @@ func (e *Engine) refreshLibrary(ctx context.Context, fetch fetchProfile, now tim
 			continue
 		}
 		e.mu.Lock()
-		if e.library.Revision == req.Revision {
+		if e.trial == nil && e.library.Revision == req.Revision {
 			l := e.copyLibrary()
 			entry := l.find(id)
 			entry.Schedule.fail(err, now.Add(time.Since(started)))

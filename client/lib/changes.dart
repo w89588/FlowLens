@@ -7,6 +7,16 @@ class _LiveChanges {
   Timer? flush;
   DateTime? snapshot;
   bool ready = false, detailsBusy = false, detailsDirty = false;
+  bool detailPaused = false;
+  Timer? delayedRead;
+  int selection = 0;
+  void resetDetail() {
+    selection++;
+    detailPaused = detailsDirty = false;
+    delayedRead?.cancel();
+    delayedRead = null;
+  }
+
   bool get reconcile =>
       !ready ||
       snapshot == null ||
@@ -18,6 +28,8 @@ class _LiveChanges {
     flush?.cancel();
     flush = null;
     snapshot = null;
+    delayedRead?.cancel();
+    delayedRead = null;
     detailsDirty = false;
     pending.clear();
     ready = false;
@@ -29,12 +41,14 @@ List<Json> mergeChanges(
   Iterable<Json> added,
   int floor, {
   required bool route,
+  Set<String>? marked,
 }) {
   final seen = <dynamic>{};
   final all = [...added.toList().reversed, ...current];
   final result = all
       .where(
         (r) =>
+            (marked == null || marked.contains(r['id'])) &&
             (r['seq'] ?? floor) >= floor &&
             seen.add(route ? (r['id'], r['flow']) : r['id']),
       )
@@ -44,10 +58,60 @@ List<Json> mergeChanges(
       (a, b) => (b['seq'] as int? ?? 0).compareTo(a['seq'] as int? ?? 0),
     );
   }
-  return result.take(500).toList();
+  return marked == null ? result.take(500).toList() : result;
+}
+
+// The cursor counts all messages, even after the service trims the oldest
+// entries by size or count. Never stitch a gap into an apparently intact log.
+Json mergeCaptureTimeline(Json prior, Json reply) {
+  final row = reply['row'] as Json;
+  final skip = reply['offset'] as int;
+  final retained = reply['retained'] as int;
+  final total = row['messageCount'] as int;
+  final added = (row['messages'] as List).cast<Json>();
+  if (row['id'] != prior['id'] ||
+      skip < 0 ||
+      retained < 0 ||
+      retained > total ||
+      added.length > retained ||
+      skip + added.length != total) {
+    throw const FormatException('流消息游标无效');
+  }
+  if (added.length == retained) return row;
+  final old = (prior['messages'] as List).cast<Json>();
+  final keep = retained - added.length;
+  if (skip != prior['messageCount'] || old.length < keep) {
+    throw const FormatException('流消息不连续');
+  }
+  return {
+    ...row,
+    'messages': <Json>[...old.skip(old.length - keep), ...added],
+  };
 }
 
 extension _LiveFeed on _Desk {
+  // A star identifies a live session, never a stored body. Re-read the same
+  // device's summary pages when reconciling to honour expiration and clear.
+  Future<List<Json>> captureSnapshot(Gateway g, int index, int key) async {
+    final path = '${paths[index]}?pageSize=500';
+    if (index != 4) return g.list(path);
+    final remaining = Set.of(stars);
+    final found = <Json>[];
+    final visited = <String>{};
+    for (int i = 1; remaining.isNotEmpty; i++) {
+      final batch = await g.list(i == 1 ? path : '$path&page=$i');
+      if (!mounted || g != api || key != generation || view != index) return [];
+      for (final row in batch) {
+        if (remaining.remove(row['id'])) found.add(row);
+      }
+      if (batch.length < 500) break;
+      if (!visited.add(batch.last['id']) || i >= 200) {
+        throw const FormatException('会话列表变化过快，无法完成星标检索，请刷新重试');
+      }
+    }
+    return found;
+  }
+
   void connectChanges() {
     if (!widget.captureOnly || status['changes'] != true || page != 0) {
       if (feed.gateway != null) feed.stop();
@@ -142,7 +206,13 @@ extension _LiveFeed on _Desk {
       }
       rows = view == 0
           ? routes
-          : mergeChanges(rows, updated, floor, route: false);
+          : mergeChanges(
+              rows,
+              updated,
+              floor,
+              route: false,
+              marked: view == 4 ? stars : null,
+            );
       syncFilter(policy);
       if (view == 0 &&
           viewID.isNotEmpty &&
@@ -152,6 +222,9 @@ extension _LiveFeed on _Desk {
           detail = next;
           detailsVersion.value++;
         }
+      } else if (detail['request'] != null &&
+          (routed.isNotEmpty || tls.isNotEmpty)) {
+        detailsVersion.value++;
       }
     });
     if (view > 0 &&
@@ -161,19 +234,76 @@ extension _LiveFeed on _Desk {
     }
   }
 
+  void setStreamPaused(bool paused) {
+    if (feed.detailPaused == paused || viewID.isEmpty) return;
+    update(() {
+      feed.detailPaused = paused;
+      detailsVersion.value++;
+    });
+    feed.delayedRead?.cancel();
+    feed.delayedRead = null;
+    if (!paused) {
+      unawaited(updateLiveDetail());
+    }
+  }
+
   Future<void> updateLiveDetail() async {
+    if (feed.detailPaused || viewID.isEmpty || _visibleRow(viewID) == null) {
+      return;
+    }
     if (feed.detailsBusy) {
       feed.detailsDirty = true;
       return;
     }
+    final stream = view == 2 || view == 3;
+    final incremental =
+        stream &&
+        !remote &&
+        status['timeline'] == true &&
+        detail['messages'] is List &&
+        detail['messageCount'] is int;
+    // Older engines only have a full snapshot. Coalesce their refreshes too.
+    if (stream && feed.delayedRead != null) {
+      feed.detailsDirty = true;
+      return;
+    }
+    if (stream) {
+      feed.delayedRead = Timer(
+        Duration(milliseconds: incremental ? 230 : 420),
+        () {
+          feed.delayedRead = null;
+          if (mounted && feed.detailsDirty && !feed.detailsBusy) {
+            unawaited(updateLiveDetail());
+          }
+        },
+      );
+    }
     feed.detailsDirty = false;
-    final id = viewID, key = generation;
+    final id = viewID, key = generation, selection = feed.selection;
+    final prior = detail;
     feed.detailsBusy = true;
     try {
-      final Json next = await api.read('${paths[view]}/$id');
+      final Json next;
+      if (incremental) {
+        final query = Uri(
+          queryParameters: {
+            'kind': view == 2 ? 'ws' : 'stream',
+            'id': id,
+            'after': '${prior['messageCount']}',
+          },
+        ).query;
+        final Json reply = await api.read('/procs/timeline?$query');
+        next = mergeCaptureTimeline(prior, reply);
+      } else {
+        next = await api.read('${paths[view]}/$id');
+      }
       if (!mounted ||
+          feed.detailPaused ||
+          feed.selection != selection ||
           id != viewID ||
           key != generation ||
+          stream &&
+              (next['messageCount'] ?? 0) < (detail['messageCount'] ?? 0) ||
           _visibleRow(id) == null) {
         return;
       }
@@ -183,11 +313,12 @@ extension _LiveFeed on _Desk {
         detailsVersion.value++;
       });
     } catch (_) {
-      feed.snapshot = null;
+      if (feed.selection == selection) feed.snapshot = null;
     } finally {
       feed.detailsBusy = false;
       if (mounted &&
           feed.detailsDirty &&
+          feed.delayedRead == null &&
           feed.gateway == api &&
           page == 0 &&
           view > 0 &&

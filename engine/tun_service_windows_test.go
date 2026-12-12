@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/metacubex/mihomo/listener/mixed"
 	"github.com/metacubex/mihomo/listener/sing_tun"
@@ -95,4 +96,87 @@ func TestTunServiceActionLeavesSystemProxyAlone(t *testing.T) {
 	if !errors.Is(err, cancelled) || e.managingService || !e.platform.system {
 		t.Fatalf("bad state after cancellation %v", err)
 	}
+}
+
+func TestTunServiceTimeoutRetainsReservation(t *testing.T) {
+	e := &Engine{listener: &mixed.Listener{}}
+	e.platform.system = true
+	started, release := make(chan struct{}), make(chan struct{})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	timer := make(chan time.Time, 1)
+	finished := make(chan error, 1)
+	inspect := func() winservice.Status { return winservice.Status{Installed: true, Manageable: true} }
+	go func() {
+		finished <- e.manageTunServiceUntil("repair", inspect, func(string) error { close(started); <-release; return nil }, timer)
+	}()
+	<-started
+	timer <- time.Now()
+	if err := <-finished; err == nil || !strings.Contains(err.Error(), "超时") {
+		t.Fatal("missing timeout", err)
+	}
+	if e.manageTunService("uninstall", inspect, nil) == nil {
+		t.Fatal("second operation accepted")
+	}
+	e.mu.Lock()
+	err := e.switchEntry("tun")
+	stillBusy := e.managingService && e.platform.system
+	e.mu.Unlock()
+	if err == nil || !strings.Contains(err.Error(), "正在管理") || !stillBusy {
+		t.Fatal("TUN resumed before helper exit", err)
+	}
+	close(release)
+	until := time.Now().Add(time.Second)
+	for time.Now().Before(until) {
+		e.mu.Lock()
+		busy := e.managingService
+		e.mu.Unlock()
+		if !busy {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("busy stuck after real completion")
+}
+
+func TestTunServiceTimeoutWhileVerifyingSkipsPrompt(t *testing.T) {
+	e := &Engine{}
+	timer := make(chan time.Time, 1)
+	entered := make(chan struct{})
+	allowCheck := make(chan struct{})
+	called := make(chan struct{}, 1)
+	result := make(chan error, 1)
+	go func() {
+		result <- e.manageTunServiceUntil("install", func() winservice.Status {
+			close(entered)
+			<-allowCheck
+			return winservice.Status{Manageable: true}
+		}, func(string) error { called <- struct{}{}; return nil }, timer)
+	}()
+	<-entered
+	timer <- time.Now()
+	err := <-result
+	close(allowCheck)
+	if err == nil {
+		t.Fatal("missing precheck timeout")
+	}
+	until := time.Now().Add(time.Second)
+	for time.Now().Before(until) {
+		e.mu.Lock()
+		busy := e.managingService
+		e.mu.Unlock()
+		if !busy {
+			if len(called) > 0 {
+				t.Fatal("late UAC request after caller timeout")
+			}
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("busy after cancelled precheck")
 }

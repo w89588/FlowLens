@@ -4,9 +4,25 @@ class _CaptureWorkspace {
   final favorites = <String, String>{};
   final marked = <String, Color>{};
   final selected = <String>{};
-  bool multi = false;
+  bool multi = false, largePanel = false;
   String group = '', order = 'newest';
+  Object? _lastContent;
+  String? _lastPayload;
+  String formatPayload(Object? content, String Function(dynamic) format) {
+    if (_lastPayload == null || !identical(content, _lastContent)) {
+      _lastPayload = format(content);
+      _lastContent = content;
+    }
+    return _lastPayload!;
+  }
+
+  void clearPayload() {
+    _lastContent = null;
+    _lastPayload = null;
+  }
+
   void reset() {
+    clearPayload();
     multi = false;
     selected.clear();
     marked.clear();
@@ -84,7 +100,8 @@ extension _CaptureToolbox on _Desk {
   Future<List<String>?> chooseRunningProcesses(List<String> initial) async {
     final choices = <String>{
       ...initial,
-      for (final row in _sourceRows()) processName(row),
+      for (final row in _sourceRows())
+        if (_matchesRow(row)) processName(row),
     }..remove('');
     if (!remote && Platform.isWindows) {
       try {
@@ -569,11 +586,52 @@ dynamic _messageJson(dynamic source) {
   return source;
 }
 
-Future<void> openCaptureJson(BuildContext context, dynamic source) =>
-    Navigator.push<void>(
-      context,
-      MaterialPageRoute(builder: (_) => _JsonTree(value: _messageJson(source))),
-    );
+// A pushed JSON tree outlives the widget that opened it. Carry the same
+// visibility gate into the nested page, including trees opened from previews.
+class _CaptureAccess extends InheritedWidget {
+  const _CaptureAccess({
+    required this.signal,
+    required this.visible,
+    required super.child,
+  });
+  final ValueNotifier<int> signal;
+  final bool Function() visible;
+  @override
+  bool updateShouldNotify(_CaptureAccess old) =>
+      old.signal != signal || old.visible != visible;
+}
+
+Future<void> openCaptureJson(
+  BuildContext context,
+  dynamic source, {
+  ValueNotifier<int>? revision,
+  bool Function()? visible,
+}) {
+  final access = context.getInheritedWidgetOfExactType<_CaptureAccess>();
+  final signal = revision ?? access?.signal;
+  final allowed = visible ?? access?.visible;
+  final tree = _JsonTree(value: _messageJson(source));
+  return Navigator.push<void>(
+    context,
+    MaterialPageRoute(
+      builder: (_) {
+        if (signal == null || allowed == null) return tree;
+        return ValueListenableBuilder<int>(
+          valueListenable: signal,
+          child: tree,
+          builder: (c, _, child) {
+            if (allowed()) return child!;
+            final route = ModalRoute.of(c);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (route?.isActive == true) route!.navigator?.removeRoute(route);
+            });
+            return const SizedBox.shrink();
+          },
+        );
+      },
+    ),
+  );
+}
 
 Future<void> _copyField(BuildContext context, String text) async {
   await Clipboard.setData(ClipboardData(text: text));
@@ -725,19 +783,26 @@ class _JsonTreeState extends State<_JsonTree> {
 }
 
 class _StreamMessages extends StatefulWidget {
-  const _StreamMessages({super.key, required this.row});
+  const _StreamMessages({
+    super.key,
+    required this.row,
+    required this.paused,
+    required this.onPause,
+  });
   final Json row;
+  final bool paused;
+  final ValueChanged<bool> onPause;
   @override
   State<_StreamMessages> createState() => _StreamMessagesState();
 }
 
 class _StreamMessagesState extends State<_StreamMessages> {
-  List<Json>? paused;
   String query = '';
   @override
   Widget build(BuildContext context) {
     final incoming = (widget.row['messages'] as List).cast<Json>();
-    final list = (paused ?? incoming).reversed
+    final count = widget.row['messageCount'] as int? ?? incoming.length;
+    final list = incoming.reversed
         .where(
           (r) =>
               query.isEmpty ||
@@ -761,17 +826,21 @@ class _StreamMessagesState extends State<_StreamMessages> {
                 ),
               ),
               IconButton(
-                icon: Icon(paused == null ? Icons.pause : Icons.play_arrow),
-                tooltip: paused == null ? '暂停滚动' : '继续跟随',
-                onPressed: () => setState(
-                  () => paused = paused == null ? List.of(incoming) : null,
-                ),
+                icon: Icon(widget.paused ? Icons.play_arrow : Icons.pause),
+                tooltip: widget.paused ? '继续跟随' : '暂停滚动',
+                onPressed: () => widget.onPause(!widget.paused),
               ),
             ],
           ),
         ),
         Text(
-          '${widget.row['status'] == 'open' ? '接收中' : '已结束'} · ${incoming.length} 条${paused != null ? ' · 已暂停显示' : ''}',
+          '${widget.paused
+              ? '已暂停显示'
+              : widget.row['status'] == 'open'
+              ? '接收中'
+              : '已结束'} · 累计 $count 条'
+          '${count > incoming.length ? ' · 保留最近 ${incoming.length} 条' : ''}'
+          '${query.isNotEmpty ? ' · 匹配 ${list.length} 条' : ''}',
           style: compact,
         ),
         Expanded(

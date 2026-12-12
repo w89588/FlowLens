@@ -76,7 +76,7 @@ class Gateway {
       final directory = runtime ?? exe.path;
       final core = File('$directory\\procs-core.exe');
       if (!await core.exists()) {
-        throw Exception('未找到 Procs 内核，请重新运行安装程序或完整解压便携包。');
+        throw Exception('未找到 FlowLens 内核，请重新运行安装程序或完整解压便携包。');
       }
       worker = await Process.start(
         core.path,
@@ -190,7 +190,9 @@ class Gateway {
       call.add(body is Uint8List ? body : utf8.encode(jsonEncode(body)));
     }
     final response = await call.close().timeout(
-      Duration(seconds: path == '/procs/tun-service' && method == 'POST' ? 150 : 55),
+      Duration(
+        seconds: path == '/procs/tun-service' && method == 'POST' ? 150 : 55,
+      ),
     );
     final buf = BytesBuilder(copy: false);
     await for (final b in response.timeout(const Duration(seconds: 35))) {
@@ -270,7 +272,8 @@ class Gateway {
       if (await file.length() > limit) throw const FormatException(tooLarge);
       data = await file.readAsBytes();
     } else {
-      data = await platform.invokeMethod<Uint8List>('openPem');
+      final selected = await platform.invokeMethod<Uint8List>('openPem');
+      data = selected == null ? null : Uint8List.fromList(selected);
     }
     if (data != null && data.length > limit) {
       data.fillRange(0, data.length, 0);
@@ -346,7 +349,7 @@ class Gateway {
           )
         : await bytes('/api/certificate/ca');
     final name =
-        'Procs-${DateTime.now().millisecondsSinceEpoch}.${har ? 'har' : 'crt'}';
+        'FlowLens-${DateTime.now().millisecondsSinceEpoch}.${har ? 'har' : 'crt'}';
     return saveDownload(name, out);
   }
 

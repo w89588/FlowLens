@@ -50,7 +50,13 @@ class _G extends Gateway {
         if (method == 'POST') {
           writes.add(body as Json);
           return {
-            'simulation': {'result': 'DIRECT', 'note': '首条规则命中'},
+            'simulation': {
+              'result': 'DIRECT',
+              'note': '首条规则命中',
+              'matched': 2,
+              'applicationCount': 1,
+              'chain': ['DIRECT'],
+            },
           };
         }
         return {
@@ -106,6 +112,38 @@ void main() {
     expect(routeReason({'rule': 'MATCH'}), contains('兜底'));
   });
   for (final width in [380.0, 1400.0]) {
+    testWidgets('在 $width 下定位当前分流行、反查同一出口，不写入配置', (t) async {
+      t.view.physicalSize = Size(width, 760);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final g = _G();
+      addTearDown(g.close);
+      await t.pumpWidget(FlowLensApp(gateway: g, captureOnly: true));
+      await t.pumpAndSettle();
+      await tap(t, 'example.test:443');
+      await t.tap(find.byTooltip('路由与时序'));
+      await t.pumpAndSettle();
+      await tap(t, '定位当前规则');
+      expect(g.writes.single['checkOnly'], true);
+      expect(g.writes.single['sample']['trace'], true);
+      expect(find.textContaining('第 1 条'), findsOneWidget);
+      expect(
+        find.textContaining('MATCH,Pick', findRichText: true),
+        findsWidgets,
+      );
+      await tap(t, '关闭');
+      await t.tap(find.byTooltip('路由与时序'));
+      await t.pumpAndSettle();
+      await tap(t, '反查同一出口');
+      expect(
+        t.widget<TextField>(find.byType(TextField).first).controller?.text,
+        '节点=Node',
+      );
+      expect(find.text('example.test:443'), findsOneWidget);
+      expect(g.writes, hasLength(1));
+      await t.pumpWidget(const SizedBox());
+    });
     testWidgets(
       'route details preview, cancel, confirm and display-only filter at $width',
       (t) async {
@@ -115,7 +153,7 @@ void main() {
         addTearDown(t.view.resetPhysicalSize);
         final g = _G();
         addTearDown(g.close);
-        await t.pumpWidget(ProcsApp(gateway: g, captureOnly: true));
+        await t.pumpWidget(FlowLensApp(gateway: g, captureOnly: true));
         await t.pumpAndSettle();
         await tap(t, 'example.test:443');
         Future<void> open() async {

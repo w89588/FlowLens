@@ -27,12 +27,16 @@ class _UpdateMock extends Gateway {
       final request = body as Json;
       calls.add(request);
       switch (request['action']) {
+        case 'auto-on':
+          status['automatic'] = true;
+        case 'auto-off':
+          status['automatic'] = false;
         case 'check':
           status.addAll({
             'stage': 'available',
             'viaGH': request['viaGH'],
             'version': '0.9.0',
-            'name': 'Procs-0.9.0-windows-x64-setup.exe',
+            'name': 'FlowLens-0.9.0-windows-x64-setup.exe',
             'size': 10240,
             'sha256': 'ab' * 32,
           });
@@ -62,6 +66,22 @@ Future<void> _press(WidgetTester t, String label) async {
 }
 
 void main() {
+  testWidgets('Automatic check is public and never starts installation', (
+    t,
+  ) async {
+    final api = _UpdateMock();
+    await _open(t, api);
+    await _press(t, '自动检查 GitHub Release');
+    expect(api.calls.single, {
+      'action': 'auto-on',
+      'viaGH': false,
+      'confirmed': true,
+    });
+    await _press(t, '自动检查 GitHub Release');
+    expect(api.calls.last['action'], 'auto-off');
+    expect(api.calls.length, 2);
+    api.close();
+  });
   testWidgets('No silent gh request or installation of unsigned builds', (
     t,
   ) async {
@@ -96,7 +116,7 @@ void main() {
     api.status.addAll({
       'signed': true,
       'stage': 'ready',
-      'name': 'Procs-0.9.0-windows-x64-setup.exe',
+      'name': 'FlowLens-0.9.0-windows-x64-setup.exe',
       'sha256': 'ab' * 32,
     });
     await _open(t, api);

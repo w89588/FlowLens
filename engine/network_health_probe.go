@@ -184,21 +184,12 @@ func (e *Engine) checkProbeDestination(a *healthAnswer) {
 	if a.Issue != "" {
 		return
 	}
-	local, _ := net.InterfaceAddrs()
+	local, _ := localIPs(false)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, ip := range a.Addresses {
 		blocked := resolver.IsFakeIP(ip) || resolver.IsFakeBroadcastIP(ip)
-		for _, item := range local {
-			network, ok := item.(*net.IPNet)
-			if !ok {
-				continue
-			}
-			if addr, ok := netip.AddrFromSlice(network.IP); ok && ip == addr.Unmap() {
-				blocked = true
-				break
-			}
-		}
+		blocked = blocked || slices.Contains(local, ip.Unmap())
 		if blocked {
 			a.Addresses = nil
 			a.Issue = "解析指向本机或虚拟地址，已阻止连接"
@@ -249,6 +240,7 @@ func (e *Engine) runHealth(ctx context.Context, q healthRequest) (healthResult, 
 	e.mu.Lock()
 	lookup := selectedLookup(q.Resolver)
 	proxies := tunnel.AllProxies()
+	generation := e.health.generation()
 	e.mu.Unlock()
 	if lookup == nil {
 		return v, invalid
@@ -263,6 +255,12 @@ func (e *Engine) runHealth(ctx context.Context, q healthRequest) (healthResult, 
 		return v, errors.New("正在检测或请求过于频繁，请间隔 12 秒再试")
 	}
 	defer h.endProbe()
+	result := func() (healthResult, error) {
+		if h.generation() != generation {
+			return healthResult{}, errors.New("检测期间配置已变更，请重新检测")
+		}
+		return v, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, 24*time.Second)
 	defer cancel()
 	if e.lifecycle != nil {
@@ -279,10 +277,10 @@ func (e *Engine) runHealth(ctx context.Context, q healthRequest) (healthResult, 
 		})
 		e.checkProbeDestination(&sys)
 		v.DNS = append(v.DNS, sys)
-		return v, nil
+		return result()
 	}
-	if a.Issue != "" {
-		return v, nil
+	if a.Issue != "" || h.generation() != generation {
+		return result()
 	}
 	var exit healthAnswer
 	if q.Exit {
@@ -301,7 +299,7 @@ func (e *Engine) runHealth(ctx context.Context, q healthRequest) (healthResult, 
 			defer wg.Done()
 			proxy := proxies[n]
 			dial := func(ctx context.Context, ip netip.Addr) (net.Conn, error) {
-				return proxy.DialContext(ctx, &C.Metadata{NetWork: C.TCP, Type: C.INNER, DstIP: ip, DstPort: 443, Process: "Procs"})
+				return proxy.DialContext(ctx, &C.Metadata{NetWork: C.TCP, Type: C.INNER, DstIP: ip, DstPort: 443, Process: "FlowLens"})
 			}
 			row := probeHTTPS(ctx, dial, domain, a.Addresses[0], q.Action, nil)
 			row.Node = n
@@ -310,7 +308,7 @@ func (e *Engine) runHealth(ctx context.Context, q healthRequest) (healthResult, 
 				if row.Code > 0 {
 					delay.Delay = uint16(max(1, row.Total))
 				}
-				h.recordDelay(n, delay)
+				h.recordDelay(generation, n, delay)
 			}
 			if q.Exit {
 				if exit.Issue != "" {
@@ -324,7 +322,7 @@ func (e *Engine) runHealth(ctx context.Context, q healthRequest) (healthResult, 
 		}()
 	}
 	wg.Wait()
-	return v, nil
+	return result()
 }
 
 type probeDial func(context.Context, netip.Addr) (net.Conn, error)
@@ -396,7 +394,7 @@ func probeHTTPS(ctx context.Context, dial probeDial, domain string, ip netip.Add
 		return
 	}
 	req.Close = true
-	req.Header.Set("User-Agent", "Procs")
+	req.Header.Set("User-Agent", "FlowLens")
 	phase = time.Now()
 	if req.Write(secure) != nil {
 		v.Issue = "请求发送失败"

@@ -39,7 +39,7 @@ class _Probe extends Gateway {
         return settings;
       case '/procs/ca':
         return {
-          'name': 'Procs Local Debug CA',
+          'name': 'FlowLens Local Debug CA',
           'trusted': trusted,
           'oldCount': 3,
           'valid': true,
@@ -86,7 +86,7 @@ Future<_Probe> _openPage(WidgetTester t, double width) async {
   addTearDown(t.view.resetPhysicalSize);
   addTearDown(t.view.resetDevicePixelRatio);
   final api = _Probe();
-  await t.pumpWidget(ProcsApp(gateway: api));
+  await t.pumpWidget(FlowLensApp(gateway: api));
   await t.pumpAndSettle();
   if (width < 750) {
     await t.tap(find.byIcon(Icons.menu));

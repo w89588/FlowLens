@@ -18,8 +18,8 @@ const installationKey = `Software\Procs`
 const signingKey = "TunServiceSHA256"
 const coreKey = "CoreSHA256"
 
-var errDigest = errors.New("运行文件与安装记录不符，请使用安装程序修复 Procs")
-var errInstall = errors.New("无法读取可信的 Procs 安装记录，请使用安装程序修复")
+var errDigest = errors.New("运行文件与安装记录不符，请使用安装程序修复 FlowLens")
+var errInstall = errors.New("无法读取可信的 FlowLens 安装记录，请使用安装程序修复")
 var errPortable = errors.New("便携版不能管理或连接 TUN 服务，请使用完整安装版")
 
 func runtimeDirectory() (string, error) {
@@ -49,7 +49,7 @@ func DesktopExecutable(core string) (string, error) {
 
 func desktopExecutable(core, runtimeDir string, read func() (string, error)) (string, error) {
 	if !strings.EqualFold(filepath.Clean(core), filepath.Join(runtimeDir, clientBinary)) {
-		return filepath.Join(filepath.Dir(core), "procs.exe"), nil
+		return filepath.Join(filepath.Dir(core), "FlowLens.exe"), nil
 	}
 	dir, err := read()
 	if err != nil {
@@ -63,11 +63,13 @@ func desktopExecutable(core, runtimeDir string, read func() (string, error)) (st
 		len(dir) > len(runtimeDir) && strings.EqualFold(dir[:len(runtimeDir)+1], runtimeDir+`\`) {
 		return "", errInstall
 	}
-	return filepath.Join(dir, "procs.exe"), nil
+	return filepath.Join(dir, "FlowLens.exe"), nil
 }
 
-func openInstallation() (registry.Key, error) {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, installationKey, registry.READ|registry.WOW64_64KEY)
+func openInstallation() (registry.Key, error) { return openInstallRecord(0) }
+
+func openInstallRecord(extra uint32) (registry.Key, error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, installationKey, registry.READ|registry.WOW64_64KEY|extra)
 	if err != nil {
 		return 0, errInstall
 	}
@@ -215,7 +217,30 @@ func CheckRuntime() error {
 	if err != nil {
 		return err
 	}
-	return checkRuntimeFiles(dir, nil, checkPath)
+	if err = checkInstallTargets(dir, checkPath); err != nil {
+		return err
+	}
+	// Reject an unrelated registration before any desktop files are staged.
+	// This preview grants no authority. Maintain repeats the checks on the
+	// same SCM handle that performs the transition.
+	reg, err := queryRegistration()
+	if err != nil || !reg.exists {
+		return err
+	}
+	if !validRegistration(reg.config, filepath.Join(dir, serviceBinary)) &&
+		!validRegistration(reg.config, filepath.Join(filepath.Dir(dir), "Procs", serviceBinary)) {
+		return errIdentity
+	}
+	k, err := openInstallation()
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	digest, err := installationValue(k, signingKey)
+	if err != nil || !validDigest(digest) {
+		return errInstall
+	}
+	return nil
 }
 
 func checkRuntimeIntegrity(dir string) error {

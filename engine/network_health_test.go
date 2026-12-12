@@ -119,10 +119,23 @@ func TestNetworkHealthAppAccounting(t *testing.T) {
 		t.Fatal("path or host exposed")
 	}
 	for i := 0; i < 30; i++ {
-		h.recordDelay("node", C.DelayHistory{Time: now.Add(time.Duration(i) * time.Second), Delay: uint16(i)})
+		h.recordDelay(h.generation(), "node", C.DelayHistory{Time: now.Add(time.Duration(i) * time.Second), Delay: uint16(i)})
 	}
 	if v := h.records["node"]; len(v) != 20 || v[0].Delay != 10 || v[19].Delay != 29 {
 		t.Fatal(v)
+	}
+}
+
+func TestNetworkHealthNodeGeneration(t *testing.T) {
+	h := &networkHealth{}
+	before := h.generation()
+	h.recordDelay(before, "node", C.DelayHistory{Time: time.Now(), Delay: 20})
+	h.resetNodeHistory()
+	after := h.generation()
+	h.recordDelay(before, "node", C.DelayHistory{Time: time.Now(), Delay: 45})
+	h.recordDelay(after, "node", C.DelayHistory{Time: time.Now(), Delay: 80})
+	if len(h.records["node"]) != 1 || h.records["node"][0].Delay != 80 {
+		t.Fatal("old or late result leaked into a different profile")
 	}
 }
 

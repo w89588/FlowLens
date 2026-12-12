@@ -13,9 +13,9 @@ index b5960df..a391a46 100644
 -			StreetAddress: []string{"zhengzhou"},
 -			PostalCode:    []string{"450000"},
 -			CommonName:    "Sniffy Self-Signed CA",
-+			// Modified by Procs so users can identify this installation's independent root.
-+			Organization: []string{"Procs"},
-+			CommonName:   "Procs Local Debug CA",
++			// Modified by FlowLens so users can identify this installation's independent root.
++			Organization: []string{"FlowLens"},
++			CommonName:   "FlowLens Local Debug CA",
  		},
  		NotBefore:             time.Now().Add(-time.Hour * 24),
 -		NotAfter:              time.Now().AddDate(99, 0, 0), // Valid for 99 years

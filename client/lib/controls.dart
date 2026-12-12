@@ -224,7 +224,8 @@ extension _Controls on _Desk {
       return;
     }
     await perform(() async {
-      await Gateway.platform.invokeMethod('vpn', on);
+      final active = await Gateway.platform.invokeMethod<bool>('vpn', on);
+      if (active != on) throw Exception('系统未确认 VPN 状态，请重新检查网络入口。');
     });
   }
 
@@ -250,7 +251,7 @@ extension _Controls on _Desk {
         secret: {'HTTPS 订阅地址'},
         hint: subscription
             ? '接受可信的 Clash YAML、分享链接列表或 Base64 订阅。验证失败会保留原来的配置。'
-            : '粘贴完整 Clash YAML。此处显示原始配置，保存会清除可视化覆盖项并解除定时订阅。端口和 TUN 由 Procs 管理。',
+            : '粘贴完整 Clash YAML。此处显示原始配置，保存会清除可视化覆盖项并解除定时订阅。端口和 TUN 由 FlowLens 管理。',
         action: subscription ? '下载并应用' : '验证并应用',
       );
       if (v == null || !mounted) return;
@@ -368,71 +369,86 @@ extension _Controls on _Desk {
             ],
           ),
           space,
-          Wrap(
-            runSpacing: 8,
-            spacing: 8,
-            children: [
-              for (final n in listedNodes(g.value))
-                Material(
-                  color: g.value['now'] == n ? selected : ink,
-                  borderRadius: BorderRadius.circular(9),
-                  child: InkWell(
-                    onTap: () =>
-                        command('/procs/select', {'group': g.key, 'name': n}),
-                    borderRadius: BorderRadius.circular(9),
-                    child: SizedBox(
-                      width: 238,
-                      height: 58,
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 12),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _nodeDisplayName(n),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: g.value['now'] == n ? mint : white,
-                                      fontSize: 13,
-                                    ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              final columns = ((width + 8) / 222).floor().clamp(1, 8);
+              final tileWidth = (width - (columns - 1) * 8) / columns;
+              return Wrap(
+                runSpacing: 8,
+                spacing: 8,
+                children: [
+                  for (final n in listedNodes(g.value))
+                    Material(
+                      color: g.value['now'] == n ? selected : ink,
+                      borderRadius: BorderRadius.circular(9),
+                      child: InkWell(
+                        onTap: () => command('/procs/select', {
+                          'group': g.key,
+                          'name': n,
+                          'revision':
+                              g.value['revision'] ?? status['libraryRevision'],
+                        }),
+                        borderRadius: BorderRadius.circular(9),
+                        child: SizedBox(
+                          width: tileWidth,
+                          height: 58,
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 12),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _nodeDisplayName(n),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: g.value['now'] == n
+                                              ? mint
+                                              : white,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      Text(
+                                        speeds[n] == null
+                                            ? (nodes[n]?['type'] ?? '')
+                                            : speeds[n] == -1
+                                            ? '超时'
+                                            : '${speeds[n]} ms',
+                                        style: compact,
+                                      ),
+                                    ],
                                   ),
-                                  Text(
-                                    speeds[n] == null
-                                        ? (nodes[n]?['type'] ?? '')
-                                        : speeds[n] == -1
-                                        ? '超时'
-                                        : '${speeds[n]} ms',
-                                    style: compact,
-                                  ),
-                                ],
-                              ),
+                                ),
+                                IconButton(
+                                  tooltip: '延迟测试',
+                                  icon: const Icon(Icons.speed, size: 18),
+                                  onPressed: () => perform(() async {
+                                    try {
+                                      speeds[n] = await api.post(
+                                        '/procs/speed',
+                                        {'name': n},
+                                      );
+                                    } catch (_) {
+                                      speeds[n] = -1;
+                                      rethrow;
+                                    }
+                                  }),
+                                ),
+                              ],
                             ),
-                            IconButton(
-                              tooltip: '延迟测试',
-                              icon: const Icon(Icons.speed, size: 18),
-                              onPressed: () => perform(() async {
-                                try {
-                                  speeds[n] = await api.post('/procs/speed', {
-                                    'name': n,
-                                  });
-                                } catch (_) {
-                                  speeds[n] = -1;
-                                  rethrow;
-                                }
-                              }),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ),
-            ],
+                ],
+              );
+            },
           ),
         ]),
     ]);
@@ -500,7 +516,7 @@ extension _Controls on _Desk {
           contentPadding: EdgeInsets.zero,
           title: const Text('开机自启'),
           subtitle: const Text(
-            '登录后默认仅打开 Procs。授权记住代理状态后，按上次运行状态恢复。',
+            '登录后默认仅打开 FlowLens。授权记住代理状态后，按上次运行状态恢复。',
             style: compact,
           ),
           value: status['startup'] == true,
@@ -550,11 +566,13 @@ extension _Controls on _Desk {
       ListTile(
         leading: const Icon(Icons.system_update_alt),
         title: const Text('应用更新'),
-        subtitle: const Text('检查版本、校验安装包并选择是否升级', style: compact),
-        onTap: () => Navigator.push<void>(
-          context,
-          MaterialPageRoute(builder: (_) => AppUpdatePage(gateway: local!)),
+        subtitle: Text(
+          availableVersion.isEmpty
+              ? '自动检查 GitHub Release、校验安装包'
+              : '发现新版 $availableVersion，点击查看',
+          style: compact,
         ),
+        onTap: openUpdatePage,
       ),
       ListTile(
         leading: const Icon(Icons.lock_outline),
@@ -569,7 +587,7 @@ extension _Controls on _Desk {
         leading: const Icon(Icons.restore),
         title: const Text('恢复加密备份'),
         subtitle: Text(
-          running ? '请先停止代理' : '从 .procs 文件恢复到本机，可跨设备使用。',
+          running ? '请先停止代理' : '从 .flowlens 或旧版 .procs 备份恢复到本机。',
           style: compact,
         ),
         onTap: running || working ? null : () => backupLibrary(true),
@@ -614,7 +632,7 @@ extension _Controls on _Desk {
       ),
     ]),
     Text(
-      'Procs  ${status["version"] ?? ""}  ·  GPL-3.0    /    FlClash 0.9.5  ·  Sniffy 1.0.0',
+      'FlowLens  ${status["version"] ?? ""}  ·  GPL-3.0    /    FlClash 0.9.5  ·  Sniffy 1.0.0',
       style: compact,
     ),
   ]);

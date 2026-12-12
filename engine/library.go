@@ -84,6 +84,9 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 	if r.Action == "file-check" {
 		return inspectProfileDocument(r)
 	}
+	if e.trial != nil && r.Action != "history" && r.Action != "diff" {
+		return nil, errTrialActive
+	}
 	x := l.find(r.ID)
 	creating := r.Action == "create" || r.Action == "merge" || r.Action == "clone"
 	if x == nil && r.Action != "create" {
@@ -265,7 +268,9 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 		return nil, err
 	}
 	e.profile = active
-	result := e.libraryView(!creating && reason != "" && x.ID == l.Active)
+	// Actual switches and changed active profiles returned above. Updating
+	// usage or the refresh schedule must not dismiss a dirty visual editor.
+	result := e.libraryView(false)
 	if created != "" {
 		result["createdID"] = created
 	}

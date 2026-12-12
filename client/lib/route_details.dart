@@ -39,10 +39,7 @@ String routeReason(Json route) {
 extension _RouteDetails on _Desk {
   Future<void> showRouteMenu(Json item, Offset anchor) async {
     if (!mounted || working || !_matchesRow(item)) return;
-    final linked = item['request'] == null ? item : routeByFlow[item['id']];
-    final Json route = linked != null && policy?.matches(linked) == true
-        ? linked
-        : {};
+    final route = _linkedRoute(item) ?? <String, dynamic>{};
     final host = _targetHost(item, route);
     final process = route['process'] ?? item['processName'] ?? '';
     final domain = host.isNotEmpty && InternetAddress.tryParse(host) == null;
@@ -52,7 +49,9 @@ extension _RouteDetails on _Desk {
     final position = overlay.globalToLocal(anchor);
     final actions = <String, String>{
       'info': '路由与时序',
+      if (_routeExit(route) != null) 'reverse': '反查同一出口',
       if (!remote && route.isNotEmpty) ...{
+        'locate': '定位当前规则',
         'trace': '按当前规则模拟',
         if (domain) ...{'domain': '此域名直连', 'group': '为此域名选择策略组'},
         if (process.isNotEmpty) 'app': '为此应用选择策略组',
@@ -86,10 +85,8 @@ extension _RouteDetails on _Desk {
   }
 
   Future<void> showRouteDetails(Json item, {String? selected}) async {
-    final linked = item['request'] == null ? item : routeByFlow[item['id']];
-    final Json route = linked != null && policy?.matches(linked) == true
-        ? linked
-        : {};
+    final route = _linkedRoute(item) ?? <String, dynamic>{};
+    final signature = policy?.signature;
     final String flow = item['request'] != null
         ? item['id']
         : route['flow'] ?? '';
@@ -97,8 +94,19 @@ extension _RouteDetails on _Desk {
     final String process = route['process'] ?? item['processName'] ?? '';
     final source = api;
     final current = generation;
+    bool stillVisible() =>
+        mounted &&
+        current == generation &&
+        api == source &&
+        policy?.signature == signature &&
+        _matchesRow(item) &&
+        _visibleRow(keyFor(item)) != null &&
+        (route.isEmpty || _linkedRoute(item) != null);
     Json times = {};
-    if (selected == null && flow.isNotEmpty) {
+    // Timing can include resolved IP addresses. An excluded connection must
+    // not reappear through a secondary lookup on its visible HTTP request.
+    final hiddenRoute = route.isEmpty && routeByFlow.containsKey(flow);
+    if (selected == null && flow.isNotEmpty && !hiddenRoute) {
       try {
         times = await source.read(
           '/procs/timing?flow=${Uri.encodeQueryComponent(flow)}',
@@ -107,27 +115,42 @@ extension _RouteDetails on _Desk {
         // Older paired devices may only return a route.
       }
     }
-    if (!mounted ||
-        current != generation ||
-        source != api ||
-        !_matchesRow(item)) {
-      return;
-    }
+    if (!mounted || !stillVisible()) return;
     final String action =
         selected ??
         await showDialog<String>(
           context: context,
-          builder: (c) => _RouteDialog(
-            item: item,
-            route: route,
-            times: times,
-            host: host,
-            process: process,
-            editable: !remote,
+          builder: (c) => ValueListenableBuilder<int>(
+            valueListenable: detailsVersion,
+            builder: (context, _, _) => stillVisible()
+                ? _RouteDialog(
+                    item: item,
+                    route: route,
+                    times: times,
+                    host: host,
+                    process: process,
+                    editable: !remote,
+                  )
+                : AlertDialog(
+                    title: const Text('记录已过期或不再符合显示策略'),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(c),
+                        child: const Text('关闭'),
+                      ),
+                    ],
+                  ),
           ),
         ) ??
         '';
-    if (!mounted || current != generation || api != source || action.isEmpty) {
+    if (!mounted || !stillVisible() || action.isEmpty) {
+      return;
+    }
+    if (action == 'reverse') {
+      final node = _routeExit(route);
+      if (node == null) return;
+      filter.text = '节点=$node';
+      _search(filter.text);
       return;
     }
     if (['filter', 'exclude', 'appFilter', 'appExclude'].contains(action)) {
@@ -157,7 +180,7 @@ extension _RouteDetails on _Desk {
         final latest = CaptureFilter.fromJson(
           await local!.read('/procs/filters'),
         );
-        if (!mounted || api != source) return;
+        if (!mounted || !stillVisible()) return;
         if (latest.signature != active.signature) {
           notify('显示策略已变更，请重新选择');
           return;
@@ -176,7 +199,81 @@ extension _RouteDetails on _Desk {
     if (route.isEmpty) return;
     try {
       final Json config = await source.read('/procs/config');
-      if (!mounted || api != source) return;
+      if (!mounted || !stillVisible()) return;
+      if (action == 'locate') {
+        final Json check = await source.post('/procs/config', {
+          'revision': config['revision'],
+          'changes': <String, dynamic>{},
+          'checkOnly': true,
+          'sample': {
+            'id': route['id'],
+            'flow': route['flow'] ?? '',
+            'trace': true,
+          },
+        });
+        if (!mounted || !stillVisible()) return;
+        final Json result = check['simulation'];
+        final int matched = result['matched'] ?? 0;
+        final int prefix = result['applicationCount'] ?? 0;
+        final index = matched - prefix - 1;
+        final rules = _strings(config['rules']);
+        final valid = index >= 0 && index < rules.length;
+        await showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('定位当前规则'),
+            scrollable: true,
+            content: SizedBox(
+              width: 530,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    '根据当前生效配置离线模拟。历史记录中的配置或节点选择可能已改变。',
+                    style: compact,
+                  ),
+                  space,
+                  Text('记录命中　${route['rule']}'),
+                  Text('记录出口　${chain(route)}'),
+                  space,
+                  if (valid) ...[
+                    Text(
+                      'Mihomo 配置 › 分流规则 › 第 ${index + 1} 条',
+                      style: const TextStyle(color: mint),
+                    ),
+                    for (int i = index - 1; i <= index + 1; i++)
+                      if (i >= 0 && i < rules.length)
+                        Container(
+                          color: i == index
+                              ? mint.withValues(alpha: .12)
+                              : null,
+                          padding: const EdgeInsets.all(8),
+                          child: SelectableText(
+                            '${i + 1}　${rules[i]}',
+                            style: mono.copyWith(
+                              color: i == index ? mint : muted,
+                            ),
+                          ),
+                        ),
+                  ] else if (matched > 0 && matched <= prefix)
+                    Text('优先命中应用分流，第 $matched 条。请按进程名在应用分流中查看。')
+                  else
+                    const Text('当前未能定位普通分流规则。'),
+                  space,
+                  _TraceResult(data: result),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('关闭'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
       if (action == 'trace') {
         await showDialog<void>(
           context: context,
@@ -211,7 +308,7 @@ extension _RouteDetails on _Desk {
                 ],
               ),
             );
-      if (target == null || !mounted || api != source) return;
+      if (target == null || !mounted || !stillVisible()) return;
       final value = domain ? host : process;
       if ([
         value,
@@ -252,7 +349,7 @@ extension _RouteDetails on _Desk {
           if (byApp) 'application': true,
         },
       });
-      if (!mounted || api != source) return;
+      if (!mounted || !stillVisible()) return;
       final Json sim = check['simulation'];
       final before = chain(route);
       final mergeNote = byApp
@@ -266,7 +363,7 @@ extension _RouteDetails on _Desk {
           '${byApp ? '设置应用分流' : '新增首条规则'}\n$rule\n\n记录中的出口　${before.isEmpty ? route['policy'] ?? '未知' : before}\n${sim['before'] == null ? '' : '当前配置　${_traceChain(sim['before'])}\n'}应用后预计　${_traceChain(sim)}\n${sim['note']}\n\n只影响后续新连接。$mergeNote';
       if (!await confirm('分流模拟', preview, '应用规则') ||
           !mounted ||
-          api != source) {
+          !stillVisible()) {
         return;
       }
       await perform(() async {
@@ -277,6 +374,18 @@ extension _RouteDetails on _Desk {
       notify('$e'.replaceFirst('Exception: ', ''));
     }
   }
+}
+
+String? _routeExit(Json row) {
+  final node = (row['chain'] as List?)?.firstOrNull;
+  if (node is! String ||
+      node.trim().isEmpty ||
+      _nodeDisplayName(node) != node ||
+      routeDisposition(row) == '待确认' ||
+      row['error'] != null) {
+    return null;
+  }
+  return node;
 }
 
 class _RouteDialog extends StatelessWidget {
@@ -293,16 +402,26 @@ class _RouteDialog extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    final List chain = route['chain'] ?? const [];
+    final chain = (route['chain'] as List? ?? const [])
+        .whereType<String>()
+        .map(_nodeDisplayName)
+        .toList();
     final int? code = item['response']?['status'];
     final error = item['error'] ?? route['error'] ?? '';
     final values = <String, String>{
       '应用': process.isEmpty ? '未识别' : process,
       '目标': route['target'] ?? host,
+      if (route['at'] is int)
+        '连接时间': DateTime.fromMillisecondsSinceEpoch(route['at'])
+            .toLocal()
+            .toString(),
+      if (route['protocol'] != null)
+        '传输协议': route['protocol'].toString().toUpperCase(),
+      if (route.isNotEmpty) '分流结果': routeDisposition(route),
       if (route['ip'] != null) '目标地址': route['ip'],
       if (times['ips'] != null) 'DNS 结果': (times['ips'] as List).join('  '),
       '命中原因': routeReason(route),
-      if (route['policy'] != null) '目标策略': route['policy'],
+      if (route['policy'] != null) '目标策略': _nodeDisplayName(route['policy']),
       if (chain.isNotEmpty) '策略路径': chain.reversed.join(' → '),
       if (chain.isNotEmpty) '最终出口': chain.first,
       if (item['request'] != null)
@@ -320,8 +439,13 @@ class _RouteDialog extends StatelessWidget {
       'ttfb': '等待首字节',
       'download': '响应接收',
     };
+    final peak = stages.keys
+        .map((k) => times[k])
+        .whereType<num>()
+        .fold<num>(0, (longest, n) => n > longest ? n : longest);
     return AlertDialog(
       scrollable: true,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       title: const Text('路由与时序'),
       content: SizedBox(
         width: 540,
@@ -341,12 +465,35 @@ class _RouteDialog extends StatelessWidget {
               ),
             const Divider(),
             if (item['request'] != null || times.isNotEmpty) ...[
+              if (peak > 0) const Text('阶段耗时对比 · 按耗时最长的阶段缩放', style: compact),
               for (final stage in stages.entries)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Row(
                     children: [
-                      Expanded(child: Text(stage.value)),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(stage.value),
+                            if (peak > 0 && times[stage.key] is num)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  right: 12,
+                                  top: 4,
+                                ),
+                                child: LinearProgressIndicator(
+                                  minHeight: 4,
+                                  value: ((times[stage.key] as num) / peak)
+                                      .clamp(0.0, 1.0)
+                                      .toDouble(),
+                                  backgroundColor: line,
+                                  color: times[stage.key] == peak ? mint : cyan,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                       Text(_showTime(times[stage.key]), style: mono),
                     ],
                   ),
@@ -364,6 +511,16 @@ class _RouteDialog extends StatelessWidget {
               spacing: 8,
               runSpacing: 8,
               children: [
+                if (_routeExit(route) != null)
+                  OutlinedButton(
+                    onPressed: () => Navigator.pop(context, 'reverse'),
+                    child: const Text('反查同一出口'),
+                  ),
+                if (editable && route.isNotEmpty)
+                  OutlinedButton(
+                    onPressed: () => Navigator.pop(context, 'locate'),
+                    child: const Text('定位当前规则'),
+                  ),
                 if (editable &&
                     route.isNotEmpty &&
                     host.isNotEmpty &&

@@ -27,7 +27,7 @@ void main() {
         expect(status['https']['enabled'], false);
         expect(status['preferredPort'], 17891);
         expect(status['startup'], isA<bool>());
-        expect((await g.read('/procs/report'))['version'], '0.12.0');
+        expect((await g.read('/procs/report'))['version'], '0.13.0');
         expect((await g.read('/procs/app-update'))['stage'], 'idle');
         final broker = await g.read('/procs/tun-service');
         expect(broker['tun'], isFalse);

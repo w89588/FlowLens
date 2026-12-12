@@ -161,7 +161,11 @@ Future<void> _openCapturePreview(
             });
             return const SizedBox.shrink();
           }
-          return _MessagePair(session: item, gateway: gateway);
+          return _CaptureAccess(
+            signal: revision,
+            visible: () => latest?.call() != null,
+            child: _MessagePair(session: item, gateway: gateway),
+          );
         },
       );
     },

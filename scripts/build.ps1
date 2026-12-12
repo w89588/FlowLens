@@ -77,7 +77,7 @@ if ($Target -ne 'android') {
             flutter build windows --release --no-pub "--build-name=$($release.Version)" "--build-number=$($release.Build)"
         }
         Assert-ProcsSuccess
-        Copy-Item -Path "build\windows\x64\runner\Release\*" -Destination $dir -Recurse -Force
+        Copy-Item -Path "build\windows\x64\runner\Release\*" -Destination $dir -Recurse -Force -Exclude "procs.exe"
     } finally { Pop-Location }
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     if (Test-Path $vswhere) {
@@ -85,7 +85,7 @@ if ($Target -ne 'android') {
         $crt = Get-Item "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
         if ($crt) { Copy-Item "$($crt.FullName)\*.dll" $dir -Force }
     }
-    $productVersion = (Get-Item -LiteralPath "$dir\procs.exe").VersionInfo.ProductVersion
+    $productVersion = (Get-Item -LiteralPath "$dir\FlowLens.exe").VersionInfo.ProductVersion
     if ($productVersion -ne $release.Flutter) { throw "Unexpected Flutter release version $productVersion. Expected $($release.Flutter)." }
     Copy-Item 'LICENSE','NOTICE.md','README.md','LICENSES' $dir -Recurse -Force
     Compress-Archive -Path $dir -DestinationPath "$dir.zip" -CompressionLevel Fastest -Force

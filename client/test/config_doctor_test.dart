@@ -83,7 +83,7 @@ void main() {
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
       final api = _DraftApi();
-      await t.pumpWidget(ProcsApp(gateway: api));
+      await t.pumpWidget(FlowLensApp(gateway: api));
       await t.pumpAndSettle();
       Future<void> tap(String text) async {
         final f = find.text(text).last;

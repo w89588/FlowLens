@@ -184,7 +184,7 @@ Future<_WorkspaceGateway> _open(
   addTearDown(t.view.resetPhysicalSize);
   final api = fixture ?? _WorkspaceGateway();
   addTearDown(api.close);
-  await t.pumpWidget(ProcsApp(gateway: api, captureOnly: true));
+  await t.pumpWidget(FlowLensApp(gateway: api, captureOnly: true));
   await t.pumpAndSettle();
   return api;
 }
@@ -432,6 +432,68 @@ void main() {
       t.widget<Image>(find.byType(Image)).image,
       isNot(isA<NetworkImage>()),
     );
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('历史检索先过滤再分页，清理确认仍显示全部存档数量', (t) async {
+    final api = _WorkspaceGateway();
+    api.filter = {
+      'excludeHosts': ['blocked.test'],
+    };
+    api.onQuery = (q) async {
+      final start = q['cursor'] == '';
+      return <String, dynamic>{
+        'rows': <Json>[
+          for (int i = 0; i < (start ? 30 : 1); i++)
+            {
+              ...api.message(start ? 'blocked' : 'visible'),
+              'key': 'k$i',
+              'at': 1734567890000 - i,
+            },
+        ],
+        'total': 31,
+        'size': 30,
+        'more': start,
+        'remaining': start ? 1 : 0,
+        'anchor': 'anchor',
+        'cursor': start ? 'next' : 'end',
+      };
+    };
+    await _open(t, 1400, api);
+    await _press(t, '本地历史');
+    expect(find.text('https://blocked.test/status'), findsNothing);
+    expect(find.text('https://visible.test/status'), findsOneWidget);
+    expect(find.textContaining('共 1 条'), findsOneWidget);
+    expect(api.commands.where((q) => q['action'] == 'list'), hasLength(2));
+    await _press(t, '清理所选日期');
+    expect(find.textContaining('当前 31 条'), findsOneWidget);
+    await _press(t, '取消');
+    expect(api.commands.where((q) => q['action'] == 'clean'), isEmpty);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('检索过程中变更排除条件不得展示前次结果', (t) async {
+    final api = _WorkspaceGateway();
+    api.onQuery = (q) async {
+      api.filter = {
+        'excludeHosts': ['blocked.test'],
+      };
+      return <String, dynamic>{
+        'rows': <Json>[
+          {...api.message('blocked'), 'key': 'k', 'at': 1734567890000},
+        ],
+        'total': 1,
+        'size': 30,
+        'more': false,
+        'remaining': 0,
+        'anchor': 'anchor',
+        'cursor': 'done',
+      };
+    };
+    await _open(t, 1400, api);
+    await _press(t, '本地历史');
+    expect(find.text('https://blocked.test/status'), findsNothing);
+    expect(find.textContaining('检索期间显示策略已变更'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

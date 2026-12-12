@@ -78,7 +78,7 @@ func rawProfile(p Profile) (*config.RawConfig, error) {
 		"HTTP": {Ports: []string{"80", "8080-8880"}}, "TLS": {Ports: []string{"443", "8443"}},
 	}
 	// Missing or damaged datasets must never trigger an implicit remote download
-	// from a profile validation request. Procs provisions the packaged files.
+	// from a profile validation request. FlowLens provisions the packaged files.
 	raw.GeoXUrl = config.RawGeoXUrl{}
 	if err := applyOverrides(raw, p.Overrides); err != nil {
 		return nil, err
@@ -87,6 +87,10 @@ func rawProfile(p Profile) (*config.RawConfig, error) {
 }
 
 func compileProfile(p Profile) (_ *config.Config, err error) {
+	return compileScopedProfile(p, "preview")
+}
+
+func compileScopedProfile(p Profile, id string) (_ *config.Config, err error) {
 	// Mihomo's parser also updates the UI name list on the way to validating
 	// rules. Keep the active list intact until the whole profile is accepted.
 	prev := config.GetProxyNameList()
@@ -106,6 +110,9 @@ func compileProfile(p Profile) (_ *config.Config, err error) {
 	for _, rules := range raw.SubRules {
 		compilePrivateRules(rules)
 	}
+	if err = scopeProviderPaths(raw, id); err != nil {
+		return nil, err
+	}
 	// ParseRawConfig temporarily applies General settings globally. Preserve
 	// the live routing mode even while an uncommitted candidate is checked.
 	mode := raw.Mode
@@ -115,6 +122,12 @@ func compileProfile(p Profile) (_ *config.Config, err error) {
 		return nil, profileParseError(err)
 	}
 	cfg.General.Mode = mode
+	if err = checkProviders(cfg); err != nil {
+		return nil, err
+	}
+	if err = validateGroupMembers(cfg, raw, false); err != nil {
+		return nil, err
+	}
 	if err = prependApplicationRules(cfg, raw, p); err != nil {
 		return nil, err
 	}
@@ -126,10 +139,31 @@ func (e *Engine) apply(p Profile, persist bool) error {
 
 // Validate before changing either the saved library or the active tunnel.
 func (e *Engine) applyLibrary(p Profile, persist bool, library *profileLibrary) error {
+	if e.trial != nil {
+		return errTrialActive
+	}
 	previous := config.GetProxyNameList()
-	cfg, err := compileProfile(p)
+	id := e.library.Active
+	if library != nil {
+		id = library.Active
+	}
+	cfg, err := compileScopedProfile(p, id)
 	if err != nil {
+		if e.liveConfig == nil {
+			e.warning = "配置无法加载，网络入口保持关闭"
+			tunnel.OnSuspend()
+		}
 		return err
+	}
+	// External sources initialize only during application. Reject an empty
+	// provider before committing a replacement, then restore the old tunnel.
+	prior, priorRules := e.liveConfig, e.ruleStats
+	dynamic := hasManagedProviders(cfg)
+	if dynamic {
+		if err = e.activateProfile(cfg, p, false); err != nil {
+			e.restoreProfile(prior, priorRules, e.profile, previous)
+			return err
+		}
 	}
 	if persist {
 		if library == nil {
@@ -138,15 +172,42 @@ func (e *Engine) applyLibrary(p Profile, persist bool, library *profileLibrary) 
 			err = e.saveLibrary(p, *library)
 		}
 		if err != nil {
-			config.SetProxyNameList(previous)
+			if dynamic {
+				e.restoreProfile(prior, priorRules, e.profile, previous)
+			} else {
+				config.SetProxyNameList(previous)
+			}
 			return errors.New("无法保存分流配置，请检查磁盘空间与目录权限")
 		}
 	}
-	e.smartReset()
-	executor.ApplyConfig(cfg, true)
-	e.warning = ""
+	if !dynamic {
+		// The remaining configuration is fully checked during compilation.
+		if err := e.activateProfile(cfg, p, false); err != nil {
+			return err
+		}
+	}
+	closeProviders(prior)
 	e.profile = p
 	e.reconcileAppScope()
+	return nil
+}
+
+func (e *Engine) activateProfile(cfg *config.Config, p Profile, reuse bool) error {
+	e.smartReset()
+	e.health.resetNodeHistory()
+	if !reuse {
+		e.bindRuleLabels(cfg, p)
+	}
+	e.liveConfig = cfg
+	var validate func() error
+	if hasManagedProviders(cfg) {
+		validate = func() error { return providerLoadError(cfg, p) }
+	}
+	if err := executor.ApplyConfigChecked(cfg, true, reuse, validate); err != nil {
+		e.warning = "提供器不可用，网络入口保持关闭"
+		return err
+	}
+	e.warning = ""
 	for k, v := range p.Selections {
 		_ = choose(k, v)
 	}
@@ -172,6 +233,10 @@ func (e *Engine) save(p Profile) error {
 }
 func (e *Engine) refresh(ctx context.Context, p Profile, revision string) error {
 	e.mu.Lock()
+	if e.trial != nil {
+		e.mu.Unlock()
+		return errTrialActive
+	}
 	start := e.copyLibrary().Revision
 	e.mu.Unlock()
 	if revision != "" && start != revision {
@@ -217,7 +282,7 @@ func (e *Engine) fetchSubscription(ctx context.Context, endpoint string) (downlo
 	if err != nil {
 		return downloadedProfile{}, errors.New("订阅地址无效")
 	}
-	req.Header.Set("User-Agent", "Clash.Meta/Procs")
+	req.Header.Set("User-Agent", "Clash.Meta/FlowLens")
 	t := &http.Transport{DialContext: e.maintenanceDial}
 	defer t.CloseIdleConnections()
 	client := &http.Client{Transport: t, CheckRedirect: func(r *http.Request, via []*http.Request) error {
@@ -261,7 +326,7 @@ func choose(group, name string) error {
 	}
 	return sel.Set(name)
 }
-func nodes() map[string]any {
+func nodes(revision string) map[string]any {
 	out := map[string]any{}
 	for n, p := range tunnel.AllProxies() {
 		item := map[string]any{"type": p.Type().String()}
@@ -274,6 +339,7 @@ func nodes() map[string]any {
 				all = append(all, a.Name())
 			}
 			item["all"] = all
+			item["revision"] = revision
 			item["now"] = g.Now()
 		}
 		out[n] = item

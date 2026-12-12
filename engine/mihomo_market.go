@@ -47,7 +47,7 @@ func readMarketSet(ctx context.Context, transport http.RoundTripper, id string) 
 	if err != nil {
 		return nil, errors.New("规则来源不可用")
 	}
-	req.Header.Set("User-Agent", "Procs-RuleCatalog/"+Version)
+	req.Header.Set("User-Agent", "FlowLens-RuleCatalog/"+Version)
 	resp, err := client.Do(req)
 	failure := errors.New("获取失败，请检查网络或稍后重试。现有规则未修改")
 	if err != nil {

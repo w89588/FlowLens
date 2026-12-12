@@ -101,6 +101,7 @@ func (e *Engine) backupAPI(w http.ResponseWriter, r *http.Request) {
 	// The password is part of the local, authenticated request body, never the URL.
 	var req struct {
 		Action, Password string
+		CurrentOnly      bool
 		File             []byte
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 90<<20)).Decode(&req) != nil {
@@ -110,7 +111,7 @@ func (e *Engine) backupAPI(w http.ResponseWriter, r *http.Request) {
 	switch req.Action {
 	case "export":
 		e.mu.Lock()
-		b, err := e.exportLibrary()
+		b, err := e.exportProfiles(req.CurrentOnly)
 		e.mu.Unlock()
 		if err != nil {
 			send(w, nil, err)

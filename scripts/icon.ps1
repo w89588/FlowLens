@@ -1,4 +1,4 @@
-# Regenerate the Procs waveform logo for Android and Windows.
+# Regenerate the FlowLens waveform logo for Android and Windows.
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot)
 Add-Type -AssemblyName System.Drawing

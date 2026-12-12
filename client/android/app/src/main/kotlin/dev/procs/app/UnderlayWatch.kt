@@ -149,7 +149,7 @@ internal object UnderlayWatch {
     @Synchronized
     fun install(app: Context) {
         if (handler != null) return
-        val thread = HandlerThread("Procs-network")
+        val thread = HandlerThread("FlowLens-network")
         thread.start()
         val h = Handler(thread.looper)
         handler = h

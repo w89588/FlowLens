@@ -22,11 +22,11 @@ const testService = testRuntime + `\procs-service.exe`
 func TestRuntimeLoginPaths(t *testing.T) {
 	const desktop = `D:\自定义 安装\Procs`
 	got, err := desktopExecutable(strings.ToLower(testCore), testRuntime, func() (string, error) { return desktop, nil })
-	if err != nil || got != desktop+`\procs.exe` {
+	if err != nil || got != desktop+`\FlowLens.exe` {
 		t.Fatal(got, err)
 	}
 	got, err = desktopExecutable(`D:\Portable\procs-core.exe`, testRuntime, func() (string, error) { t.Fatal("portable read registry"); return "", nil })
-	if err != nil || got != `D:\Portable\procs.exe` {
+	if err != nil || got != `D:\Portable\FlowLens.exe` {
 		t.Fatal(got, err)
 	}
 	for _, bad := range []string{"", `\bin`, `.\Procs`, `\\server\share`, `\\?\C:\UI`, `D:\test"\foo`, `D:\foo\..\bar`, `D:\foo:bar`, testRuntime, testRuntime + `\app`} {

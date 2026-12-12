@@ -1,5 +1,42 @@
 part of 'main.dart';
 
+class _DetailActions extends StatelessWidget {
+  const _DetailActions({required this.compact, required this.children});
+  final bool compact;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => compact
+      ? SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: children),
+        )
+      : Wrap(children: children);
+}
+
+String routeDisposition(Json route) {
+  final error = route['error']?.toString().trim() ?? '';
+  final chain = (route['chain'] as List?) ?? const [];
+  final exit = chain.firstOrNull;
+  if (error == 'REJECT' ||
+      error == 'REJECT-DROP' ||
+      exit == 'REJECT' ||
+      exit == 'REJECT-DROP') {
+    return '拒绝';
+  }
+  if (error == '已阻止代理回环') return '已阻止';
+  if (error.isNotEmpty) return '失败';
+  if (exit == 'DIRECT') return '直连';
+  // Interception emits a preliminary group name before the outbound dial.
+  if (route['capture'] == true &&
+      route['flow'] == null &&
+      chain.length == 1 &&
+      exit == route['policy']) {
+    return '待确认';
+  }
+  return exit == null ? '待确认' : '代理';
+}
+
 extension _Traffic on _Desk {
   String keyFor(Json r) =>
       view == 0 ? '${r['id']}:${r['flow'] ?? ''}' : '${r['id']}';
@@ -10,7 +47,22 @@ extension _Traffic on _Desk {
 
   String destination(Json r) =>
       r['target'] ?? r['request']?['url'] ?? r['url'] ?? '';
-  String chain(Json r) => ((r['chain'] as List?) ?? []).reversed.join(' → ');
+  String chain(Json r) => ((r['chain'] as List?) ?? []).reversed
+      .whereType<String>()
+      .map(_nodeDisplayName)
+      .join(' → ');
+
+  Json? _linkedRoute(Json row) {
+    final filters = policy;
+    if (filters == null) return null;
+    if (view == 0) return filters.matches(row) ? row : null;
+    if (row['request'] == null) return null;
+    final route = routeByFlow[row['id']];
+    return route != null &&
+            filters.matchesLinkedRoute(row, route, process: processName(row))
+        ? route
+        : null;
+  }
 
   /// Keep the quick filters when switching protocols, including linked flows.
   Future<void> pickView(int index, {String? linked}) async {
@@ -53,6 +105,11 @@ extension _Traffic on _Desk {
       return false;
     }
     if (search.isEmpty) return true;
+    final route = _linkedRoute(r);
+    if (search.startsWith('节点=')) {
+      final name = search.substring(3);
+      return name.isNotEmpty && route != null && _routeExit(route) == name;
+    }
     final text = [
       name,
       destination(r),
@@ -62,10 +119,10 @@ extension _Traffic on _Desk {
       r['statusCode'],
       r['status'],
       r['kind'],
-      r['rule'],
+      route?['rule'],
       r['error'],
-      r['tls'],
-      chain(r),
+      route?['tls'],
+      if (route != null) ...[chain(route), routeDisposition(route)],
     ].whereType<Object>().join(' ');
     return text.toLowerCase().contains(search.toLowerCase());
   }
@@ -78,6 +135,8 @@ extension _Traffic on _Desk {
   }
 
   void _dropDetail() {
+    feed.resetDetail();
+    workspace.clearPayload();
     if (viewID.isEmpty && detail.isEmpty) return;
     viewID = '';
     detail = {};
@@ -90,6 +149,7 @@ extension _Traffic on _Desk {
   void syncFilter(CaptureFilter? next) {
     final changed = next?.signature != policy?.signature;
     policy = next;
+    if (changed && viewID.isEmpty) detailsVersion.value++;
     if (changed ||
         next == null ||
         viewID.isNotEmpty &&
@@ -354,7 +414,10 @@ extension _Traffic on _Desk {
                     child: Row(
                       children: [
                         if (app.isNotEmpty) _FilterTag('应用 · $app', cyan),
-                        if (search.isNotEmpty) const _FilterTag('搜索中', cyan),
+                        if (search.startsWith('节点='))
+                          const _FilterTag('同一出口', cyan)
+                        else if (search.isNotEmpty)
+                          const _FilterTag('搜索中', cyan),
                         for (final pair in CaptureFilter.labels.entries) ...[
                           if (rules.values(pair.key).isNotEmpty)
                             _FilterTag(
@@ -414,8 +477,21 @@ extension _Traffic on _Desk {
                 ),
               ),
             ),
-            if (!wide)
+            if (wide)
+              IconButton(
+                tooltip: workspace.largePanel ? '还原详情宽度' : '放大详情',
+                onPressed: () =>
+                    update(() => workspace.largePanel = !workspace.largePanel),
+                icon: Icon(
+                  workspace.largePanel
+                      ? Icons.close_fullscreen
+                      : Icons.open_in_full,
+                  size: 18,
+                ),
+              ),
+            if (!wide || workspace.largePanel)
               PopupMenuButton<String>(
+                tooltip: '筛选应用',
                 icon: Icon(
                   Icons.filter_alt_outlined,
                   color: app.isEmpty ? muted : mint,
@@ -445,7 +521,7 @@ extension _Traffic on _Desk {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (wide) ...[
+              if (wide && !workspace.largePanel) ...[
                 SizedBox(
                   width: 185,
                   child: Material(
@@ -524,14 +600,18 @@ extension _Traffic on _Desk {
                               !running
                                   ? '开始一次网络调试'
                                   : view == 4
-                                  ? '还没有标记'
+                                  ? stars.isEmpty
+                                        ? '还没有标记'
+                                        : '标记的会话已过期'
                                   : '等待请求',
                               !running
                                   ? '启动本机代理后，将测试应用指向代理端口。'
                                   : capture == 'off'
                                   ? '当前只记录连接。选择抓包范围后，重新发起请求。'
                                   : view == 4
-                                  ? '在 HTTP 请求详情里点击星标。'
+                                  ? stars.isEmpty
+                                        ? '在 HTTP 请求详情里点击星标。'
+                                        : '星标只关联本次内核中的会话。长期保留请使用收藏夹。'
                                   : '新建立的连接会在这里显示。',
                               action: remote || running && capture != 'off'
                                   ? null
@@ -584,9 +664,11 @@ extension _Traffic on _Desk {
               if (wide) ...[
                 edge,
                 SizedBox(
-                  width: (MediaQuery.sizeOf(context).width * .305)
-                      .clamp(330, 610)
-                      .toDouble(),
+                  width: workspace.largePanel
+                      ? MediaQuery.sizeOf(context).width * .57
+                      : (MediaQuery.sizeOf(context).width * .34)
+                            .clamp(350, 680)
+                            .toDouble(),
                   child: Material(color: side, child: detailPane()),
                 ),
               ],
@@ -600,11 +682,7 @@ extension _Traffic on _Desk {
   Widget trafficRow(Json r) {
     final String target = destination(r);
     final String method = view == 0
-        ? (r['error'] != null
-              ? '拒绝'
-              : chain(r) == 'DIRECT'
-              ? '直连'
-              : '代理')
+        ? routeDisposition(r)
         : r['request']?['method'] ?? r['method'] ?? r['kind'] ?? 'WS';
     final String code = view == 0
         ? processName(r)
@@ -732,7 +810,10 @@ extension _Traffic on _Desk {
   Future<void> pickRow(Json r) async {
     final id = keyFor(r), key = generation;
     if (_visibleRow(id) == null) return;
+    FocusScope.of(context).unfocus();
     update(() {
+      feed.resetDetail();
+      workspace.clearPayload();
       viewID = id;
       detail = {};
       requestTab = 0;
@@ -781,10 +862,7 @@ extension _Traffic on _Desk {
           ),
         );
         if (mounted && !wide && generation == key && viewID == id) {
-          update(() {
-            detail = {};
-            viewID = '';
-          });
+          update(_dropDetail);
         }
       }
     } catch (e) {
@@ -798,13 +876,17 @@ extension _Traffic on _Desk {
     }
     final r = detail;
     final isHttp = r['request'] != null;
-    final linked = isHttp ? routeByFlow[r['id']] : null;
-    final Json? route = view == 0
-        ? r
-        : linked != null && policy?.matches(linked) == true
-        ? linked
-        : null;
+    final route = _linkedRoute(r);
     final id = r['id'];
+    final selectedKey = viewID;
+    final selection = feed.selection;
+    bool stillVisible() =>
+        mounted &&
+        selection == feed.selection &&
+        viewID == selectedKey &&
+        detail.isNotEmpty &&
+        _visibleRow(selectedKey) != null &&
+        _matchesRow(detail);
     final tabs = isHttp ? ['请求', '响应', '分流'] : ['详情'];
     dynamic content = r;
     if (isHttp) {
@@ -830,19 +912,25 @@ extension _Traffic on _Desk {
     }
 
     final stream = !isHttp && r['messages'] is List;
-    final text = stream ? '' : payload(content);
+    final smallHeight = MediaQuery.sizeOf(context).height < 630;
+    final text = stream ? '' : workspace.formatPayload(content, payload);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 10, 8),
+          padding: EdgeInsets.fromLTRB(
+            12,
+            smallHeight ? 0 : 12,
+            6,
+            smallHeight ? 0 : 6,
+          ),
           child: Row(
             children: [
               Expanded(
                 child: Text(
                   destination(r),
                   style: mono.copyWith(color: white),
-                  maxLines: 3,
+                  maxLines: smallHeight ? 1 : 3,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -855,7 +943,12 @@ extension _Traffic on _Desk {
               if (!stream)
                 IconButton(
                   tooltip: '查看 JSON 树',
-                  onPressed: () => openCaptureJson(context, content),
+                  onPressed: () => openCaptureJson(
+                    context,
+                    content,
+                    revision: detailsVersion,
+                    visible: stillVisible,
+                  ),
                   icon: const Icon(Icons.account_tree_outlined, size: 18),
                 ),
               if (isHttp)
@@ -888,6 +981,8 @@ extension _Traffic on _Desk {
             child: Text(
               '${route['rule']}  ·  ${chain(route)}',
               style: compact.copyWith(color: mint),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         if (route?['tls'] != null)
@@ -896,12 +991,19 @@ extension _Traffic on _Desk {
             child: Text(
               'TLS · ${route!['tls']}',
               style: compact.copyWith(color: cyan),
+              maxLines: smallHeight ? 1 : 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         if (r['error'] != null)
           Padding(
             padding: const EdgeInsets.all(12),
-            child: Text(r['error'], style: const TextStyle(color: red)),
+            child: Text(
+              r['error'],
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: red),
+            ),
           ),
         if (isHttp)
           Wrap(
@@ -922,7 +1024,16 @@ extension _Traffic on _Desk {
         divider,
         Expanded(
           child: stream
-              ? _StreamMessages(key: ValueKey(id), row: r)
+              ? _CaptureAccess(
+                  signal: detailsVersion,
+                  visible: stillVisible,
+                  child: _StreamMessages(
+                    key: ValueKey(id),
+                    row: r,
+                    paused: feed.detailPaused,
+                    onPause: setStreamPaused,
+                  ),
+                )
               : SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
                   child: SelectableText(
@@ -933,7 +1044,8 @@ extension _Traffic on _Desk {
         ),
         divider,
         if (isHttp)
-          Wrap(
+          _DetailActions(
+            compact: smallHeight,
             children: [
               TextButton.icon(
                 onPressed: () => _openCapturePreview(
@@ -941,16 +1053,7 @@ extension _Traffic on _Desk {
                   r,
                   gateway: remote ? null : local,
                   revision: detailsVersion,
-                  latest: () {
-                    if (!mounted ||
-                        viewID != id ||
-                        detail.isEmpty ||
-                        _visibleRow(id) == null ||
-                        !_matchesRow(detail)) {
-                      return null;
-                    }
-                    return detail;
-                  },
+                  latest: () => stillVisible() ? detail : null,
                 ),
                 icon: const Icon(Icons.vertical_split_outlined, size: 18),
                 label: Text(wide ? '并排查看' : '报文预览'),

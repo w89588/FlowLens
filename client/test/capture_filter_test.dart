@@ -4,6 +4,41 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:procs/capture_filter.dart';
 
 void main() {
+  test('分流关联必须是同一会话，优先排除原始进程、目标别名和地址', () {
+    final filters = CaptureFilter.fromInputs({
+      'excludeHosts': 'hidden.test,192.0.2.15',
+      'excludeApps': 'hidden.exe',
+      'statuses': '2xx',
+      'methods': 'GET',
+      'paths': '/view',
+    });
+    final http = <String, dynamic>{
+      'id': 'f',
+      'request': {'method': 'GET', 'url': 'https://example.test/view'},
+      'response': {'status': 200},
+    };
+    final route = <String, dynamic>{
+      'flow': 'f',
+      'target': 'example.test:443',
+      'process': 'test.exe',
+    };
+    bool match(Map<String, dynamic> record) =>
+        filters.matchesLinkedRoute(http, record, process: 'test.exe');
+    expect(match(route), isTrue);
+    expect(match({...route, 'flow': 'another'}), isFalse);
+    expect(match({...route, 'host': 'hidden.test'}), isFalse);
+    expect(match({...route, 'ip': '192.0.2.15'}), isFalse);
+    expect(match({...route, 'process': 'hidden.exe'}), isFalse);
+    expect(
+      filters.matches({
+        ...http,
+        'processName': 'hidden.exe',
+      }, process: 'test.exe'),
+      isFalse,
+    );
+    expect(filters.matches(route), isFalse);
+  });
+
   test(
     'AND across fields, OR within fields, exclusions and persisted JSON',
     () {

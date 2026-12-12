@@ -76,7 +76,7 @@ func userSID(s string) bool {
 
 func pipeACL(owner string) (string, error) {
 	if !userSID(owner) {
-		return "", errors.New("请使用安装账户重新安装 Procs TUN 服务")
+		return "", errors.New("请使用安装账户重新安装 FlowLens TUN 服务")
 	}
 	// 0x12019b grants file read/write except FILE_CREATE_PIPE_INSTANCE.
 	return "D:P(D;;GA;;;NU)(A;;GA;;;SY)(A;;0x12019b;;;" + owner + ")", nil

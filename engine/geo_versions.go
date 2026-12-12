@@ -168,7 +168,7 @@ func readGitHub(ctx context.Context, client *http.Client, url string, max int64)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Procs-Update")
+	req.Header.Set("User-Agent", "FlowLens-Update")
 	response, err := client.Do(req)
 	if err != nil {
 		return nil, errors.New("无法连接 GitHub，请检查网络或稍后再试")

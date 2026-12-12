@@ -1,0 +1,575 @@
+part of 'main.dart';
+
+String _amount(num value) {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  var i = 0;
+  while (value >= 1024 && i < units.length - 1) {
+    value = value / 1024;
+    i++;
+  }
+  return '${value.toStringAsFixed(i == 0 ? 0 : 1)} ${units[i]}';
+}
+
+class InsightsPage extends StatefulWidget {
+  const InsightsPage({super.key, required this.gateway, this.health = false});
+  final Gateway gateway;
+  final bool health;
+  @override
+  State<InsightsPage> createState() => _InsightsState();
+}
+
+class _InsightsState extends State<InsightsPage> {
+  static const path = '/procs/insights';
+  late bool health = widget.health;
+  bool loading = false;
+  Json? data;
+  String? selected, node;
+  int limit = 40;
+  String error = '', dimension = 'apps', query = '';
+  Timer? timer;
+  bool get enabled => data?['enabled'] == true;
+  List<Json> get daily => _maps(data?['history']);
+  DateTime get today => DateTime.parse(data!['today']);
+  String get date => data!['day'];
+  @override
+  void initState() {
+    super.initState();
+    fetch();
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> fetch({String? action, String? day}) async {
+    if (!mounted || widget.gateway.remote || loading) return;
+    timer?.cancel();
+    setState(() => loading = true);
+    final key = day ?? selected;
+    try {
+      final Json result = action == null
+          ? await widget.gateway.read(key == null ? path : '$path?day=$key')
+          : await widget.gateway.post(path, {
+              'action': action,
+              'confirm': true,
+            });
+      if (!mounted) return;
+      data = result;
+      selected = action == null && key != result['today'] ? key : null;
+      error = '';
+    } catch (e) {
+      error = e.toString().replaceFirst('Exception: ', '');
+      if (mounted && action != null) {
+        try {
+          data = await widget.gateway.read(
+            key == null ? path : '$path?day=$key',
+          );
+        } catch (_) {
+          error += '；无法刷新本机状态，请稍后重试。';
+        }
+      }
+    }
+    if (!mounted) return;
+    setState(() => loading = false);
+    if (enabled && selected == null) {
+      timer = Timer(const Duration(seconds: 15), () {
+        if (mounted && ModalRoute.isCurrentOf(context) == true) {
+          fetch();
+        }
+      });
+    }
+  }
+
+  Future<void> configure(String action) async {
+    timer?.cancel();
+    final clear = action == 'clear', enable = action == 'enable';
+    final title = clear
+        ? '清空本地统计？'
+        : enable
+        ? '开启每日统计？'
+        : '暂停统计？';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        scrollable: true,
+        title: Text(title),
+        content: Text(
+          clear
+              ? '永久删除本机的流量和测速汇总，抓包历史不受影响。'
+              : enable
+              ? '从新连接开始按应用、域名和出口累计字节，同时汇总你发起或授权的测速。仅在本机加密保留近 30 天，不保存请求内容。不会额外发起测速。'
+              : '停止累计流量和测速，已保存的汇总仍可查看。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(
+              clear
+                  ? '确认清空'
+                  : enable
+                  ? '开启'
+                  : '暂停',
+            ),
+          ),
+        ],
+      ),
+    );
+    if (mounted) await fetch(action: ok == true ? action : null);
+  }
+
+  String stamp(int delta) => DateTime(
+    today.year,
+    today.month,
+    today.day - delta,
+  ).toString().substring(0, 10);
+  int bytes(Json? row) =>
+      (row?['up'] as int? ?? 0) + (row?['down'] as int? ?? 0);
+  Widget tile(String title, String value, Color color) => Expanded(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: compact),
+        const SizedBox(height: 6),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            value,
+            style: TextStyle(
+              color: color,
+              fontSize: 21,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+  Widget usage() {
+    final current = data!['selected'] as Json?;
+    final total = current?['total'] as Json?;
+    final byDay = {for (final row in daily) row['day']: row};
+    final raw = current?[dimension] as Json? ?? {};
+    final entries =
+        raw.entries.where((r) => r.key.toLowerCase().contains(query)).toList()
+          ..sort((a, b) => bytes(b.value).compareTo(bytes(a.value)));
+    final peak = entries.isEmpty ? 0 : bytes(entries.first.value);
+    final dayIndex = List.generate(30, (i) => stamp(i)).indexOf(date);
+    final barValues = [
+      for (var i = 29; i >= 0; i--) bytes(byDay[stamp(i)]?['total']).toDouble(),
+    ];
+    final maxValue = barValues.fold<double>(1, (a, b) => b > a ? b : a);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              IconButton(
+                tooltip: '前一天',
+                onPressed: loading || dayIndex < 0 || dayIndex >= 29
+                    ? null
+                    : () => fetch(day: stamp(dayIndex + 1)),
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Expanded(
+                child: Center(
+                  child: Text(
+                    date == data!['today'] ? '今天 · $date' : date,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: '后一天',
+                onPressed: loading || dayIndex <= 0
+                    ? null
+                    : () => fetch(day: stamp(dayIndex - 1)),
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+        ),
+        box([
+          Row(
+            children: [
+              tile('总流量', _amount(bytes(total)), white),
+              gap,
+              tile('↑ 上传', _amount(total?['up'] ?? 0), cyan),
+              gap,
+              tile('↓ 下载', _amount(total?['down'] ?? 0), mint),
+            ],
+          ),
+          space,
+          SizedBox(
+            height: 72,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (int i = 0; i < 30; i++)
+                  Expanded(
+                    child: Tooltip(
+                      message: '${stamp(29 - i)} · ${_amount(barValues[i])}',
+                      child: InkWell(
+                        onTap: loading ? null : () => fetch(day: stamp(29 - i)),
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                            height: 4 + 68 * barValues[i] / maxValue,
+                            decoration: BoxDecoration(
+                              color: 29 - i == dayIndex
+                                  ? mint
+                                  : barValues[i] > 0
+                                  ? cyan
+                                  : line,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Text(stamp(29).substring(5), style: compact),
+              const Spacer(),
+              const Text('点选日期查看明细', style: compact),
+              const Spacer(),
+              const Text('今天', style: compact),
+            ],
+          ),
+        ]),
+        Wrap(
+          spacing: 8,
+          runSpacing: 5,
+          children: [
+            for (final pair in [
+              ('apps', '应用'),
+              ('hosts', '域名'),
+              ('nodes', '节点'),
+            ])
+              ChoiceChip(
+                label: Text(pair.$2),
+                selected: dimension == pair.$1,
+                onSelected: (_) => setState(() {
+                  dimension = pair.$1;
+                  limit = 40;
+                }),
+              ),
+          ],
+        ),
+        space,
+        TextField(
+          onChanged: (s) => setState(() {
+            query = s.toLowerCase().trim();
+            limit = 40;
+          }),
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            hintText: '筛选当前分类 · ${raw.length} 项',
+          ),
+        ),
+        space,
+        const Text('按接入内核的实际字节汇总。同名项合并，未取得域名时显示 IP。', style: compact),
+        space,
+        if (entries.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(22),
+            child: Text(query.isEmpty ? '当天还没有流量记录' : '未找到匹配项', style: compact),
+          ),
+        ListView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: entries.length.clamp(0, limit),
+          itemBuilder: (_, i) {
+            final x = entries[i];
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 17),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(x.key, overflow: TextOverflow.ellipsis),
+                      ),
+                      gap,
+                      Text(_amount(bytes(x.value))),
+                    ],
+                  ),
+                  const SizedBox(height: 7),
+                  LinearProgressIndicator(
+                    value: peak == 0 ? 0 : bytes(x.value) / peak,
+                    color: mint,
+                    backgroundColor: line,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    '↑ ${_amount(x.value['up'])}    ↓ ${_amount(x.value['down'])}',
+                    style: compact,
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+        if (entries.length > limit)
+          TextButton(
+            onPressed: () => setState(() => limit += 40),
+            child: Text('再显示 40 项 · 已显示 $limit / ${entries.length}'),
+          ),
+      ],
+    );
+  }
+
+  Widget trends() {
+    final names = {
+      for (final d in daily) ...(d['probes'] as Json).keys,
+    }.toList()..sort();
+    final name = names.contains(node) ? node : names.firstOrNull;
+    final probes = {
+      for (final row in daily)
+        if (row['probes'][name] != null)
+          row['day'] as String: row['probes'][name] as Json,
+    };
+    int sum(String key) => probes.values.fold(0, (n, x) => n + (x[key] as int));
+    final count = sum('tests'), success = sum('ok');
+    String ratio(int ok, int n) =>
+        n == 0 ? '—' : '${(100 * ok / n).toStringAsFixed(1)}%';
+    String avg(int ms, int ok) => ok == 0 ? '—' : '${(ms / ok).round()} ms';
+    List<double?> series(bool delay) => [
+      for (int i = 29; i >= 0; i--) point(probes[stamp(i)], delay),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        space,
+        box([
+          const Text(
+            '取手动测速和智能选路探测结果，按节点名称和自然日汇总。空白日期没有样本，失败只计入可用率。',
+            style: compact,
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () async {
+                await Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => SmartRoutingPage(gateway: widget.gateway),
+                  ),
+                );
+                if (mounted) fetch();
+              },
+              icon: const Icon(Icons.auto_graph),
+              label: const Text('智能选路与定时测速'),
+            ),
+          ),
+        ]),
+        if (names.isEmpty)
+          const Center(child: Text('还没有测速记录，可到代理节点页测速。', style: compact))
+        else ...[
+          DropdownButton<String>(
+            value: name,
+            isExpanded: true,
+            items: [
+              for (final n in names)
+                DropdownMenuItem(
+                  value: n,
+                  child: Text(n, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (v) => setState(() => node = v),
+          ),
+          space,
+          box([
+            Row(
+              children: [
+                tile('30 天均值', avg(sum('millis'), success), mint),
+                gap,
+                tile('可用率', ratio(success, count), cyan),
+                gap,
+                tile('探测次数', '$count', white),
+              ],
+            ),
+            space,
+            for (final delay in [true, false]) ...[
+              Row(
+                children: [
+                  Text(delay ? '平均延迟 · ms' : '可用率 · %', style: compact),
+                  const Spacer(),
+                  Text(delay ? '低延迟更好' : '0 – 100%', style: compact),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 84,
+                child: CustomPaint(
+                  painter: _TrendPainter(series(delay), delay),
+                ),
+              ),
+              Row(
+                children: [
+                  Text(stamp(29).substring(5), style: compact),
+                  const Spacer(),
+                  const Text('今天', style: compact),
+                ],
+              ),
+              space,
+            ],
+          ]),
+          for (final d in probes.entries.toList().reversed)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(d.key),
+              subtitle: Text(
+                '成功 ${d.value['ok']} / ${d.value['tests']} 次',
+                style: compact,
+              ),
+              trailing: Text(
+                '${avg(d.value['millis'], d.value['ok'])} · ${ratio(d.value['ok'], d.value['tests'])}',
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
+  double? point(Json? v, bool delay) {
+    if (v == null) return null;
+    if (delay) return v['ok'] == 0 ? null : v['millis'] / v['ok'];
+    return v['tests'] == 0 ? null : 100 * v['ok'] / v['tests'];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final narrow = MediaQuery.sizeOf(context).width < 620;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(health ? '节点健康' : '流量统计'),
+        actions: [
+          IconButton(
+            tooltip: '刷新统计',
+            onPressed: loading ? null : () => fetch(),
+            icon: const Icon(Icons.refresh),
+          ),
+          IconButton(
+            tooltip: '清空统计',
+            onPressed: loading || data == null
+                ? null
+                : () => configure('clear'),
+            icon: const Icon(Icons.delete_outline),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: ListView(
+              padding: EdgeInsets.all(narrow ? 14 : 24),
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: SegmentedButton<bool>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(value: false, label: Text('每日流量')),
+                          ButtonSegment(value: true, label: Text('节点健康')),
+                        ],
+                        selected: {health},
+                        onSelectionChanged: (v) =>
+                            setState(() => health = v.single),
+                      ),
+                    ),
+                  ],
+                ),
+                space,
+                if (error.isNotEmpty)
+                  Text(error, style: const TextStyle(color: red)),
+                if (loading) const LinearProgressIndicator(minHeight: 2),
+                if (data != null) ...[
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(enabled ? '正在统计' : '统计已暂停'),
+                    subtitle: const Text(
+                      '本机加密 · 近 30 天 · 不采集报文',
+                      style: compact,
+                    ),
+                    value: enabled,
+                    onChanged: loading
+                        ? null
+                        : (v) => configure(v ? 'enable' : 'disable'),
+                  ),
+                  if ((data?['warning'] ?? '') != '')
+                    Text(data!['warning'], style: const TextStyle(color: red)),
+                  if (!enabled && daily.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 22),
+                      child: Text('开启后从新连接和测速开始统计，已有抓包记录不会导入。', style: compact),
+                    )
+                  else if (health)
+                    trends()
+                  else
+                    usage(),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TrendPainter extends CustomPainter {
+  _TrendPainter(this.values, this.delay);
+  final List<double?> values;
+  final bool delay;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final axis = Paint()..color = line;
+    for (int i = 0; i <= 2; i++) {
+      final y = 5 + (size.height - 10) * i / 2;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), axis);
+    }
+    final peak = delay
+        ? values.whereType<double>().fold<double>(1, (a, b) => a > b ? a : b)
+        : 100;
+    final stroke = Paint()
+      ..color = delay ? mint : cyan
+      ..strokeWidth = 2
+      ..isAntiAlias = true;
+    Offset? prior;
+    for (int i = 0; i < values.length; i++) {
+      final v = values[i];
+      if (v == null) {
+        prior = null;
+        continue;
+      }
+      final p = Offset(
+        4 + (size.width - 8) * i / (values.length - 1),
+        size.height - 5 - (size.height - 10) * v / peak,
+      );
+      if (prior != null) canvas.drawLine(prior, p, stroke);
+      canvas.drawCircle(p, 3.2, stroke);
+      prior = p;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TrendPainter old) =>
+      old.delay != delay || old.values != values;
+}

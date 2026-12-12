@@ -14,9 +14,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
   HANDLE singleton = CreateMutexW(nullptr, FALSE, capture
       ? L"Local\\Procs-Desktop-Capture-v1" : L"Local\\Procs-Desktop-UI-v1");
-  const wchar_t* title = capture ? L"Procs - \u6293\u5305\u5de5\u4f5c\u53f0" : L"Procs";
+  const wchar_t* title = capture ? L"FlowLens - \u6293\u5305\u5de5\u4f5c\u53f0" : L"FlowLens";
   if (!singleton || GetLastError() == ERROR_ALREADY_EXISTS) {
-    if (HWND existing = FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", title)) {
+    HWND existing = FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", title);
+    if (!existing) {
+      // Both versions share a mutex while the existing session is running.
+      existing = FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW",
+                             capture ? L"Procs - \u6293\u5305\u5de5\u4f5c\u53f0" : L"Procs");
+    }
+    if (existing) {
       if (IsIconic(existing)) ShowWindow(existing, SW_RESTORE);
       ShowWindow(existing, SW_SHOW);
       SetForegroundWindow(existing);

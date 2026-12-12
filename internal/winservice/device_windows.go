@@ -135,7 +135,7 @@ func Connect(opts tun.Options) (*Device, error) {
 		return nil, err
 	}
 	if opts.StrictRoute {
-		return nil, errors.New("严格路由需管理员直接运行 Procs，服务模式无法给未提升的内核配置此例外")
+		return nil, errors.New("严格路由需管理员直接运行 FlowLens，服务模式无法给未提升的内核配置此例外")
 	}
 	if opts.Name != "Procs" || !opts.AutoRoute || opts.FileDescriptor != 0 {
 		return nil, errProtocol
@@ -154,7 +154,7 @@ func Connect(opts tun.Options) (*Device, error) {
 	defer cancel()
 	c, err := winio.DialPipeAccess(ctx, pipeName, windows.FILE_GENERIC_READ|windows.FILE_GENERIC_WRITE&^windows.FILE_APPEND_DATA)
 	if err != nil {
-		return nil, errors.New("无法连接 Procs TUN 服务。请确认服务已为当前安装账户启用")
+		return nil, errors.New("无法连接 FlowLens TUN 服务。请确认服务已为当前安装账户启用")
 	}
 	ready := false
 	defer func() {

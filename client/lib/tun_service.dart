@@ -67,7 +67,7 @@ class _TunServiceState extends State<TunServicePage> {
     if (loading || widget.gateway.remote) return;
     final message = switch (action) {
       'uninstall' =>
-        '将停止并移除系统服务，保留运行文件和配置。之后可在这里重新安装。未安装服务时，启用 TUN 需要以管理员身份启动 Procs。',
+        '将停止并移除系统服务，保留运行文件和配置。之后可在这里重新安装。未安装服务时，启用 TUN 需要以管理员身份启动 FlowLens。',
       'repair' => '将重启服务、恢复自动启动，并重新绑定到完成管理员授权的 Windows 账户。其他账户将无法使用该服务。',
       _ => '服务将随 Windows 自动启动，只为完成管理员授权的账户提供虚拟网卡。安装后仍需在主窗口手动开启 TUN。',
     };

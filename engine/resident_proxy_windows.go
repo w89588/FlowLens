@@ -233,6 +233,8 @@ func (e *Engine) checkSystemOwnership() (bool, error) {
 	return matchesProxyField(p, claim, "ProxyServer") && matchesProxyField(p, claim, "ProxyEnable") && matchesProxyField(p, claim, "AutoConfigURL"), nil
 }
 
+var errInvalidJournal = errors.New("系统代理恢复记录已损坏")
+
 func (e *Engine) readJournal() (previousProxy, error) {
 	var prev previousProxy
 	b, err := os.ReadFile(filepath.Join(e.home, savedProxyFile))
@@ -240,18 +242,43 @@ func (e *Engine) readJournal() (previousProxy, error) {
 		return prev, err
 	}
 	if json.Unmarshal(b, &prev) != nil || prev.Port <= 0 || prev.Port > 65535 || (prev.Version != 0 && prev.Version != 2) {
-		return prev, errors.New("系统代理恢复记录无法解析")
+		return prev, errInvalidJournal
 	}
 	for _, name := range []string{"ProxyServer", "ProxyOverride", "AutoConfigURL"} {
 		if _, ok := prev.Values[name]; !ok {
-			return prev, errors.New("系统代理恢复记录不完整")
+			return prev, errInvalidJournal
 		}
 	}
 	return prev, nil
 }
 
+// A broken record contains no trustworthy endpoint or previous values. Only
+// quarantine it once both manual proxy and PAC are verifiably disabled. Never
+// derive replacement registry values from damaged data or erase the original.
+func (e *Engine) quarantineJournal() error {
+	cur, err := e.proxyStore().read()
+	if err != nil {
+		return errors.Join(errInvalidJournal, err)
+	}
+	if cur.Enabled != nil && *cur.Enabled != 0 || cur.Values["AutoConfigURL"] != nil && strings.TrimSpace(*cur.Values["AutoConfigURL"]) != "" {
+		return errors.New("代理恢复记录损坏，无法确认当前代理归属。请在 Windows 网络设置中确认并关闭手动代理和设置脚本后重试")
+	}
+	path := filepath.Join(e.home, savedProxyFile)
+	if err := os.Rename(path, path+".damaged-"+token()[:16]); err != nil {
+		return errors.Join(errInvalidJournal, err)
+	}
+	e.platform.system = false
+	e.resident.displaced = true
+	e.resident.quarantined = true
+	e.resident.message = "代理恢复记录损坏，已隔离原件。Windows 手动代理和设置脚本已关闭，未执行自动接管。"
+	return nil
+}
+
 func (e *Engine) releaseSystem() error {
 	prev, err := e.readJournal()
+	if errors.Is(err, errInvalidJournal) {
+		return e.quarantineJournal()
+	}
 	if errors.Is(err, os.ErrNotExist) && !e.platform.system {
 		return nil
 	}

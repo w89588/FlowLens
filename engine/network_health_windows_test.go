@@ -11,7 +11,7 @@ import (
 func TestNetworkHealthWindowsEntry(t *testing.T) {
 	s := entryReport{Port: 17891, Entry: "系统代理", Listening: true}
 	proxyState(&s, proxyClaim(17891), nil, true)
-	if s.Conflict || s.Proxy != "Procs 已接管" {
+	if s.Conflict || s.Proxy != "FlowLens 已接管" {
 		t.Fatal(s)
 	}
 	proxyState(&s, proxyClaim(30001), nil, true)

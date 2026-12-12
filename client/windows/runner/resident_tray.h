@@ -23,7 +23,7 @@ class ResidentTray {
     icon_.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     icon_.hIcon = LoadIconW(GetModuleHandleW(nullptr),
                             MAKEINTRESOURCEW(IDI_APP_ICON));
-    wcscpy_s(icon_.szTip, L"Procs");
+    wcscpy_s(icon_.szTip, L"FlowLens");
     taskbar_created_ = RegisterWindowMessageW(L"TaskbarCreated");
     Add();
     NotifyUnicastIpAddressChange(AF_UNSPEC, AddressChanged, hwnd, FALSE,
@@ -31,6 +31,7 @@ class ResidentTray {
   }
 
   ~ResidentTray() {
+    Shortcut(false);
     if (notification_) CancelMibChangeNotify2(notification_);
     if (installed_) Shell_NotifyIconW(NIM_DELETE, &icon_);
   }
@@ -41,10 +42,26 @@ class ResidentTray {
     return installed_;
   }
 
+  bool Shortcut(bool enabled) {
+    if (shortcut_ == enabled) return true;
+    if (enabled) {
+      if (!RegisterHotKey(icon_.hWnd, kShortcut, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'K')) return false;
+    } else if (!UnregisterHotKey(icon_.hWnd, kShortcut)) {
+      return false;
+    }
+    shortcut_ = enabled;
+    return true;
+  }
+
   void ApproveClose() { closing_ = true; }
 
   bool Handle(UINT msg, WPARAM wp, LPARAM lp) {
     if (closing_) return false;
+    if (msg == WM_HOTKEY && wp == kShortcut && shortcut_) {
+      Focus();
+      channel_.InvokeMethod("quickShortcut", nullptr);
+      return true;
+    }
     if (msg == WM_CLOSE) {
       if (hide_ && installed_) {
         ShowWindow(icon_.hWnd, SW_HIDE);
@@ -104,6 +121,8 @@ class ResidentTray {
   POINT point_{};
   HANDLE notification_ = nullptr;
   UINT taskbar_created_ = 0;
+  static constexpr int kShortcut = 301;
+  bool shortcut_ = false;
   bool hide_ = false;
   bool installed_ = false;
   bool closing_ = false;

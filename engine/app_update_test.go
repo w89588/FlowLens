@@ -26,9 +26,9 @@ func releaseFixture(tag string, names ...string) []byte {
 
 func TestAppUpdateMetadata(t *testing.T) {
 	version := "0.10.0"
-	win := "Procs-" + version + "-windows-x64-setup.exe"
-	apk := "Procs-" + version + "-android-arm64.apk"
-	testAPK := "Procs-" + version + "-android-arm64-test.apk"
+	win := "FlowLens-" + version + "-windows-x64-setup.exe"
+	apk := "FlowLens-" + version + "-android-arm64.apk"
+	testAPK := "FlowLens-" + version + "-android-arm64-test.apk"
 	current := appUpdateStatus{Target: "windows-x64", Current: "0.9.9"}
 	body := releaseFixture("v"+version, testAPK, win, apk)
 	hit, err := parseAppRelease(body, current)
@@ -86,7 +86,7 @@ func TestAppUpdateLocalOnlyAndExplicit(t *testing.T) {
 			t.Fatalf("unexpected response %d: %s", r.Code, r.Body.String())
 		}
 	}
-	st := appUpdateStatus{Target: "windows-x64", Stage: "ready", SHA256: strings.Repeat("af", 32), Name: "Procs-1.0.0-windows-x64-setup.exe"}
+	st := appUpdateStatus{Target: "windows-x64", Stage: "ready", SHA256: strings.Repeat("af", 32), Name: "FlowLens-1.0.0-windows-x64-setup.exe"}
 	e.appUpdates.status = st
 	if _, err := e.runUpdate(context.Background(), "install", false, true, st.SHA256); err == nil {
 		t.Fatal("allowed unsigned executable")
@@ -103,7 +103,7 @@ func TestAppUpdateRejectsBadDownloads(t *testing.T) {
 	home := t.TempDir()
 	payload := []byte("not an installer")
 	hash := sha256.Sum256(payload)
-	st := appUpdateStatus{Name: "Procs-0.9.0-windows-x64-setup.exe", Size: int64(len(payload)), SHA256: hex.EncodeToString(hash[:]), assetID: 23}
+	st := appUpdateStatus{Name: "FlowLens-0.9.0-windows-x64-setup.exe", Size: int64(len(payload)), SHA256: hex.EncodeToString(hash[:]), assetID: 23}
 	for _, data := range [][]byte{nil, []byte("short"), bytes.Repeat([]byte("x"), len(payload)), append(bytes.Clone(payload), 0), payload} {
 		read := func(_ context.Context, private bool, id int64, out io.Writer) error {
 			if private || id != st.assetID {

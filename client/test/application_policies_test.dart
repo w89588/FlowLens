@@ -94,7 +94,7 @@ Future<_Apps> _open(
   addTearDown(t.view.resetDevicePixelRatio);
   final g = _Apps();
   addTearDown(g.close);
-  await t.pumpWidget(ProcsApp(gateway: g, captureOnly: capture));
+  await t.pumpWidget(FlowLensApp(gateway: g, captureOnly: capture));
   await t.pumpAndSettle();
   return g;
 }

@@ -203,3 +203,77 @@ func TestResidentPortError(t *testing.T) {
 		t.Fatal("resolved issue still displayed")
 	}
 }
+
+func TestResidentRestorePriorProxyBeforeUnreadableProfile(t *testing.T) {
+	e, proxy, old := fakeWindowsEngine(t)
+	if err := e.setSystem(true); err != nil {
+		t.Fatal(err)
+	}
+	next := &Engine{home: e.home, platform: platformState{proxy: proxy}}
+	if err := os.WriteFile(filepath.Join(e.home, "routing.json"), []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	next.restorePriorProxy()
+	if _, err := next.loadRouting(); err == nil {
+		t.Fatal("fixture should fail startup")
+	}
+	if !reflect.DeepEqual(proxy.state, old) || next.listener != nil || next.platform.system || next.resident.recovery {
+		t.Fatal("early recovery depended on a readable profile")
+	}
+}
+
+func TestResidentMalformedRecordQuarantine(t *testing.T) {
+	for _, caseName := range []string{"disabled", "PAC", "local", "foreign", "unreadable"} {
+		t.Run(caseName, func(t *testing.T) {
+			e, f, _ := fakeWindowsEngine(t)
+			e.listener = nil
+			e.proxyPort.Store(0)
+			e.resident.prefs = residentPrefs{Remember: true, Running: true, Entry: "system"}
+			path := filepath.Join(e.home, savedProxyFile)
+			if err := os.WriteFile(path, []byte("broken"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if caseName != "PAC" {
+				f.state.Values["AutoConfigURL"] = nil
+			}
+			switch caseName {
+			case "local":
+				f.state = proxyClaim(17891)
+			case "foreign":
+				f.state = proxyClaim(3128)
+			case "unreadable":
+				f.unreadable = true
+			}
+			e.restorePriorProxy()
+			if caseName != "disabled" {
+				if !e.resident.recovery || e.resident.quarantined || len(f.writes) != 0 {
+					t.Fatal("unchecked record was discarded")
+				}
+				if _, err := os.Stat(path); err != nil {
+					t.Fatal(err)
+				}
+				f.unreadable = false
+				f.state.Values["AutoConfigURL"] = nil
+				off := uint64(0)
+				f.state.Enabled = &off
+				if err := e.retryResident(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.recoverNetwork()
+			if !e.resident.quarantined || e.resident.recovery || e.resident.prefs.Running || len(f.writes) != 0 {
+				t.Fatal("unwanted system mutation or startup")
+			}
+			files, err := filepath.Glob(path + ".damaged-*")
+			if err != nil || len(files) != 1 {
+				t.Fatal("lost original journal", files, err)
+			}
+			if b, err := os.ReadFile(files[0]); err != nil || string(b) != "broken" {
+				t.Fatal("journal overwritten")
+			}
+			if err = e.setSystem(false); err != nil {
+				t.Fatal("quit would still fail", err)
+			}
+		})
+	}
+}

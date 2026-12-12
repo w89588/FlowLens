@@ -93,12 +93,11 @@ func runElevated(dir, action string) error {
 		return errors.New("无法获取服务管理程序状态，请刷新检查")
 	}
 	defer windows.CloseHandle(info.process)
-	wait, err := windows.WaitForSingleObject(info.process, 65_000)
+	// The API response has a separate deadline. Never drop the process handle
+	// and unlock TUN while the elevated operation can still change the service.
+	wait, err := windows.WaitForSingleObject(info.process, windows.INFINITE)
 	if err != nil {
 		return errors.New("等待 TUN 服务管理程序失败，请刷新检查")
-	}
-	if wait == uint32(windows.WAIT_TIMEOUT) {
-		return errTimeout
 	}
 	if wait != windows.WAIT_OBJECT_0 {
 		return errors.New("服务管理程序未正常返回，请刷新检查")

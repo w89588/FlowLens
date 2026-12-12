@@ -41,6 +41,7 @@ extension _MihomoView on _Desk {
     delays: speeds,
     draft: mihomoDraft,
     revision: status['libraryRevision'],
+    trialDeadline: status['trialUntil'] ?? 0,
     notice: status['subscriptionNotice'],
     confirm: confirm,
     notify: notify,
@@ -57,6 +58,7 @@ extension _MihomoView on _Desk {
 
 // Keep unsaved work within this workbench, independently of periodic status polls.
 class _MihomoDraft {
+  Json? trial;
   Json? base;
   // Re-running the guide can replace its own untouched draft, never a group
   // imported from a subscription, applied earlier or edited by hand.
@@ -76,6 +78,7 @@ class _MihomoDraft {
     'dns': {...?(base?['dns'] as Json?), ...?(changes['dns'] as Json?)},
   };
   void replace(Json latest) {
+    trial = null;
     base = latest;
     changes.clear();
     quickGroup = null;
@@ -127,6 +130,7 @@ class _Mihomo extends StatefulWidget {
   const _Mihomo({
     required this.gateway,
     this.revision,
+    required this.trialDeadline,
     this.notice,
     required this.delays,
     required this.draft,
@@ -139,6 +143,7 @@ class _Mihomo extends StatefulWidget {
   });
   final Gateway gateway;
   final String? revision;
+  final int trialDeadline;
   final Json? notice;
   final Map<String, int> delays;
   final _MihomoDraft draft;
@@ -154,7 +159,8 @@ class _Mihomo extends StatefulWidget {
 
 class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
   _MihomoDraft get draft => widget.draft;
-  Json get cfg => draft.values;
+  Json get cfg => draft.trial ?? draft.values;
+  int get trialDeadline => cfg['trialUntil'] ?? 0;
   List<Json> get groups => _maps(cfg[_miGroups]);
   List<Json> get proxies => [...localNodes, ..._maps(cfg['proxies'])];
   List<Json> get providers => [
@@ -211,12 +217,15 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
   @override
   void didUpdateWidget(covariant _Mihomo oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.revision != null && loadedRevision != widget.revision && !busy) {
+    if (!busy &&
+        ((widget.revision != null && loadedRevision != widget.revision) ||
+            oldWidget.trialDeadline != widget.trialDeadline)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted &&
             !busy &&
             ModalRoute.isCurrentOf(context) != false &&
-            loadedRevision != widget.revision) {
+            (loadedRevision != widget.revision ||
+                trialDeadline != widget.trialDeadline)) {
           unawaited(reload());
         }
       });
@@ -305,13 +314,24 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
       loadedRevision = previousRevision;
       return;
     }
+    syncActive(latest, discard: discard);
+  });
+
+  void syncActive(Json latest, {bool discard = false}) {
+    if ((latest['trialUntil'] ?? 0) > 0) {
+      draft.trial = latest;
+      draft.base ??= latest;
+      return;
+    }
+    draft.trial = null;
     if (draft.dirty && !discard) {
       conflict = draft.base?['revision'] != latest['revision'];
       return;
     }
     draft.replace(latest);
     conflict = false;
-  });
+  }
+
   Future<void> discard() async {
     if (draft.dirty &&
         !await widget.confirm('放弃未应用的修改？', '重新载入当前配置，已应用的设置不受影响。', '重新载入')) {
@@ -407,7 +427,8 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
         final pad = narrow ? 12.0 : 22.0;
         return Column(
           children: [
-            if (busy) const LinearProgressIndicator(minHeight: 2),
+            if (busy && ModalRoute.isCurrentOf(context) != false)
+              const LinearProgressIndicator(minHeight: 2),
             if (ready)
               Material(
                 color: side,
@@ -436,7 +457,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                   title: Text(message, style: const TextStyle(fontSize: 13)),
                   dense: true,
                   trailing: const Icon(Icons.chevron_right, size: 19),
-                  onTap: busy ? null : openLibrary,
+                  onTap: busy || trialDeadline > 0 ? null : openLibrary,
                 ),
               ),
             if (conflict || issue.isNotEmpty)
@@ -483,7 +504,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
               ),
             Expanded(
               child: AbsorbPointer(
-                absorbing: busy,
+                absorbing: busy || trialDeadline > 0,
                 child: !ready
                     ? (busy
                           ? const Center(child: CircularProgressIndicator())
@@ -516,7 +537,14 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                       ),
               ),
             ),
-            if (ready) ...[
+            if (ready && trialDeadline > 0)
+              _TrialBar(
+                deadline: trialDeadline,
+                busy: busy,
+                finish: finishTrial,
+                expired: reload,
+              )
+            else if (ready) ...[
               divider,
               Container(
                 color: side,
@@ -566,6 +594,18 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                           : () => submit(preview: true),
                       child: const Text('预检'),
                     ),
+                    if (draft.dirty)
+                      if (narrow)
+                        IconButton(
+                          tooltip: '限时试运行',
+                          onPressed: busy || conflict ? null : tryDraft,
+                          icon: const Icon(Icons.timer_outlined, size: 18),
+                        )
+                      else
+                        TextButton(
+                          onPressed: busy || conflict ? null : tryDraft,
+                          child: const Text('试运行'),
+                        ),
                     FilledButton(
                       onPressed: busy || conflict || !draft.dirty
                           ? null
@@ -659,7 +699,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
       for (final p in providers) p['name'],
       for (final g in _maps(draft.base?[_miGroups])) g['name'],
     };
-    const prefix = 'Procs 快速策略';
+    const prefix = 'FlowLens 快速策略';
     String name = prefix;
     if (previous >= 0) {
       name = groups[previous]['name'];
@@ -908,6 +948,23 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                     label: const Text('分流模拟'),
                   ),
                   ...sourceActions(),
+                  TextButton.icon(
+                    onPressed: setupGuide,
+                    icon: const Icon(Icons.explore_outlined, size: 17),
+                    label: const Text('配置向导'),
+                  ),
+                  if (draft.dirty)
+                    TextButton.icon(
+                      onPressed: compareExits,
+                      icon: const Icon(Icons.compare_arrows, size: 17),
+                      label: const Text('出口对比'),
+                    ),
+                  if (cfg['undo'] is Json)
+                    TextButton.icon(
+                      onPressed: undoProfile,
+                      icon: const Icon(Icons.restore, size: 17),
+                      label: const Text('回退上一版'),
+                    ),
                 ],
               ),
               if (subscribed) ...[
@@ -954,6 +1011,10 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                     Text(
                       '本地覆盖 · ${overrides.map(_miName).join('、')}',
                       style: compact,
+                    ),
+                    TextButton(
+                      onPressed: restoreSelected,
+                      child: const Text('按项还原'),
                     ),
                     TextButton(
                       onPressed: () => submit(reset: true),
@@ -1492,6 +1553,11 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
           Wrap(
             spacing: 4,
             children: [
+              TextButton.icon(
+                onPressed: conflict ? null : openRuleBoard,
+                icon: const Icon(Icons.reorder),
+                label: const Text('规则编排'),
+              ),
               TextButton.icon(
                 onPressed: manageSets,
                 icon: const Icon(Icons.library_books_outlined, size: 17),

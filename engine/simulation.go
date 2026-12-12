@@ -181,6 +181,10 @@ func (g *sampleGuard) wrap(rule C.Rule, line string) (C.Rule, error) {
 // lookup, dial or proxy test. Only an already loaded and unchanged rule set
 // may participate, because Mihomo resolves rule providers via the live tunnel.
 func (e *Engine) simulate(cfg *config.Config, s routeSample, raw, active *config.RawConfig) (result map[string]any, err error) {
+	return e.simulateSelection(cfg, s, raw, active, e.profile.Selections)
+}
+
+func (e *Engine) simulateSelection(cfg *config.Config, s routeSample, raw, active *config.RawConfig, selected map[string]string) (result map[string]any, err error) {
 	defer func() {
 		if recover() != nil {
 			result = nil
@@ -191,7 +195,7 @@ func (e *Engine) simulate(cfg *config.Config, s routeSample, raw, active *config
 	if err != nil {
 		return nil, err
 	}
-	for group, name := range e.profile.Selections {
+	for group, name := range selected {
 		if g := cfg.Proxies[group]; g != nil {
 			if set, ok := g.Adapter().(interface{ Set(string) error }); ok {
 				_ = set.Set(name)

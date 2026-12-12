@@ -155,7 +155,7 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
                 ),
             ],
           ),
-        const Text('回退会停用自动更新。切换版本需完全退出并重新打开 Procs。', style: compact),
+        const Text('回退会停用自动更新。切换版本需完全退出并重新打开 FlowLens。', style: compact),
       ],
       if (checking) const LinearProgressIndicator(),
       if (geoError.isNotEmpty) ...[

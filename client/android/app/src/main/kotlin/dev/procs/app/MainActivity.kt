@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.content.pm.PackageManager
@@ -43,12 +44,11 @@ class MainActivity : FlutterActivity() {
                     if (call.arguments==false) {
                         waiting?.success(false)
                         waiting=null
-                        startService(Intent(this,TunnelService::class.java).setAction(TunnelService.STOP))
-                        result.success(false)
+                        requestTunnel(false,result)
                     } else if(waiting!=null) result.error("vpn","正在等待授权",null)
                     else {
                         val consent = VpnService.prepare(this)
-                        if (consent==null) begin(result)
+                        if (consent==null) requestTunnel(true,result)
                         else { waiting=result;startActivityForResult(consent,37) }
                     }
                 }
@@ -72,7 +72,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "openReleasePage" -> runCatching {
-                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/w89588/procs/releases/latest")))
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/w89588/FlowLens/releases/latest")))
                     result.success(null)
                 }.onFailure { result.error("page", "无法打开浏览器", null) }
                 "installUpdate" -> installUpdate(call.argument<String>("path").orEmpty(), result)
@@ -81,13 +81,27 @@ class MainActivity : FlutterActivity() {
                     val name = call.argument<String>("name")!!
                     val meta = android.content.ContentValues().apply {
                         put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,name)
-                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, when {name.endsWith(".crt") -> "application/x-x509-ca-cert"; name.endsWith(".procs") -> "application/octet-stream"; else -> "application/json"})
+                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, when {name.endsWith(".crt") -> "application/x-x509-ca-cert"; name.endsWith(".flowlens") || name.endsWith(".procs") -> "application/octet-stream"; else -> "application/json"})
                     }
-                    try {
-                        val uri=contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,meta) ?: error("无法创建文件")
-                        contentResolver.openOutputStream(uri)!!.use{it.write(bytes)}
-                        result.success("下载/$name")
-                    } catch(e:Exception){result.error("save",e.message,null)}
+                    meta.put(android.provider.MediaStore.MediaColumns.IS_PENDING,1)
+                    exports.execute {
+                        runCatching {
+                            val uri=contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,meta)
+                                ?: error("无法创建文件")
+                            try {
+                                val stream=contentResolver.openOutputStream(uri) ?: error("无法写入文件")
+                                stream.use { it.write(bytes) }
+                                val done = android.content.ContentValues().apply {
+                                    put(android.provider.MediaStore.MediaColumns.IS_PENDING,0)
+                                }
+                                check(contentResolver.update(uri,done,null,null)>0)
+                            } catch(e:Exception) {
+                                runCatching { contentResolver.delete(uri,null,null) }
+                                throw e
+                            } finally { bytes.fill(0) }
+                        }.onSuccess { runOnUiThread { result.success("下载/$name") } }
+                         .onFailure { runOnUiThread { result.error("save","导出失败，请检查剩余空间和下载目录",null) } }
+                    }
                 }
                 else -> result.notImplemented()
             }
@@ -97,11 +111,38 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         UnderlayWatch.resume()
     }
-    private fun begin(r:MethodChannel.Result) {
+    companion object {
+        private val exports=java.util.concurrent.Executors.newSingleThreadExecutor()
+    }
+    private fun requestTunnel(on:Boolean,r:MethodChannel.Result) {
+        val main=android.os.Handler(android.os.Looper.getMainLooper())
+        var completed=false
+        val timeout=Runnable {
+            if(!completed){
+                completed=true
+                r.error("vpn","VPN 操作尚未确认，请以网络入口实际状态为准",null)
+            }
+        }
+        val reply=object:android.os.ResultReceiver(main) {
+            override fun onReceiveResult(code:Int, data:android.os.Bundle?) {
+                if(completed)return
+                completed=true
+                main.removeCallbacks(timeout)
+                if(code==Activity.RESULT_OK)r.success(on)
+                else r.error("vpn","VPN 未能切换，请检查系统授权和网络入口",null)
+            }
+        }
         try {
-            startForegroundService(Intent(this,TunnelService::class.java).setAction(TunnelService.START))
-            r.success(true)
-        } catch(e:Exception) {r.error("vpn",e.message,null)}
+            val request=Intent(this,TunnelService::class.java)
+                .setAction(if(on) TunnelService.START else TunnelService.STOP)
+                .putExtra(TunnelService.REPLY,reply)
+            main.postDelayed(timeout,30000)
+            check((if(on)startForegroundService(request) else startService(request))!=null)
+        } catch(e:Exception) {
+            completed=true
+            main.removeCallbacks(timeout)
+            r.error("vpn","系统未能启动 VPN 服务，请检查权限",null)
+        }
     }
     override fun onActivityResult(code:Int,status:Int,data:Intent?) {
         super.onActivityResult(code,status,data)
@@ -154,7 +195,7 @@ class MainActivity : FlutterActivity() {
         if(code==37) {
             val reply=waiting?:return
             waiting=null
-            if(status==Activity.RESULT_OK) begin(reply) else reply.error("vpn","VPN 未授权",null)
+            if(status==Activity.RESULT_OK) requestTunnel(true,reply) else reply.error("vpn","VPN 未授权",null)
         }
     }
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,results:IntArray) {
@@ -164,6 +205,34 @@ class MainActivity : FlutterActivity() {
 }
 
 class Owners(private val context:Context):Owner{
+    // Take a fresh snapshot on selection and again on bind. The active network
+    // may be cellular or a VPN even when a local Wi-Fi connection is available.
+    @Suppress("DEPRECATION")
+    override fun localIPs(lanOnly: Boolean): String = try {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val networks = listOfNotNull(cm.activeNetwork) + cm.allNetworks
+        networks.distinct().flatMap { network ->
+            if (lanOnly) {
+                val caps = cm.getNetworkCapabilities(network) ?: return@flatMap emptyList()
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                    !(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                      caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) {
+                    return@flatMap emptyList()
+                }
+            }
+            cm.getLinkProperties(network)?.linkAddresses.orEmpty().mapNotNull { link ->
+                val ip = link.address
+                if (lanOnly && (ip !is java.net.Inet4Address || !ip.isSiteLocalAddress)) null
+                else ip.hostAddress?.substringBefore('%')
+            }
+        }.distinct().joinToString(" ")
+    } catch (_: SecurityException) {
+        "denied"
+    } catch (_: RuntimeException) {
+        "unavailable"
+    }
+
     @Synchronized
     override fun protect(data:ByteArray,seal:Boolean):ByteArray {
         val alias="dev.procs.app.settings.v1"

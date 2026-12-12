@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/dlclark/regexp2"
+	"github.com/metacubex/mihomo/common/orderedmap"
+	"github.com/metacubex/mihomo/common/utils"
 	"github.com/metacubex/mihomo/config"
 	RC "github.com/metacubex/mihomo/rules/common"
 )
@@ -131,7 +133,7 @@ func editGroups(value, current, old any, secrets map[string]string) ([]any, erro
 	return result, nil
 }
 
-func applyGroups(raw *config.RawConfig, value any) error {
+func applyGroups(raw *config.RawConfig, value any, localRules bool) error {
 	groups, ok := value.([]any)
 	if !ok {
 		return errors.New("proxy-groups 覆盖数据无效")
@@ -173,15 +175,19 @@ func applyGroups(raw *config.RawConfig, value any) error {
 		raw.ProxyGroup = append(raw.ProxyGroup, group)
 	}
 	if len(renamed) > 0 {
+		// Source references and draft references have different identities.
+		// A visible name in a supplied draft already denotes its final group.
+		unresolved := maps.Clone(renamed)
 		for _, g := range raw.ProxyGroup {
+			delete(unresolved, str(g["name"]))
+		}
+		for i, g := range raw.ProxyGroup {
+			aliases := renamed
+			if _, local := groups[i].(map[string]any)["proxies"]; local {
+				aliases = unresolved
+			}
 			if names, ok := stringList(g["proxies"]); ok {
-				names = slices.Clone(names)
-				for i, name := range names {
-					if newName, ok := renamed[name]; ok {
-						names[i] = newName
-					}
-				}
-				g["proxies"] = names
+				g["proxies"] = renamedMembers(names, aliases)
 			}
 		}
 		for _, p := range raw.Proxy {
@@ -196,12 +202,107 @@ func applyGroups(raw *config.RawConfig, value any) error {
 				}
 			}
 		}
-		renameRuleTargets(raw.Rule, renamed)
+		renameDNSOutbound(&raw.DNS, renamed)
+		if localRules {
+			renameRuleTargets(raw.Rule, unresolved)
+		} else {
+			renameRuleTargets(raw.Rule, renamed)
+		}
 		for _, rules := range raw.SubRules {
 			renameRuleTargets(rules, renamed)
 		}
 	}
 	return nil
+}
+
+func renamedMembers(names []string, m map[string]string) []string {
+	out := slices.Clone(names)
+	for i, key := range out {
+		if v := m[key]; v != "" {
+			out[i] = v
+		}
+	}
+	return out
+}
+
+func renameDNSServers(values []string, m map[string]string) []string {
+	if len(m) == 0 {
+		return values
+	}
+	out := slices.Clone(values)
+	for i, s := range out {
+		prefix, fragment, ok := strings.Cut(s, "#")
+		if !ok {
+			continue
+		}
+		params := strings.Split(fragment, "&")
+		for j, s := range params {
+			if strings.Contains(s, "=") {
+				continue
+			}
+			key, err := url.PathUnescape(s)
+			if v := m[key]; err == nil && v != "" {
+				params[j] = url.PathEscape(v)
+			}
+		}
+		out[i] = prefix + "#" + strings.Join(params, "&")
+	}
+	return out
+}
+
+func renameDNSOutbound(d *config.RawDNS, m map[string]string) {
+	for _, field := range []*[]string{&d.NameServer, &d.Fallback, &d.ProxyServerNameserver, &d.DefaultNameserver, &d.DirectNameServer} {
+		*field = renameDNSServers(*field, m)
+	}
+	for _, policy := range []*orderedmap.OrderedMap[string, any]{d.NameServerPolicy, d.ProxyServerNameserverPolicy} {
+		if policy == nil {
+			continue
+		}
+		for pair := policy.Oldest(); pair != nil; pair = pair.Next() {
+			if values, err := utils.ToStringSlice(pair.Value); err == nil {
+				pair.Value = renameDNSServers(values, m)
+			}
+		}
+	}
+}
+
+func groupRenames(rows any, reverse bool) map[string]string {
+	out := map[string]string{}
+	list, _ := rows.([]any)
+	for _, item := range list {
+		row, _ := item.(map[string]any)
+		a, b := str(row["originalName"]), str(row["name"])
+		if reverse {
+			a, b = b, a
+		}
+		if a != "" && b != "" && a != b {
+			out[a] = b
+		}
+	}
+	return out
+}
+
+func migrateSelections(old, renamed map[string]string) map[string]string {
+	if len(renamed) == 0 || len(old) == 0 {
+		return old
+	}
+	out := map[string]string{}
+	replaced := map[string]bool{}
+	for _, v := range renamed {
+		replaced[v] = true
+	}
+	for k, v := range old {
+		if next := renamed[k]; next != "" {
+			k = next
+		} else if replaced[k] {
+			continue
+		}
+		if next := renamed[v]; next != "" {
+			v = next
+		}
+		out[k] = v
+	}
+	return out
 }
 
 // Only change the policy column. Regex and logical payloads can contain commas;

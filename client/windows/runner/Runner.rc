@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "dev.procs" "\0"
-            VALUE "FileDescription", "Procs" "\0"
+            VALUE "CompanyName", "FlowLens" "\0"
+            VALUE "FileDescription", "FlowLens" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "Procs" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 dev.procs. All rights reserved." "\0"
-            VALUE "OriginalFilename", "procs.exe" "\0"
-            VALUE "ProductName", "Procs" "\0"
+            VALUE "InternalName", "FlowLens" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 FlowLens. All rights reserved." "\0"
+            VALUE "OriginalFilename", "FlowLens.exe" "\0"
+            VALUE "ProductName", "FlowLens" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -92,7 +91,7 @@ func registrationStatus(reg registration, dir, owner string) Status {
 func inspect() (string, Status) {
 	dir, err := trustedDirectory(clientBinary)
 	if err != nil {
-		msg := "无法验证受保护的运行目录，请使用安装程序修复 Procs。"
+		msg := "无法验证受保护的运行目录，请使用安装程序修复 FlowLens。"
 		if errors.Is(err, errPortable) || errors.Is(err, errUnsafe) || errors.Is(err, errDigest) || errors.Is(err, errInstall) {
 			msg = err.Error()
 		}
@@ -150,21 +149,10 @@ func Request(action string) error {
 	if !requestMu.TryLock() {
 		return errBusy
 	}
-	// ShellExecuteEx can wait for the user's UAC response synchronously.
-	// Keep the gate until it actually returns, even after a caller timeout.
-	done := make(chan error, 1)
-	go func() {
-		defer requestMu.Unlock()
-		done <- requestService(action, inspect, runElevated)
-	}()
-	timer := time.NewTimer(100 * time.Second)
-	defer timer.Stop()
-	select {
-	case err := <-done:
-		return err
-	case <-timer.C:
-		return errTimeout
-	}
+	// The HTTP caller times out independently. Keep this guard until the
+	// actual UAC prompt and elevated process have both finished.
+	defer requestMu.Unlock()
+	return requestService(action, inspect, runElevated)
 }
 
 func requestService(action string, check func() (string, Status), launch func(string, string) error) error {
