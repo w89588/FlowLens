@@ -1,5 +1,6 @@
 * text=auto
-*.patch text eol=lf
+# Unified diff context starts with a space. scripts/dependencies.ps1 validates actual additions.
+*.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
 *.go text eol=lf
 *.dart text eol=lf
 *.kt text eol=lf

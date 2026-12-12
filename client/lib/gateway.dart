@@ -113,6 +113,24 @@ class Gateway {
     if (usbPort != null) url = url.replace(host: '127.0.0.1', port: usbPort);
     return Gateway(url, token, pin: hash);
   }
+  Stream<Json> liveEvents() async* {
+    final req = await client.getUrl(base.resolve('/procs/changes'));
+    req.followRedirects = false;
+    req.headers.set('Authorization', 'Bearer $token');
+    final res = await req.close().timeout(const Duration(seconds: 10));
+    if (res.statusCode != 200) {
+      await res.drain();
+      throw HttpException('订阅失败');
+    }
+    await for (final line
+        in res
+            .timeout(const Duration(seconds: 25))
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())) {
+      yield jsonDecode(line) as Json;
+    }
+  }
+
   Future<Uint8List> bytes(
     String path, {
     String method = 'GET',
@@ -283,6 +301,27 @@ class Gateway {
         : await bytes('/api/certificate/ca');
     final name =
         'Procs-${DateTime.now().millisecondsSinceEpoch}.${har ? 'har' : 'crt'}';
+    return saveDownload(name, out);
+  }
+
+  Future<Uint8List?> openBackup() async {
+    _requireLocal();
+    if (Platform.isAndroid) {
+      return platform.invokeMethod<Uint8List>('openBackup');
+    }
+    final path = await platform.invokeMethod<String>('openBackup');
+    if (path == null) return null;
+    final file = File(path);
+    if (await file.length() > 64 * 1024 * 1024) {
+      throw const FormatException('备份超过 64 MiB');
+    }
+    return file.readAsBytes();
+  }
+
+  Future<String> saveDownload(String name, Uint8List out) async {
+    if (!RegExp(r'^[a-zA-Z0-9_.-]+$').hasMatch(name) || name.startsWith('.')) {
+      throw const FormatException('文件名无效');
+    }
     if (Platform.isAndroid) {
       return (await platform.invokeMethod<String>('save', {
         'name': name,

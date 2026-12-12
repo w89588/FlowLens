@@ -16,7 +16,20 @@ part 'tools.dart';
 part 'devices.dart';
 part 'https.dart';
 part 'mihomo.dart';
+part 'mihomo_nodes.dart';
+part 'mihomo_routing.dart';
+part 'mihomo_dns.dart';
+part 'library.dart';
+part 'network_options.dart';
+part 'diagnostic_report.dart';
+part 'app_update.dart';
+part 'changes.dart';
+part 'route_details.dart';
+part 'maintenance.dart';
+part 'node_tests.dart';
+part 'resident.dart';
 part 'capture_panel.dart';
+part 'capture_workspace.dart';
 part 'windows.dart';
 
 const ink = Color(0xff111822),
@@ -157,6 +170,7 @@ class _Desk extends State<Workbench> {
   final scaffold = GlobalKey<ScaffoldState>();
   Gateway? local, device;
   final captureWindow = _CaptureWindow();
+  final resident = _Resident();
   StreamSubscription<String>? parentMessages;
   Gateway get api => device ?? local!;
   bool get remote => device != null;
@@ -173,6 +187,9 @@ class _Desk extends State<Workbench> {
   List<Json> rows = [], routes = [], items = [], paused = [];
   Map<String, Json> routeByFlow = {};
   final Map<String, int> speeds = {};
+  final batch = _BatchTest();
+  final workspace = _CaptureWorkspace();
+  final feed = _LiveChanges();
   final Set<String> stars = {};
   bool get wide => MediaQuery.sizeOf(context).width >= 1100;
   bool get mobile => MediaQuery.sizeOf(context).width < 750;
@@ -195,6 +212,8 @@ class _Desk extends State<Workbench> {
       }
       if (remote) view = 1;
       await refresh();
+      if (!mounted) return;
+      initResident();
       timer = Timer.periodic(
         const Duration(milliseconds: 1500),
         (_) => refresh(),
@@ -207,7 +226,10 @@ class _Desk extends State<Workbench> {
 
   @override
   void dispose() {
+    feed.stop();
+    batch.cancel();
     timer?.cancel();
+    disposeResident();
     unawaited(parentMessages?.cancel());
     unawaited(captureWindow.close());
     filter.dispose();
@@ -255,6 +277,8 @@ class _Desk extends State<Workbench> {
         await api.post(path, value);
       });
   void resetView() {
+    workspace.reset();
+    feed.snapshot = null;
     rows = [];
     detail = {};
     app = '';
@@ -297,7 +321,7 @@ class _Desk extends State<Workbench> {
           : <Json>[];
       List<Json>? history, data, resources;
       Json? groups;
-      if (page == 0) {
+      if (page == 0 && (force || feed.reconcile)) {
         history = await g.list('/procs/history');
         if (view == 0) {
           data = history;
@@ -349,7 +373,7 @@ class _Desk extends State<Workbench> {
         if (history != null) {
           routes = history;
           routeByFlow = {
-            for (final r in routes)
+            for (final r in routes.reversed)
               if (r['flow'] != null) r['flow']: r,
           };
         }
@@ -359,11 +383,23 @@ class _Desk extends State<Workbench> {
         }
         if (data != null) {
           rows = data;
+          feed.snapshot = DateTime.now();
+        }
+        if (page == 0) {
           syncFilter(nextPolicy);
+          if (history != null && view == 0 && viewID.isNotEmpty) {
+            final fresh = _visibleRow(viewID);
+            if (fresh != null) {
+              detail = fresh;
+              detailsVersion.value++;
+            }
+          }
         }
         if (resources != null) items = resources;
         if (groups != null) nodes = groups;
       });
+      syncResident();
+      connectChanges();
     } catch (e) {
       if (mounted && key == generation) {
         setState(() {
@@ -571,6 +607,8 @@ class _Desk extends State<Workbench> {
               child: Column(
                 children: [
                   header(),
+                  if (Platform.isWindows && !widget.captureOnly)
+                    residentBanner(),
                   divider,
                   if (working) const LinearProgressIndicator(minHeight: 2),
                   if (warning.isNotEmpty)

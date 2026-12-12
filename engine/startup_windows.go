@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/mintfog/sniffy/procs/internal/winservice"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -77,7 +78,7 @@ func updateStartupValue(k startupStore, cmd string, enabled bool) error {
 
 func checkTunAccess() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
-		return errors.New("TUN 需要管理员权限。请以管理员身份重新打开 Procs，或使用系统代理。")
+		return winservice.CheckAvailable()
 	}
 	return nil
 }

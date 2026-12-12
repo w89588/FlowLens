@@ -18,6 +18,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (!singleton || GetLastError() == ERROR_ALREADY_EXISTS) {
     if (HWND existing = FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", title)) {
       if (IsIconic(existing)) ShowWindow(existing, SW_RESTORE);
+      ShowWindow(existing, SW_SHOW);
       SetForegroundWindow(existing);
     }
     if (singleton) CloseHandle(singleton);

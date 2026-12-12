@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dlclark/regexp2"
 	"github.com/metacubex/mihomo/config"
 	RC "github.com/metacubex/mihomo/rules/common"
 )
@@ -105,9 +106,21 @@ func editGroups(value, current, old any, secrets map[string]string) ([]any, erro
 				if _, ok := x.(bool); !ok {
 					return nil, fmt.Errorf("proxy-groups[%d] 自动来源设置应为开关", i)
 				}
-			case "filter":
-				// Preserve subscription filters verbatim.
-				continue
+			case "filter", "exclude-filter":
+				pattern, ok := x.(string)
+				if !ok || len(pattern) > 2048 || strings.ContainsAny(pattern, "\n\r") {
+					return nil, fmt.Errorf("proxy-groups[%d] 筛选表达式应为单行且不超过 2048 字节", i)
+				}
+				value, err := unmask(pattern, secrets)
+				if err != nil {
+					return nil, err
+				}
+				for _, part := range strings.Split(value, "\x60") {
+					if _, err := regexp2.Compile(part, regexp2.None); err != nil {
+						return nil, fmt.Errorf("proxy-groups[%d] %s 正则表达式无效", i, key)
+					}
+				}
+				x = value
 			default:
 				return nil, fmt.Errorf("proxy-groups[%d] 包含不支持的设置", i)
 			}
@@ -148,7 +161,7 @@ func applyGroups(raw *config.RawConfig, value any) error {
 		for key, x := range patch {
 			switch key {
 			case "originalName":
-			case "name", "type", "proxies", "use", "url", "interval", "strategy", "tolerance", "lazy", "include-all", "include-all-proxies", "include-all-providers":
+			case "name", "type", "proxies", "use", "url", "interval", "strategy", "tolerance", "lazy", "include-all", "include-all-proxies", "include-all-providers", "filter", "exclude-filter":
 				group[key] = x
 			default:
 				return fmt.Errorf("proxy-groups[%d] 无法识别覆盖字段", i)

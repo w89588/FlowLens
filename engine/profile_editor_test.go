@@ -57,6 +57,7 @@ func TestProfileQuickMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	var saved Profile
+ b,err=e.openSettings(b); if err!=nil {t.Fatal(err)}
 	if err = json.Unmarshal(b, &saved); err != nil {
 		t.Fatal(err)
 	}

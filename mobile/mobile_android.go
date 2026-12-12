@@ -10,6 +10,7 @@ import (
 )
 
 type Owner interface {
+	Protect(data []byte, seal bool) ([]byte, error)
 	Resolve(src, dst string, proto int32) string
 }
 
@@ -20,6 +21,7 @@ func Start(base string, owner Owner) (string, error) {
 	lock.Lock()
 	defer lock.Unlock()
 	if core == nil {
+		engine.SettingsCrypt = owner.Protect
 		engine.SetResolver(owner.Resolve)
 		c, err := engine.New(base)
 		if err != nil {
@@ -44,4 +46,13 @@ func Detach() {
 	if core != nil {
 		core.Detach()
 	}
+}
+
+func TunSettings() (string, error) {
+	lock.Lock()
+	defer lock.Unlock()
+	if core == nil {
+		return "", errors.New("内核未启动")
+	}
+	return core.TunSettings()
 }

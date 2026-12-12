@@ -187,6 +187,15 @@ extension _DebugTools on _Desk {
       '/api/plugins',
     ][page];
     return pageBody([
+      if (page == 3 && !remote)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: working ? null : projects,
+            icon: const Icon(Icons.folder_outlined, size: 18),
+            label: const Text('项目与过滤方案'),
+          ),
+        ),
       if (page == 4) ...[
         heading('等待处理  ·  ${paused.length}'),
         for (final b in paused)

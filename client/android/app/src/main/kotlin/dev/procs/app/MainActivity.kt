@@ -54,11 +54,11 @@ class MainActivity : FlutterActivity() {
                     if (der == null) result.error("ca", "缺少当前根证书", null)
                     else DebugRoot.handle(this, der, call.method == "installCA", result)
                 }
-                "openArchive", "openPem" -> {
+                "openArchive", "openPem", "openBackup" -> {
                     if (archive != null) result.error("open","正在选择文件",null)
                     else {
                         archive = result
-                        inputSizeMiB = if (call.method == "openPem") 2 else 20
+                        inputSizeMiB = when(call.method) { "openPem" -> 2; "openBackup" -> 64; else -> 20 }
                         val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = "*/*"
@@ -67,12 +67,17 @@ class MainActivity : FlutterActivity() {
                         catch(e: Exception) { archive=null; result.error("open",e.message,null) }
                     }
                 }
+                "openReleasePage" -> runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/w89588/procs/releases/latest")))
+                    result.success(null)
+                }.onFailure { result.error("page", "无法打开浏览器", null) }
+                "installUpdate" -> installUpdate(call.argument<String>("path").orEmpty(), result)
                 "save" -> {
                     val bytes = call.argument<ByteArray>("data")!!
                     val name = call.argument<String>("name")!!
                     val meta = android.content.ContentValues().apply {
                         put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,name)
-                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, if(name.endsWith(".crt")) "application/x-x509-ca-cert" else "application/json")
+                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, when {name.endsWith(".crt") -> "application/x-x509-ca-cert"; name.endsWith(".procs") -> "application/octet-stream"; else -> "application/json"})
                     }
                     try {
                         val uri=contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,meta) ?: error("无法创建文件")
@@ -128,6 +133,27 @@ class MainActivity : FlutterActivity() {
 }
 
 class Owners(private val context:Context):Owner{
+    @Synchronized
+    override fun protect(data:ByteArray,seal:Boolean):ByteArray {
+        val alias="dev.procs.app.settings.v1"
+        val store=java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val key=store.getKey(alias,null) ?: run {
+            require(seal) { "加密密钥不可用" }
+            val spec=android.security.keystore.KeyGenParameterSpec.Builder(alias,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes("GCM").setEncryptionPaddings("NoPadding").setKeySize(256).build()
+            javax.crypto.KeyGenerator.getInstance("AES","AndroidKeyStore").apply { init(spec) }.generateKey()
+        }
+        val cipher=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        if (seal) {
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,key)
+            check(cipher.iv.size == 12)
+            return cipher.iv + cipher.doFinal(data)
+        }
+        require(data.size >= 28)
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE,key,javax.crypto.spec.GCMParameterSpec(128,data,0,12))
+        return cipher.doFinal(data,12,data.size-12)
+    }
     private fun addr(a:String)=InetSocketAddress(a.substringBeforeLast(':').trim('[',']'),a.substringAfterLast(':').toInt())
     override fun resolve(src:String,dst:String,proto:Int):String=runCatching {
         val uid=context.getSystemService(ConnectivityManager::class.java).getConnectionOwnerUid(proto,addr(src),addr(dst))

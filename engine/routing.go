@@ -51,6 +51,9 @@ func (c Capture) matches(m *C.Metadata) bool {
 }
 
 type Route struct {
+	Host     string   `json:"host,omitempty"`
+	IP       string   `json:"ip,omitempty"`
+	Policy   string   `json:"policy,omitempty"`
 	Protocol string   `json:"protocol"`
 	ID       uint64   `json:"id"`
 	Flow     string   `json:"flow,omitempty"`
@@ -65,6 +68,7 @@ type Route struct {
 	Capture  bool     `json:"capture"`
 }
 type history struct {
+	notify  func(change)
 	mu      sync.Mutex
 	entries []Route
 	next    atomic.Uint64
@@ -77,6 +81,9 @@ func (h *history) add(r Route) {
 		h.entries = append([]Route(nil), h.entries[500:]...)
 	}
 	h.entries = append(h.entries, r)
+	if h.notify != nil {
+		h.notify(change{Kind: "route", Row: r})
+	}
 }
 func (h *history) list(n int) []Route {
 	h.mu.Lock()
@@ -87,7 +94,14 @@ func (h *history) list(n int) []Route {
 	}
 	return out
 }
-func (h *history) clear() { h.mu.Lock(); h.entries = nil; h.mu.Unlock() }
+func (h *history) clear() {
+	h.mu.Lock()
+	h.entries = nil
+	if h.notify != nil {
+		h.notify(change{Kind: "reset"})
+	}
+	h.mu.Unlock()
+}
 
 type endpoint string
 
@@ -109,10 +123,32 @@ type incoming struct {
 func (c incoming) LocalAddr() net.Addr  { return c.dst }
 func (c incoming) RemoteAddr() net.Addr { return c.src }
 
+var privateExpansions = func() map[string]string {
+	result := map[string]string{}
+	for typ, label := range map[string]string{"IPCIDR": "GEOIP PRIVATE", "SrcIPCIDR": "SRC-GEOIP PRIVATE"} {
+		var terms []string
+		for _, p := range strings.Fields(privatePrefixes) {
+			terms = append(terms, "("+typ+","+p+")")
+		}
+		result["("+strings.Join(terms, " || ")+")"] = label
+	}
+	return result
+}()
+
 func record(id uint64, m *C.Metadata, r C.Rule) Route {
 	v := Route{ID: id, Protocol: m.NetWork.String(), At: time.Now().UnixMilli(), Target: m.RemoteAddress(), Process: m.Process, Source: net.JoinHostPort(m.SrcIP.String(), strconv.Itoa(int(m.SrcPort))), Rule: tunnel.Mode().String()}
+	v.Host = m.RuleHost()
+	if m.DstIP.IsValid() {
+		v.IP = m.DstIP.String()
+	}
 	if r != nil {
-		v.Rule = r.RuleType().String() + " " + r.Payload()
+		v.Policy = r.Adapter()
+		v.Rule = strings.TrimSpace(r.RuleType().String() + " " + r.Payload())
+		if r.RuleType() == C.OR {
+			if label, ok := privateExpansions[r.Payload()]; ok {
+				v.Rule = label
+			}
+		}
 	}
 	return v
 }
@@ -176,6 +212,15 @@ func (e *Engine) isOwn(address string) bool {
 
 // Dial only through the selected adapter, never back through a local proxy listener.
 func (e *Engine) dial(ctx context.Context, network, address string) (net.Conn, error) {
+	return e.routedDial(ctx, network, address, true)
+}
+
+// Subscription and update downloads follow the user's rules but are not captures.
+func (e *Engine) maintenanceDial(ctx context.Context, network, address string) (net.Conn, error) {
+	return e.routedDial(ctx, network, address, false)
+}
+
+func (e *Engine) routedDial(ctx context.Context, network, address string, report bool) (net.Conn, error) {
 	if e.isOwn(address) {
 		return nil, errors.New("已阻止代理回环")
 	}
@@ -200,7 +245,11 @@ func (e *Engine) dial(ctx context.Context, network, address string) (net.Conn, e
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	ctx = lookupTrace(ctx, md.Host)
 	conn, rule, err := tunnel.ProcsDial(ctx, md)
+	if !report {
+		return conn, err
+	}
 	row := record(id, md, rule)
 	row.Flow = o.Flow
 	row.Capture = true

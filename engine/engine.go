@@ -12,11 +12,10 @@ import (
 	"github.com/metacubex/mihomo/adapter/inbound"
 	"github.com/metacubex/mihomo/component/profile/cachefile"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,6 +46,8 @@ func (Config) IsLoggingEnabled() bool         { return false }
 func (Config) GetThreads() int                { return 5 }
 
 type Engine struct {
+	changes                      changeHub
+	captureWorkspace             captureWorkspace
 	udp                          *socks.UDPListener
 	mu                           sync.Mutex
 	liveMu                       sync.Mutex
@@ -59,6 +60,14 @@ type Engine struct {
 	preferredPort                int
 	home, token, addr, warning   string
 	profile                      Profile
+	library                      profileLibrary
+	timings                      requestTimings
+	report                       diagnosticReport
+	appUpdates                   appUpdateState
+	resident                     residentState
+	tunPrefs                     TunPreferences
+	geo                          geoStatus
+	lifecycle                    context.Context
 	app                          *app.App
 	api                          *api.Server
 	handler                      http.Handler
@@ -82,18 +91,16 @@ func New(base string) (*Engine, error) {
 		return nil, err
 	}
 	C.SetHomeDir(home)
-	if err = prepareGeodata(); err != nil {
-		return nil, err
-	}
 	inbound.SetAllowedIPs([]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128"), netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.168.0.0/16"), netip.MustParsePrefix("172.16.0.0/12")})
 	e := &Engine{home: home, token: token(), live: make(map[uint64]net.Conn)}
+	if err = e.initGeo(); err != nil {
+		return nil, err
+	}
 	e.preferredPort = readPreferredPort(home)
-	p := Profile{YAML: DefaultProfile}
-	if b, err := os.ReadFile(filepath.Join(home, "routing.json")); err == nil {
-		if err = json.Unmarshal(b, &p); err != nil {
-			return nil, err
-		}
-	} else if !os.IsNotExist(err) {
+	e.loadResident()
+	e.loadTunPrefs()
+	p, err := e.loadRouting()
+	if err != nil {
 		return nil, err
 	}
 	tunnel.Inspect = e.inspect
@@ -103,6 +110,8 @@ func New(base string) (*Engine, error) {
 		e.history.add(row)
 	}
 	types.ProcsDial = e.dial
+	types.ProcsTrace = e.timings.trace
+	types.ProcsBody = traceBody
 	e.app, err = app.Build(Config{}, false)
 	if err != nil {
 		return nil, err
@@ -123,9 +132,6 @@ func New(base string) (*Engine, error) {
 		e.warning = "已保存配置不可用，网络入口保持关闭。" + err.Error()
 		e.profile = p
 	}
-	if err = e.setSystem(false); err != nil {
-		e.warning = "上次的系统代理恢复失败，" + err.Error()
-	}
 	a := e.app
 	e.api = api.New(a.Service, a.Pipeline, a.Plugins, a, "", e.token)
 	e.api.SetRequestSender(a)
@@ -141,12 +147,18 @@ func New(base string) (*Engine, error) {
 	e.http = &http.Server{Handler: http.HandlerFunc(e.serve), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	e.cancel = cancel
+	e.lifecycle = ctx
+	e.startCaptureWorkspace(ctx)
+	e.watchSessions(ctx)
+	e.recoverNetwork()
 	go e.http.Serve(ln)
 	go e.autoUpdate(ctx)
+	go e.autoGeo(ctx)
 	return e, nil
 }
 func (e *Engine) Close() {
 	e.cancel()
+	e.stopCaptureWorkspace()
 	e.closePairing()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -214,14 +226,15 @@ func (e *Engine) start(port int, lan bool) error {
 	e.proxyPort.Store(int32(n))
 	return nil
 }
-func (e *Engine) stopNetwork() {
-	_ = e.setCapture(Capture{Mode: "off"})
+func (e *Engine) stopNetwork() error {
 	if err := e.setSystem(false); err != nil {
-		e.warning = err.Error()
+		return err
 	}
 	if err := e.setTun(false); err != nil {
 		e.warning = err.Error()
+		return err
 	}
+	_ = e.setCapture(Capture{Mode: "off"})
 	if e.listener != nil {
 		e.listener.Close()
 		e.listener = nil
@@ -232,6 +245,7 @@ func (e *Engine) stopNetwork() {
 	}
 	e.proxyPort.Store(0)
 	statistic.DefaultManager.Range(func(t statistic.Tracker) bool { _ = t.Close(); return true })
+	return nil
 }
 func send(w http.ResponseWriter, v any, err error) {
 	w.Header().Set("Content-Type", "application/json")
@@ -267,8 +281,12 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 	e.dispatch(w, r, false)
 }
 func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, 20<<20)
 	path := r.URL.Path
+	limit := int64(20 << 20)
+	if !remote && path == "/procs/backup" {
+		limit = 90 << 20
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	if strings.HasPrefix(path, "/api/") {
 		if !allowed(path, r.Method, remote) {
 			http.Error(w, "not exposed", 403)
@@ -286,12 +304,23 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		defer e.mu.Unlock()
 		up, down := statistic.DefaultManager.Now()
 		status := map[string]any{"port": e.proxyPort.Load(), "capture": e.capture.Load(), "mode": tunnel.Mode().String(), "warning": e.warning, "upload": up, "download": down, "system": e.platform.system, "tun": e.tunActive(), "mcp": e.mcpToken.Load() != nil, "paired": e.pairing.active.Load()}
+		status["version"] = Version
+		status["changes"] = true
 		if !remote {
 			status["https"] = e.https
 			status["startup"] = startupEnabled()
 			status["preferredPort"] = e.preferredPort
+			e.residentStatus(status)
 		}
 		send(w, status, nil)
+		return
+	}
+	if path == "/procs/timing" && r.Method == "GET" {
+		send(w, e.timings.snapshot(r.URL.Query().Get("flow")), nil)
+		return
+	}
+	if path == "/procs/changes" && r.Method == "GET" {
+		e.streamChanges(w, r, remote)
 		return
 	}
 	if path == "/procs/history" && r.Method == "GET" {
@@ -307,6 +336,37 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		return
 	}
 	switch path {
+	case "/procs/report":
+		e.reportAPI(w, r)
+		return
+	case "/procs/app-update":
+		e.appUpdate(w, r)
+		return
+	case "/procs/workspace":
+		e.workspaceAPI(w, r)
+		return
+	case "/procs/library":
+		e.libraryAPI(w, r)
+		return
+	case "/procs/resident":
+		e.residentAPI(w, r)
+		return
+	case "/procs/network":
+		e.networkAPI(w, r)
+		return
+	case "/procs/geo":
+		e.geoAPI(w, r)
+		return
+	case "/procs/backup":
+		e.backupAPI(w, r)
+		return
+	case "/procs/dns-test":
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", 405)
+			return
+		}
+		e.testDNS(w, r)
+		return
 	case "/procs/config":
 		e.configEditor(w, r)
 		return
@@ -330,7 +390,12 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		case "/procs/claim":
 			send(w, e.pairing.pending.Swap(nil), nil)
 		case "/procs/profile":
-			send(w, e.profile, nil)
+			p := e.profile
+			p.Overrides = maps.Clone(p.Overrides)
+			for k := range p.Overrides {
+				p.Overrides[k] = true
+			}
+			send(w, p, nil)
 		case "/procs/nodes":
 			send(w, nodes(), nil)
 		case "/procs/connections":
@@ -387,7 +452,7 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	case "/procs/start":
 		err = e.start(cmd.Port, cmd.LAN)
 	case "/procs/stop":
-		e.stopNetwork()
+		err = e.stopNetwork()
 	case "/procs/system":
 		if cmd.Enabled {
 			err = e.switchEntry("system")
@@ -407,6 +472,7 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	case "/procs/port":
 		err = e.setPort(cmd.Port)
 	case "/procs/profile":
+		cmd.Profile.Overrides = nil
 		err = e.apply(cmd.Profile, true)
 		if err == nil {
 			e.warning = ""
@@ -415,17 +481,30 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		err = e.setCapture(cmd.Capture)
 	case "/procs/clear":
 		e.history.clear()
+		e.timings.clear()
 		e.clearDiagnostics()
 		e.app.Service.ClearSessions()
 	case "/procs/mode":
 		err = e.setProfileMode(cmd.Mode)
 	case "/procs/select":
-		if err = choose(cmd.Group, cmd.Name); err == nil {
-			if e.profile.Selections == nil {
-				e.profile.Selections = map[string]string{}
+		previous := ""
+		if proxy, ok := tunnel.AllProxies()[cmd.Group]; ok {
+			if g, ok := proxy.Adapter().(interface{ Now() string }); ok {
+				previous = g.Now()
 			}
-			e.profile.Selections[cmd.Group] = cmd.Name
-			err = e.save(e.profile)
+		}
+		if err = choose(cmd.Group, cmd.Name); err == nil {
+			p := e.profile
+			p.Selections = maps.Clone(e.profile.Selections)
+			if p.Selections == nil {
+				p.Selections = map[string]string{}
+			}
+			p.Selections[cmd.Group] = cmd.Name
+			if err = e.save(p); err == nil {
+				e.profile = p
+			} else if previous != "" {
+				err = errors.Join(err, choose(cmd.Group, previous))
+			}
 		}
 	case "/procs/mcp":
 		if cmd.Enabled {
@@ -438,6 +517,8 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	default:
 		err = fmt.Errorf("未知操作 %s", path)
 	}
+	err = e.trackResident(path, err)
+	e.logAction(path, err)
 	send(w, result, err)
 }
 func allowed(path, method string, remote bool) bool {

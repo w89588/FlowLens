@@ -128,6 +128,7 @@ extension _Traffic on _Desk {
       context: context,
       builder: (c) => _CapturePolicyEditor(
         policy: current,
+        chooseProcesses: chooseRunningProcesses,
         total: source.length,
         preview: (draft) => source
             .where((r) => draft.matches(r, process: processName(r)))
@@ -188,6 +189,7 @@ extension _Traffic on _Desk {
       if (app.isNotEmpty && app != name) continue;
       data.add(r);
     }
+    final ordered = orderRows(data);
     final names = counts.keys.toList()
       ..sort((a, b) => counts[b]!.compareTo(counts[a]!));
     Widget processRow(String name, int total) {
@@ -226,6 +228,7 @@ extension _Traffic on _Desk {
         )) {
           update(() {
             stars.clear();
+            workspace.reset();
             _dropDetail();
             rows = [];
             generation++;
@@ -339,6 +342,7 @@ extension _Traffic on _Desk {
             ],
           ),
         ),
+        Align(alignment: Alignment.centerLeft, child: captureBar(data)),
         if (active && rules != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -549,9 +553,29 @@ extension _Traffic on _Desk {
                                     ),
                             )
                           : ListView.builder(
-                              itemCount: data.length,
-                              itemExtent: 68,
-                              itemBuilder: (_, i) => trafficRow(data[i]),
+                              itemCount: ordered.length,
+                              itemBuilder: (_, i) {
+                                final r = ordered[i];
+                                if (r.containsKey('_header')) {
+                                  return Container(
+                                    color: side,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 8,
+                                    ),
+                                    child: Text(
+                                      '${r['_header']}  ·  ${r['count']}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: compact.copyWith(color: mint),
+                                    ),
+                                  );
+                                }
+                                return SizedBox(
+                                  height: 68,
+                                  child: trafficRow(r),
+                                );
+                              },
                             ),
                     ),
                   ],
@@ -601,17 +625,37 @@ extension _Traffic on _Desk {
         : method == 'GET' || method == '直连'
         ? mint
         : cyan;
+    final tint = workspace.marked[keyFor(r)];
     return Material(
-      color: keyFor(r) == viewID ? selected : ink,
+      color: keyFor(r) == viewID
+          ? selected
+          : tint?.withValues(alpha: .12) ?? ink,
       child: InkWell(
-        onTap: () => pickRow(r),
+        onLongPress: () => toggleRow(r),
+        onTap: () => workspace.multi ? toggleRow(r) : pickRow(r),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: line)),
+          decoration: BoxDecoration(
+            border: Border(
+              left: tint == null
+                  ? BorderSide.none
+                  : BorderSide(color: tint, width: 4),
+              bottom: const BorderSide(color: line),
+            ),
           ),
           child: Row(
             children: [
+              if (workspace.multi)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Icon(
+                    workspace.selected.contains(keyFor(r))
+                        ? Icons.check_box
+                        : Icons.check_box_outline_blank,
+                    size: 18,
+                    color: mint,
+                  ),
+                ),
               SizedBox(
                 width: 73,
                 child: Text(
@@ -677,11 +721,15 @@ extension _Traffic on _Desk {
           ? r
           : await api.read('${paths[view]}/${r['id']}');
       if (!mounted || generation != key || viewID != id) return;
-      if (keyFor(item) != id || _visibleRow(id) == null || !_matchesRow(item)) {
+      // A pushed delta can finish loading a newer detail before the first read.
+      final current = detail.isEmpty ? item : detail;
+      if (keyFor(current) != id ||
+          _visibleRow(id) == null ||
+          !_matchesRow(current)) {
         update(_dropDetail);
         return;
       }
-      update(() => detail = item);
+      if (detail.isEmpty) update(() => detail = item);
       if (!wide) {
         await showModalBottomSheet<void>(
           context: context,
@@ -760,7 +808,8 @@ extension _Traffic on _Desk {
       return result;
     }
 
-    final text = payload(content);
+    final stream = !isHttp && r['messages'] is List;
+    final text = stream ? '' : payload(content);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -776,6 +825,18 @@ extension _Traffic on _Desk {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+              if (view == 0 || isHttp)
+                IconButton(
+                  tooltip: '路由与时序',
+                  onPressed: () => showRouteDetails(r),
+                  icon: const Icon(Icons.route_outlined, size: 18),
+                ),
+              if (!stream)
+                IconButton(
+                  tooltip: '查看 JSON 树',
+                  onPressed: () => openCaptureJson(context, content),
+                  icon: const Icon(Icons.account_tree_outlined, size: 18),
+                ),
               if (isHttp)
                 IconButton(
                   tooltip: '标记',
@@ -794,7 +855,7 @@ extension _Traffic on _Desk {
                 ),
               IconButton(
                 tooltip: '复制',
-                onPressed: () => copyText(text),
+                onPressed: () => copyText(stream ? payload(content) : text),
                 icon: const Icon(Icons.copy, size: 18),
               ),
             ],
@@ -839,10 +900,15 @@ extension _Traffic on _Desk {
           ),
         divider,
         Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: SelectableText(text, style: mono.copyWith(color: cyan)),
-          ),
+          child: stream
+              ? _StreamMessages(key: ValueKey(id), row: r)
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: SelectableText(
+                    text,
+                    style: mono.copyWith(color: cyan),
+                  ),
+                ),
         ),
         divider,
         if (isHttp)

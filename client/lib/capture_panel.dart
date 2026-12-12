@@ -25,10 +25,12 @@ class _FilterTag extends StatelessWidget {
 class _CapturePolicyEditor extends StatefulWidget {
   const _CapturePolicyEditor({
     required this.policy,
+    required this.chooseProcesses,
     required this.preview,
     required this.total,
   });
   final CaptureFilter policy;
+  final Future<List<String>?> Function(List<String>) chooseProcesses;
   final int Function(CaptureFilter) preview;
   final int total;
 
@@ -71,6 +73,23 @@ class _CapturePolicyEditorState extends State<_CapturePolicyEditor> {
       enableSuggestions: false,
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(
+        suffixIcon: name == 'apps'
+            ? IconButton(
+                tooltip: deny ? '选择排除进程' : '选择包含进程',
+                icon: const Icon(Icons.apps, size: 17),
+                onPressed: () async {
+                  final existing = inputs[key]!.text
+                      .split(RegExp(r'[,，；;\n\r]+'))
+                      .map((v) => v.trim())
+                      .where((v) => v.isNotEmpty)
+                      .toList();
+                  final list = await widget.chooseProcesses(existing);
+                  if (mounted && list != null) {
+                    setState(() => inputs[key]!.text = list.join(', '));
+                  }
+                },
+              )
+            : null,
         hintStyle: const TextStyle(color: muted, fontSize: 12),
         hintText: deny ? example.$2 : example.$1,
         labelText: stacked ? '$label · ${CaptureFilter.labels[name]}' : null,

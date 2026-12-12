@@ -4,6 +4,8 @@ const _miGroups = 'proxy-groups';
 const _defaultTestUrl = 'https://www.gstatic.com/generate_204';
 const _miSections = ['概览', '节点', '策略组', '规则', 'DNS', '网络'];
 const _miNames = {
+  'local-proxies': '本地节点',
+  'rule-providers': '本地规则集',
   _miGroups: '策略组',
   'rules': '分流规则',
   'mode': '分流模式',
@@ -54,6 +56,8 @@ class _MihomoDraft {
   // Re-running the guide can replace its own untouched draft, never a group
   // imported from a subscription, applied earlier or edited by hand.
   Json? quickGroup;
+  _QuickRoute quickTemplate = _QuickRoute.lan;
+  String quickTargets = '';
   // The kernel rewrites references when a group is renamed. Preview the
   // updated labels without freezing the subscription's rules as an override.
   List<String>? renamedRules;
@@ -70,6 +74,8 @@ class _MihomoDraft {
     base = latest;
     changes.clear();
     quickGroup = null;
+    quickTemplate = _QuickRoute.lan;
+    quickTargets = '';
     renamedRules = null;
     checked = false;
   }
@@ -136,8 +142,17 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
   _MihomoDraft get draft => widget.draft;
   Json get cfg => draft.values;
   List<Json> get groups => _maps(cfg[_miGroups]);
-  List<Json> get proxies => _maps(cfg['proxies']);
-  List<Json> get providers => _maps(cfg['providers']);
+  List<Json> get proxies => [...localNodes, ..._maps(cfg['proxies'])];
+  List<Json> get providers => [
+    ..._maps(cfg['providers']),
+    for (final set in localSets)
+      <String, dynamic>{
+        'kind': 'rule',
+        'type': set['type'],
+        'name': set['name'],
+        'interval': set['interval'],
+      },
+  ];
   List<String> get rules => draft.renamedRules ?? _strings(cfg['rules']);
   List<String> get targets => [
     'DIRECT',
@@ -298,7 +313,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
     if (!reset) draft.checked = true;
     if (preview) return;
     final reason = reset
-        ? '将删除本地覆盖并放弃未应用的草稿，恢复当前来源中的设置。'
+        ? '将清除本地覆盖和未应用的草稿，恢复配置来源中的设置。已保存的 ${_maps(draft.base?['local-proxies']).length} 个本地节点和 ${_maps(draft.base?['rule-providers']).length} 个本地规则集也将移除。'
         : '将更新${draft.changes.keys.map(_miName).join('、')}。';
     final summary =
         '${_miModes[data['mode']] ?? data['mode']} · ${_maps(data[_miGroups]).length} 个策略组 · ${_strings(data['rules']).length} 条规则';
@@ -499,6 +514,11 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
       label: Text(cfg['subscription'] == true ? '更新订阅' : '导入订阅'),
     ),
     OutlinedButton.icon(
+      onPressed: openLibrary,
+      icon: const Icon(Icons.folder_open, size: 18),
+      label: const Text('配置库'),
+    ),
+    OutlinedButton.icon(
       onPressed: () => source(false),
       icon: const Icon(Icons.code, size: 18),
       label: const Text('高级 YAML'),
@@ -508,31 +528,39 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
   Future<void> quickSetup() async {
     final sourceCount = providers.where((p) => p['kind'] == 'proxy').length;
     if (proxies.isEmpty && sourceCount == 0) {
-      final useSubscription = await showDialog<bool>(
+      final choice = await showDialog<String>(
         context: context,
         builder: (c) => AlertDialog(
           scrollable: true,
           title: const Text('先导入代理节点'),
-          content: const Text(
-            '快速配置需要至少一个节点或节点提供方。导入 Clash 订阅或粘贴 YAML 后，再选择分流方案。',
-          ),
+          content: const Text('快速配置需要至少一个节点或节点提供方。可以手动添加本地节点、导入订阅或粘贴 YAML。'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(c),
               child: const Text('取消'),
             ),
             TextButton(
-              onPressed: () => Navigator.pop(c, false),
+              onPressed: () => Navigator.pop(c, 'local'),
+              child: const Text('手动添加'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(c, 'yaml'),
               child: const Text('高级 YAML'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(c, true),
+              onPressed: () => Navigator.pop(c, 'subscription'),
               child: const Text('导入订阅'),
             ),
           ],
         ),
       );
-      if (mounted && useSubscription != null) await source(useSubscription);
+      if (!mounted || choice == null) return;
+      if (choice == 'local') {
+        await editNode();
+        if (mounted && proxies.isNotEmpty) await quickSetup();
+      } else {
+        await source(choice == 'subscription');
+      }
       return;
     }
     final previous = groups.indexWhere((g) => identical(g, draft.quickGroup));
@@ -553,7 +581,13 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
     var selection = previous < 0
         ? 'select'
         : groups[previous]['type'] as String;
-    var china = previous >= 0 && rules.contains('GEOIP,CN,DIRECT');
+    var template = previous < 0 ? _QuickRoute.lan : draft.quickTemplate;
+    final inputs = <_QuickRoute, String>{
+      if (previous >= 0) template: draft.quickTargets,
+      _QuickRoute.custom: rules.isEmpty ? 'MATCH,$name' : rules.join('\n'),
+    };
+    String entries() => inputs[template] ?? '';
+    String? error;
     final accepted = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
@@ -596,31 +630,58 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                     '检测地址为 www.gstatic.com/generate_204，可在策略组中修改。',
                     style: compact,
                   ),
-                heading('2  哪些流量直接连接'),
-                for (final option in [false, true])
+                heading('2  分流模板'),
+                for (final option in _QuickRoute.values)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     minLeadingWidth: 20,
                     leading: Icon(
-                      option == china
+                      option == template
                           ? Icons.radio_button_checked
                           : Icons.radio_button_off,
-                      color: option == china ? mint : muted,
+                      color: option == template ? mint : muted,
                     ),
                     title: Text(
-                      option ? '局域网和国内直连' : '仅局域网直连',
+                      option.title,
                       style: const TextStyle(fontSize: 14),
                     ),
-                    subtitle: Text(
-                      option ? '再按内置域名及 IP 数据识别国内流量。' : '本机、局域网域名与私有地址保持直连。',
+                    subtitle: Text(option.detail, style: compact),
+                    onTap: () => update(() {
+                      template = option;
+                      error = null;
+                    }),
+                  ),
+                if (template.usesList || template == _QuickRoute.custom) ...[
+                  if (template == _QuickRoute.custom) ...[
+                    Text(
+                      '已填入当前规则。可用「$name」作目标，例如 MATCH,$name。隐藏的原始条目可保留或整行删除。',
                       style: compact,
                     ),
-                    onTap: () => update(() => china = option),
+                    space,
+                  ],
+                  KeyedSubtree(
+                    key: ValueKey(template),
+                    child: _multiInput(
+                      template == _QuickRoute.custom
+                          ? '自定义规则，每行一条'
+                          : template.field,
+                      entries(),
+                      (v) => inputs[template] = v,
+                      hint: template == _QuickRoute.custom
+                          ? 'MATCH,$name'
+                          : template.byApp
+                          ? 'app.exe'
+                          : 'example.com',
+                    ),
                   ),
+                  if (error != null)
+                    Text(error!, style: compact.copyWith(color: red)),
+                  space,
+                ],
                 divider,
                 space,
                 Text(
-                  '${previous >= 0 ? '更新未应用的' : '新建'}「$name」，其余流量交给此组。',
+                  '${previous >= 0 ? '更新未应用的' : '新建'}「$name」，${template.summary}。',
                   style: const TextStyle(color: mint),
                 ),
                 space,
@@ -637,7 +698,14 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
               child: const Text('取消'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(c, true),
+              onPressed: () {
+                final invalid = template.validate(entries());
+                if (invalid != null) {
+                  update(() => error = invalid);
+                  return;
+                }
+                Navigator.pop(c, true);
+              },
               child: const Text('生成草稿'),
             ),
           ],
@@ -666,16 +734,11 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
     }
     mutate(() {
       draft.quickGroup = group;
+      draft.quickTemplate = template;
+      draft.quickTargets = entries();
       draft.edit('mode', 'rule');
       draft.edit(_miGroups, updated);
-      draft.edit('rules', <String>[
-        'DOMAIN,localhost,DIRECT',
-        'DOMAIN-SUFFIX,local,DIRECT',
-        'DOMAIN-SUFFIX,lan,DIRECT',
-        'GEOIP,PRIVATE,DIRECT,no-resolve',
-        if (china) ...['GEOSITE,cn,DIRECT', 'GEOIP,CN,DIRECT'],
-        'MATCH,$name',
-      ]);
+      draft.edit('rules', template.generate(entries(), name));
     });
   }
 
@@ -724,7 +787,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                 subscribed
                     ? '配置页的修改作为本地覆盖保留，更新同一订阅时继续生效。'
                     : proxies.isEmpty && providers.isEmpty
-                    ? '当前没有代理节点。导入 Clash 订阅或粘贴 YAML 后，即可选择节点并设置分流。'
+                    ? '当前没有代理节点。点快速配置可手动添加节点，或直接导入 Clash 订阅和 YAML。'
                     : '编辑策略组和规则来指定不同应用、网站的网络出口。',
                 style: const TextStyle(color: white, fontSize: 13, height: 1.5),
               ),
@@ -925,6 +988,22 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
             ),
           ],
         ),
+        Wrap(
+          spacing: 8,
+          children: [
+            FilledButton.icon(
+              onPressed: () => editNode(),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('本地节点'),
+            ),
+            OutlinedButton.icon(
+              onPressed: importNodes,
+              icon: const Icon(Icons.content_paste, size: 18),
+              label: const Text('批量导入'),
+            ),
+          ],
+        ),
+        space,
         filterBar('搜索名称、协议或服务器'),
         space,
         Expanded(
@@ -942,6 +1021,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                   separatorBuilder: (_, _) => divider,
                   itemBuilder: (_, i) {
                     final (p, provider) = entries[i];
+                    final local = !provider && localNodes.contains(p);
                     final label = provider
                         ? (p['kind'] == 'rule' ? '规则集' : '节点提供方')
                         : p['type'].toString().toUpperCase();
@@ -959,11 +1039,28 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                         p['name'],
                         style: const TextStyle(fontSize: 14),
                       ),
-                      subtitle: Text(desc, style: compact),
-                      trailing: Text(
-                        label,
-                        style: compact.copyWith(color: cyan),
+                      subtitle: Text(
+                        local ? '本地 · $label · $desc' : desc,
+                        style: compact,
                       ),
+                      onTap: local ? () => editNode(p) : null,
+                      trailing: local
+                          ? PopupMenuButton<String>(
+                              tooltip: '管理本地节点',
+                              onSelected: (v) =>
+                                  v == 'edit' ? editNode(p) : deleteNode(p),
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(value: 'edit', child: Text('编辑')),
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text(
+                                    '删除',
+                                    style: TextStyle(color: red),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Text(label, style: compact.copyWith(color: cyan)),
                     );
                   },
                 ),
@@ -1228,6 +1325,22 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
           style: compact,
         ),
         space,
+        if (!isGroup)
+          Wrap(
+            spacing: 4,
+            children: [
+              TextButton.icon(
+                onPressed: manageSets,
+                icon: const Icon(Icons.library_books_outlined, size: 17),
+                label: const Text('规则集'),
+              ),
+              TextButton.icon(
+                onPressed: reviewRules,
+                icon: const Icon(Icons.checklist, size: 17),
+                label: const Text('优先级检查'),
+              ),
+            ],
+          ),
         if (count > 0) ...[
           filterBar(isGroup ? '搜索策略组、成员' : '搜索条件、应用或策略'),
           space,
@@ -1278,7 +1391,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                 Text(switch (key) {
                   'default-nameserver' => '用于解析 DNS 服务器自身的域名。请填写 IP 地址，每行一个。',
                   'proxy-server-nameserver' => '只用于解析代理节点的域名。清空后沿用主解析设置。',
-                  'fallback' => '按原配置的回退条件使用，每行一个服务器。',
+                  'fallback' => '按备用条件使用，每行一个服务器。条件可在 DNS 页单独设置。',
                   _ => '可用 IP、DoH 或 DoT 地址，每行一个。请使用可信的解析服务。',
                 }, style: compact),
                 space,
@@ -1326,7 +1439,16 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
     void edit(Json patch) => mutate(() => draft.updateDns(patch));
     return ListView(
       children: [
-        heading('解析方式'),
+        Row(
+          children: [
+            Expanded(child: heading('解析方式')),
+            TextButton.icon(
+              onPressed: testDns,
+              icon: const Icon(Icons.search, size: 17),
+              label: const Text('DNS 测试'),
+            ),
+          ],
+        ),
         box([
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -1410,6 +1532,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
             ),
           ],
         ]),
+        dnsPolicyCard(current),
       ],
     );
   }
@@ -1436,6 +1559,16 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
         ],
       ]),
       const Text('系统代理和 TUN 在主窗口顶部切换，端口与局域网访问在设置中管理。', style: compact),
+      space,
+      OutlinedButton.icon(
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => NetworkOptionsPage(gateway: widget.gateway),
+          ),
+        ),
+        icon: const Icon(Icons.settings_ethernet),
+        label: const Text('网络与 TUN 设置'),
+      ),
     ],
   );
 }
@@ -1467,6 +1600,10 @@ class _GroupEditorState extends State<_GroupEditor> {
       tolerance = '${old['tolerance'] ?? 50}';
   late String strategy = old['strategy'] ?? 'consistent-hashing';
   late bool lazy = old['lazy'] ?? true;
+  late bool includeAll = _autoGroup(old);
+  late String pattern = old['filter'] ?? '',
+      excluded = old['exclude-filter'] ?? '';
+  int filterRevision = 0;
   late List<String> members = _strings(old['proxies']).toList(),
       sources = _strings(old['use']).toList();
   String? error;
@@ -1517,8 +1654,11 @@ class _GroupEditorState extends State<_GroupEditor> {
               ].any((n) => n['name'] == trimmed))) {
         return '名称已被节点或其他策略使用，请换一个。';
       }
-      if (members.isEmpty && sources.isEmpty && !_autoGroup(old)) {
+      if (members.isEmpty && sources.isEmpty && !includeAll) {
         return '请至少选择一个成员或节点提供方。';
+      }
+      if (_wouldCycle(widget.groups, old['name'] ?? trimmed, members)) {
+        return '嵌套策略组不能互相引用，请调整成员。';
       }
       if (auto) {
         final endpoint = Uri.tryParse(url.trim());
@@ -1547,6 +1687,14 @@ class _GroupEditorState extends State<_GroupEditor> {
       'name': trimmed,
       'proxies': members,
       'use': sources,
+      if (includeAll != _autoGroup(old)) ...{
+        'include-all': includeAll,
+        'include-all-proxies': false,
+        'include-all-providers': false,
+      },
+      if (pattern.trim() != (old['filter'] ?? '')) 'filter': pattern.trim(),
+      if (excluded.trim() != (old['exclude-filter'] ?? ''))
+        'exclude-filter': excluded.trim(),
     };
     if (changedType) {
       for (final k in ['url', 'interval', 'tolerance', 'strategy', 'lazy']) {
@@ -1674,7 +1822,57 @@ class _GroupEditorState extends State<_GroupEditor> {
           if (widget.providers.any((p) => p['kind'] == 'proxy') ||
               sources.isNotEmpty)
             chosen(true),
-          if (_autoGroup(old)) const Text('此组还会根据原配置自动收集成员。', style: compact),
+          const Text('可选择其他策略组作为成员，组成多层策略。', style: compact),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('自动收集节点'),
+            subtitle: Text(
+              _autoGroup(old) && old['include-all'] != true
+                  ? '沿用来源的自动收集范围。'
+                  : '收集全部节点和提供方，跟随订阅更新。',
+              style: compact,
+            ),
+            value: includeAll,
+            onChanged: (v) => setState(() => includeAll = v),
+          ),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text('地区和正则筛选'),
+            subtitle: Text(
+              pattern.isEmpty && excluded.isEmpty
+                  ? '按自动收集或提供方的节点名称过滤'
+                  : '已设置筛选规则',
+              style: compact,
+            ),
+            children: [
+              const Text(
+                '点地区会替换包含条件并启用自动收集。名称匹配仅供筛选，不能确认服务器实际位置。',
+                style: compact,
+              ),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final region in _regions.entries)
+                    ActionChip(
+                      label: Text(region.key),
+                      onPressed: () => setState(() {
+                        pattern = region.value;
+                        includeAll = true;
+                        filterRevision++;
+                      }),
+                    ),
+                ],
+              ),
+              space,
+              KeyedSubtree(
+                key: ValueKey(filterRevision),
+                child: _input('包含正则', pattern, (v) => pattern = v),
+              ),
+              space,
+              _input('排除正则', excluded, (v) => excluded = v, hint: '维护|过期'),
+              space,
+            ],
+          ),
           if (type != 'select') ...[
             space,
             _input('测速地址', url, (s) => url = s),

@@ -33,12 +33,18 @@ class TunnelService: VpnService() {
             .setContentText("点击管理分流和调试").setContentIntent(open).setOngoing(true).build())
         if (!attached) {
             try {
-                val tun=Builder().setSession("Procs").setMtu(1500)
+                val config=org.json.JSONObject(Mobile.tunSettings())
+                val builder=Builder().setSession("Procs").setMtu(config.getInt("mtu"))
                     .addAddress("172.22.44.1",30).addAddress("fd42:7072::1",126)
-                    .addRoute("0.0.0.0",0).addRoute("::",0)
                     .setBlocking(false).setMetered(false)
                     .addDisallowedApplication(packageName)
-                    .establish() ?: error("无法建立 VPN")
+                val prefixes=config.getJSONArray("routes")
+                for(i in 0 until prefixes.length()) {
+                    val prefix=prefixes.getString(i).split("/")
+                    builder.addRoute(prefix[0],prefix[1].toInt())
+                }
+                if(config.getBoolean("dnsHijack")) builder.addDnsServer("172.22.44.2")
+                val tun=builder.establish() ?: error("无法建立 VPN")
                 Mobile.attach(tun.detachFd())
                 attached=true
             }catch(e:Exception){

@@ -1,4 +1,7 @@
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include "flutter_window.h"
+#include "resident_tray.h"
 
 #include <commdlg.h>
 #include <flutter/method_channel.h>
@@ -37,19 +40,35 @@ bool FlutterWindow::OnCreate() {
       &flutter::StandardMethodCodec::GetInstance());
   files.SetMethodCallHandler(
       [this](const auto& call, auto result) {
+        if (call.method_name() == "residentInit") {
+          if (!tray_) {
+            tray_ = std::make_unique<ResidentTray>(
+                GetHandle(), flutter_controller_->engine()->messenger());
+          }
+          const auto* hide = std::get_if<bool>(call.arguments());
+          result->Success(flutter::EncodableValue(tray_->Configure(hide && *hide)));
+          return;
+        }
+        if (call.method_name() == "residentShowMenu" && tray_) {
+          result->Success(flutter::EncodableValue(tray_->ShowMenu(call.arguments())));
+          return;
+        }
         if (call.method_name() == "focusWindow") {
+          ShowWindow(GetHandle(), SW_SHOW);
           if (IsIconic(GetHandle())) ShowWindow(GetHandle(), SW_RESTORE);
           SetForegroundWindow(GetHandle());
           result->Success();
           return;
         }
         if (call.method_name() == "closeWindow") {
+          if (tray_) tray_->ApproveClose();
           PostMessageW(GetHandle(), WM_CLOSE, 0, 0);
           result->Success();
           return;
         }
         const bool pem = call.method_name() == "openPem";
-        if (!pem && call.method_name() != "openArchive") {
+        const bool backup = call.method_name() == "openBackup";
+        if (!pem && !backup && call.method_name() != "openArchive") {
           result->NotImplemented();
           return;
         }
@@ -59,11 +78,12 @@ bool FlutterWindow::OnCreate() {
         picker.hwndOwner = GetHandle();
         picker.lpstrFilter = pem
             ? L"PEM files (*.crt;*.pem;*.key;*.cer)\0*.crt;*.pem;*.key;*.cer\0All files\0*.*\0\0"
-            : L"HTTP Archive (*.har)\0*.har\0All files\0*.*\0\0";
+            : backup ? L"Procs Backup (*.procs)\0*.procs\0\0"
+                     : L"HTTP Archive (*.har)\0*.har\0All files\0*.*\0\0";
         picker.lpstrFile = buffer.data();
         picker.nMaxFile = static_cast<DWORD>(buffer.size());
         picker.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-        if (pem) picker.Flags |= OFN_DONTADDTORECENT;
+        if (pem || backup) picker.Flags |= OFN_DONTADDTORECENT;
         if (GetOpenFileNameW(&picker)) {
           result->Success(flutter::EncodableValue(Utf8FromUtf16(buffer.data())));
         } else if (CommDlgExtendedError() != 0) {
@@ -86,6 +106,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  tray_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -97,6 +118,7 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (tray_ && tray_->Handle(message, wparam, lparam)) return 0;
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:procs/gateway.dart';
@@ -63,12 +64,35 @@ class _ConfigMock extends Gateway {
         };
       case '/procs/nodes':
         return <String, dynamic>{};
+      case '/procs/dns-test':
+        return {
+          'domain': (body as Json)['domain'],
+          'elapsedMs': 3,
+          'answers': ['192.0.2.9'],
+        };
       case '/procs/config':
         if (method == 'GET') return active;
         final cmd = body as Json;
         final changes = Json.of(cmd['changes']);
         requests.add({...cmd, 'changes': changes});
         if (fail != null) throw Exception(fail);
+        if (changes.containsKey('node-import')) {
+          changes.remove('node-import');
+          changes['local-proxies'] = <Json>[
+            {
+              'name': '批量 A',
+              'server': 'one.test',
+              'type': 'http',
+              'port': 8118,
+            },
+            {
+              'name': '批量 B',
+              'server': 'two.test',
+              'type': 'socks5',
+              'port': 1080,
+            },
+          ];
+        }
         final Json result = {
           ...active,
           ...changes,
@@ -114,6 +138,222 @@ Future<void> _tab(WidgetTester t, String s) =>
 Future<void> _press(WidgetTester t, String s) => _tap(t, find.text(s).last);
 
 void main() {
+  testWidgets(
+    'Development and custom templates retain draft order and never activate implicitly',
+    (t) async {
+      final api = await _start(t, 360);
+      await _press(t, '快速配置');
+      await _press(t, '开发调试');
+      await t.enterText(
+        find.byKey(const ValueKey('测试站点域名，每行一个（选填）')),
+        'staging.example.com',
+      );
+      await _press(t, '生成草稿');
+      await _press(t, '预检');
+      final List rules = api.requests.single['changes']['rules'];
+      expect(
+        rules,
+        containsAll([
+          'DOMAIN,localhost,DIRECT',
+          'DOMAIN-SUFFIX,test,DIRECT',
+          'DOMAIN-SUFFIX,local,DIRECT',
+          'GEOIP,PRIVATE,DIRECT,no-resolve',
+          'DOMAIN-SUFFIX,staging.example.com,DIRECT',
+        ]),
+      );
+      expect(rules.last, 'MATCH,Procs 快速策略');
+      await _press(t, '快速配置');
+      await _press(t, '自定义');
+      final input = find.byKey(const ValueKey('自定义规则，每行一条'));
+      expect(t.widget<TextFormField>(input).initialValue, rules.join('\n'));
+      await t.enterText(input, '');
+      await _press(t, '生成草稿');
+      expect(find.text('请至少填写一条分流规则。'), findsOneWidget);
+      final custom = ['DOMAIN,dev.example,Procs 快速策略', 'MATCH,DIRECT'];
+      await t.enterText(input, custom.join('\n'));
+      await _press(t, '生成草稿');
+      await _press(t, '预检');
+      final Json changed = api.requests.last['changes'];
+      expect(changed['rules'], custom);
+      expect(changed['proxy-groups'].length, 2);
+      expect(
+        api.requests.every((request) => request['checkOnly'] == true),
+        isTrue,
+      );
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Clipboard batch import is opt-in, redacted and separately confirmed',
+    (t) async {
+      final api = await _start(t, 760);
+      var reads = 0;
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.getData') {
+          reads++;
+          return {
+            'text': 'proxies:\n - {name: 批量 A, type: http, server: one.test, port: 8118, username: demo, password: mock-secret}\n - {name: 批量 B, type: socks5, server: two.test, port: 1080}',
+          };
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await _tab(t, '节点');
+      await _press(t, '批量导入');
+      await _press(t, '取消');
+      expect(reads, 0);
+      await _press(t, '批量导入');
+      await _press(t, '读取并预检');
+      expect(reads, 1);
+      expect(api.requests.single['checkOnly'], isTrue);
+      expect(find.text('导入 2 个本地节点？'), findsOneWidget);
+      expect(find.textContaining('mock-secret'), findsNothing);
+      await _press(t, '确认导入');
+      expect(api.requests.last['checkOnly'], isFalse);
+      expect(api.active['local-proxies'].length, 2);
+      expect(api.active['auto'], isTrue);
+      expect(reads, 1);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('New local nodes have obscured credentials and remain drafts', (
+    t,
+  ) async {
+    final api = await _start(t, 360);
+    await _tab(t, '节点');
+    await _press(t, '本地节点');
+    for (final entry in {
+      '节点名称': '本地测试',
+      '服务器域名或 IP': 'test.invalid',
+      '端口': '8118',
+      '用户名（选填）': 'demo',
+      '密码（选填）': 'test-secret',
+    }.entries) {
+      final field = find.byKey(ValueKey(entry.key));
+      await t.ensureVisible(field);
+      await t.enterText(field, entry.value);
+    }
+    expect(
+      t
+          .widget<EditableText>(
+            find.descendant(
+              of: find.byKey(const ValueKey('密码（选填）')),
+              matching: find.byType(EditableText),
+            ),
+          )
+          .obscureText,
+      isTrue,
+    );
+    await _press(t, '保存到草稿');
+    expect(find.text('本地测试'), findsOneWidget);
+    expect(find.textContaining('test-secret'), findsNothing);
+    await _press(t, '预检');
+    expect(
+      api.requests.single['changes']['local-proxies'].single['name'],
+      '本地测试',
+    );
+    expect(api.active['local-proxies'], isNull);
+    await _press(t, '本地测试');
+    expect(find.text('test-secret'), findsNothing);
+    await _press(t, '取消');
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Automatic region group, inline set and priority checks', (
+    t,
+  ) async {
+    final mock = _ConfigMock();
+    mock.active['rules'] = [
+      'DOMAIN-SUFFIX,example.test,DIRECT',
+      'DOMAIN,sub.example.test,原始策略',
+      'MATCH,DIRECT',
+      'DOMAIN,other.test,DIRECT',
+    ];
+    final api = await _start(t, 760, mock: mock);
+    await _tab(t, '策略组');
+    await _press(t, '新增策略组');
+    await t.enterText(find.byKey(const ValueKey('策略组名称')), '地区选择');
+    await _press(t, '地区和正则筛选');
+    await _press(t, '日本');
+    await _press(t, '保存到草稿');
+    await _tab(t, '规则');
+    await _press(t, '优先级检查');
+    expect(find.textContaining('由第 1 条覆盖'), findsOneWidget);
+    expect(find.textContaining('第 3 条已匹配'), findsOneWidget);
+    await _press(t, '关闭');
+    await _press(t, '规则集');
+    await _press(t, '新增规则集');
+    await t.enterText(find.byKey(const ValueKey('规则集名称')), '测试站点');
+    await t.enterText(
+      find.byKey(const ValueKey('规则内容，每行一条')),
+      '+.example.test',
+    );
+    await _press(t, '保存到草稿');
+    await _press(t, '完成');
+    await _press(t, '预检');
+    final Json changes = api.requests.single['changes'];
+    expect(changes['proxy-groups'].last['include-all'], isTrue);
+    expect(changes['proxy-groups'].last['filter'], contains('Tokyo'));
+    expect(changes['rule-providers'].single['payload'], ['+.example.test']);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Domain policy, fallback and independent DNS query', (t) async {
+    final api = await _start(t, 360);
+    await _tab(t, 'DNS');
+    await _press(t, 'DNS 测试');
+    await t.enterText(find.byType(TextFormField), 'example.test');
+    await _press(t, '开始解析');
+    expect(find.textContaining('192.0.2.9'), findsOneWidget);
+    await _press(t, '关闭');
+    await t.ensureVisible(find.text('备用解析服务器'));
+    await t.pumpAndSettle();
+    await _press(t, '分域名 DNS');
+    await _press(t, '新增域名策略');
+    await t.enterText(find.byKey(const ValueKey('匹配域名')), '+.example.test');
+    await t.enterText(find.byKey(const ValueKey('解析服务器，每行一个')), '192.0.2.53');
+    await _press(t, '确定');
+    await _press(t, '保存到草稿');
+    await _press(t, '备用条件');
+    await t.enterText(find.byKey(const ValueKey('IP 网段，每行一个')), '240.0.0.0/4');
+    await _press(t, '保存到草稿');
+    await _press(t, '预检');
+    final Json dns = api.requests.single['changes']['dns'];
+    expect(dns['nameserver-policy'].single['domain'], '+.example.test');
+    expect(dns['fallback-filter']['ipcidr'], ['240.0.0.0/4']);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Explicit domain routing template uses direct as fallback', (
+    t,
+  ) async {
+    final api = await _start(t, 360);
+    await _press(t, '快速配置');
+    await _press(t, '仅代理指定域名');
+    await t.enterText(
+      find.byKey(const ValueKey('域名后缀，每行一个')),
+      'example.test\nexample.test',
+    );
+    await _press(t, '生成草稿');
+    await _press(t, '预检');
+    final List rules = api.requests.single['changes']['rules'];
+    expect(rules.last, 'MATCH,DIRECT');
+    expect(
+      rules.where((r) => r == 'DOMAIN-SUFFIX,example.test,Procs 快速策略').length,
+      1,
+    );
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
   testWidgets(
     'Quick setup makes an uncommitted draft without replacing existing groups',
     (t) async {

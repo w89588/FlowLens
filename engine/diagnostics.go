@@ -23,6 +23,7 @@ type tlsDiagnostic struct {
 }
 
 type tlsDiagnostics struct {
+	notify         func(change)
 	mu             sync.Mutex
 	recent         list.List
 	byRoute        map[uint64]*list.Element
@@ -101,10 +102,14 @@ func (s source) ProcsTLS(host, code string) {
 	}
 	row := el.Value.(*tlsDiagnostic)
 	row.At, row.Code, row.Reason = time.Now().UnixMilli(), code, reason
+	if d.notify != nil {
+		d.notify(change{Kind: "tls", Row: map[string]any{"id": s.id, "tls": reason}})
+	}
 }
 
 func (e *Engine) initDiagnostics() {
 	e.diagnostics.byRoute = make(map[uint64]*list.Element)
+	e.diagnostics.notify = e.changes.publish
 }
 
 func (e *Engine) clearDiagnostics() {

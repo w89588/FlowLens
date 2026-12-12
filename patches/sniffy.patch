@@ -45,7 +45,7 @@ index 2233d62..90206ac 100644
  		return fmt.Errorf("范围外的 Upgrade 请求建立连接失败 %s: %w", target, err)
  	}
 diff --git a/capture/processors/http/flow_pipeline.go b/capture/processors/http/flow_pipeline.go
-index 5323412..12ea577 100644
+index 5323412..783c3a3 100644
 --- a/capture/processors/http/flow_pipeline.go
 +++ b/capture/processors/http/flow_pipeline.go
 @@ -3,6 +3,7 @@
@@ -78,6 +78,16 @@ index 5323412..12ea577 100644
  
  	// 请求体没读全:转发出去会按截断长度重算 Content-Length,上游将把残缺请求当成完整
  	// 请求接受。回 400 并断开 —— 连接的读指针已停在 body 中间,再复用只会把剩余 body
+@@ -153,6 +160,9 @@ func runFlowPipeline(server types.Server, request *http.Request, protocol string
+ 		noteOriginRejection(server, request, err, r)
+ 		return r.writeBadGateway()
+ 	}
++	if types.ProcsBody != nil && resp.StatusCode != 101 {
++		resp.Body = types.ProcsBody(request.Context(), resp.Body)
++	}
+ 	defer resp.Body.Close()
+ 
+ 	// 流式响应(SSE / gRPC 服务端流 / NDJSON 等):改走增量中继,不缓冲 body。
 diff --git a/capture/processors/http/h2.go b/capture/processors/http/h2.go
 index e861973..734dcc1 100644
 --- a/capture/processors/http/h2.go
@@ -129,7 +139,7 @@ index f7da174..238979d 100644
  	if p.isHttps {
  		bypassRejectingOrigin(server, p.request, ws.UpstreamErr())
 diff --git a/capture/processors/http/streaming.go b/capture/processors/http/streaming.go
-index 6c3dfe6..c07b90b 100644
+index 6c3dfe6..70e4c67 100644
 --- a/capture/processors/http/streaming.go
 +++ b/capture/processors/http/streaming.go
 @@ -3,6 +3,7 @@
@@ -152,6 +162,16 @@ index 6c3dfe6..c07b90b 100644
  
  	// 请求阶段插件(头部级)。Mock 在 gRPC 下不支持,按继续处理。
  	if activePipeline != nil {
+@@ -787,6 +791,9 @@ func runGRPCStream(server types.Server, request *http.Request, protocol string,
+ 		noteOriginRejection(server, outReq, err, r)
+ 		return r.writeBadGateway()
+ 	}
++	if types.ProcsBody != nil && resp.StatusCode != 101 {
++		resp.Body = types.ProcsBody(request.Context(), resp.Body)
++	}
+ 	defer resp.Body.Close()
+ 
+ 	f.Timing.ResponseAt = time.Now()
 diff --git a/capture/processors/http/tls.go b/capture/processors/http/tls.go
 index 9a33d94..7874fb2 100644
 --- a/capture/processors/http/tls.go
@@ -460,10 +480,10 @@ index a3b3abd..d3c8ad3 100644
  	if bound := tl.boundDialer.Load(); bound != nil {
  		dialer = bound
 diff --git a/capture/types/interfaces.go b/capture/types/interfaces.go
-index ee6c053..9bf2d8b 100644
+index ee6c053..d22db5c 100644
 --- a/capture/types/interfaces.go
 +++ b/capture/types/interfaces.go
-@@ -3,10 +3,12 @@
+@@ -3,10 +3,13 @@
  // Use of this source code is governed by an Apache 2.0
  // license that can be found in the LICENSE file.
  
@@ -473,14 +493,17 @@ index ee6c053..9bf2d8b 100644
  import (
  	"bufio"
 +	"context"
++	"io"
  	"net"
  	"time"
  )
-@@ -186,3 +188,19 @@ func (d PacketDirection) String() string {
+@@ -186,3 +189,24 @@ func (d PacketDirection) String() string {
  		return "unknown"
  	}
  }
 +
++var ProcsTrace func(context.Context, string) context.Context
++var ProcsBody func(context.Context, io.ReadCloser) io.ReadCloser
 +var ProcsDial func(context.Context, string, string) (net.Conn, error)
 +
 +type Origin struct {
@@ -492,6 +515,9 @@ index ee6c053..9bf2d8b 100644
 +func WithOrigin(ctx context.Context, a net.Addr, id string) context.Context {
 +	if ProcsDial == nil {
 +		return ctx
++	}
++	if ProcsTrace != nil && id != "" {
++		ctx = ProcsTrace(ctx, id)
 +	}
 +	return context.WithValue(ctx, originKey{}, Origin{a, id})
 +}
@@ -639,7 +665,7 @@ index 2678e89..a04b405 100644
  			ResponseHeaderTimeout: httpproc.ResponseHeaderTimeout,
  			ExpectContinueTimeout: httpproc.ExpectContinueTimeout,
 diff --git a/internal/forward/transport.go b/internal/forward/transport.go
-index 7d4ff66..7611587 100644
+index 7d4ff66..e628b36 100644
 --- a/internal/forward/transport.go
 +++ b/internal/forward/transport.go
 @@ -16,6 +16,8 @@
@@ -651,7 +677,25 @@ index 7d4ff66..7611587 100644
  package forward
  
  import (
-@@ -314,6 +316,9 @@ func (t *Transport) fallback(req *http.Request, body []byte) (*http.Response, er
+@@ -28,6 +30,7 @@ import (
+ 	"io"
+ 	"net"
+ 	"net/http"
++	"net/http/httptrace"
+ 	"net/textproto"
+ 	"net/url"
+ 	"strconv"
+@@ -256,6 +259,9 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
+ 			return t.fallback(req, body) // 新连接写失败:对端未完整收到,回退重发一次
+ 		}
+ 
++		if t := httptrace.ContextClientTrace(req.Context()); t != nil && t.WroteRequest != nil {
++			t.WroteRequest(httptrace.WroteRequestInfo{})
++		}
+ 		resp, err := readResponse(pc, req, t.cfg.RespHeaderTimeout)
+ 		if err != nil {
+ 			guard.disarm()
+@@ -314,6 +320,9 @@ func (t *Transport) fallback(req *http.Request, body []byte) (*http.Response, er
  // 返回 (连接, 是否来自空闲池, 是否协商成 h2, err)。
  func (t *Transport) acquire(ctx context.Context, u *url.URL, proxyURL *url.URL) (*persistConn, bool, bool, error) {
  	key := connKey(u, proxyURL)
@@ -661,7 +705,36 @@ index 7d4ff66..7611587 100644
  	if originalDst, ok := pinnedOriginalDst(ctx, u); ok && proxyURL == nil {
  		// 透明连接的请求连的是应用的原始目标：同一域名、不同原始目标的连接不能互相复用。
  		key += "\x00" + originalDst
-@@ -640,6 +645,10 @@ func (t *Transport) getIdle(key string) *persistConn {
+@@ -386,7 +395,15 @@ func (t *Transport) tlsHandshake(ctx context.Context, raw net.Conn, serverName s
+ 
+ 	tc := tls.Client(raw, cfg)
+ 	_ = tc.SetDeadline(time.Now().Add(t.cfg.TLSTimeout))
+-	if err := tc.HandshakeContext(ctx); err != nil {
++	trace := httptrace.ContextClientTrace(ctx)
++	if trace != nil && trace.TLSHandshakeStart != nil {
++		trace.TLSHandshakeStart()
++	}
++	err := tc.HandshakeContext(ctx)
++	if trace != nil && trace.TLSHandshakeDone != nil {
++		trace.TLSHandshakeDone(tc.ConnectionState(), err)
++	}
++	if err != nil {
+ 		_ = raw.Close()
+ 		return nil, false, err
+ 	}
+@@ -490,6 +507,11 @@ func readResponse(pc *persistConn, req *http.Request, respHeaderTimeout time.Dur
+ 	if respHeaderTimeout > 0 {
+ 		_ = pc.conn.SetReadDeadline(time.Now().Add(respHeaderTimeout))
+ 	}
++	if t := httptrace.ContextClientTrace(req.Context()); t != nil && t.GotFirstResponseByte != nil {
++		if _, err := pc.br.Peek(1); err == nil {
++			t.GotFirstResponseByte()
++		}
++	}
+ 	statusLine, rawHdr := peekResponseHead(pc.br)
+ 	resp, err := http.ReadResponse(pc.br, req)
+ 	if err != nil {
+@@ -640,6 +662,10 @@ func (t *Transport) getIdle(key string) *persistConn {
  
  // putIdle 把连接放回空闲池;超过每主机上限时丢弃最旧的一条。
  func (t *Transport) putIdle(pc *persistConn) {

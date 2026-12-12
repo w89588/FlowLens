@@ -2,15 +2,12 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -120,13 +117,23 @@ func compileProfile(p Profile) (_ *config.Config, err error) {
 	return cfg, nil
 }
 func (e *Engine) apply(p Profile, persist bool) error {
+	return e.applyLibrary(p, persist, nil)
+}
+
+// Validate before changing either the saved library or the active tunnel.
+func (e *Engine) applyLibrary(p Profile, persist bool, library *profileLibrary) error {
 	previous := config.GetProxyNameList()
 	cfg, err := compileProfile(p)
 	if err != nil {
 		return err
 	}
 	if persist {
-		if err := e.save(p); err != nil {
+		if library == nil {
+			err = e.save(p)
+		} else {
+			err = e.saveLibrary(p, *library)
+		}
+		if err != nil {
 			config.SetProxyNameList(previous)
 			return errors.New("无法保存分流配置，请检查磁盘空间与目录权限")
 		}
@@ -140,56 +147,33 @@ func (e *Engine) apply(p Profile, persist bool) error {
 	return nil
 }
 func (e *Engine) save(p Profile) error {
-	path := filepath.Join(e.home, "routing.json")
-	data, err := json.Marshal(p)
-	if err != nil {
-		return err
+	l := e.copyLibrary()
+	entry := l.find(l.Active)
+	if !sameValue(e.profile, p) {
+		reason := "修改配置"
+		if e.profile.URL != "" && p.URL == e.profile.URL && p.YAML != e.profile.YAML {
+			reason = "更新订阅"
+		}
+		entry.remember(e.profile, reason)
+		if p.URL != "" || p.YAML != e.profile.YAML {
+			entry.Sources = nil
+		}
 	}
-	if err = os.WriteFile(path+".new", data, 0600); err != nil {
-		return err
-	}
-	return os.Rename(path+".new", path)
+	return e.saveLibrary(p, l)
 }
 func (e *Engine) refresh(ctx context.Context, p Profile) error {
 	e.mu.Lock()
-	startURL, startYAML := e.profile.URL, e.profile.YAML
+	start := e.copyLibrary().Revision
 	e.mu.Unlock()
-	u, err := url.Parse(p.URL)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-		return errors.New("只接受 HTTPS 订阅地址")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", p.URL, nil)
-	if err != nil {
-		return errors.New("订阅地址无效")
-	}
-	req.Header.Set("User-Agent", "Clash.Meta/Procs")
-	t := &http.Transport{DialContext: e.dial}
-	defer t.CloseIdleConnections()
-	client := &http.Client{Transport: t, CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		if len(via) >= 5 || r.URL.Scheme != "https" {
-			return errors.New("不安全的跳转")
-		}
-		return nil
-	}}
-	resp, err := client.Do(req)
-	if err != nil {
-		return errors.New("订阅下载失败，请检查网络和证书")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("订阅返回 HTTP %d", resp.StatusCode)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 12<<20+1))
+	text, err := e.fetchSubscription(ctx, p.URL)
 	if err != nil {
 		return err
 	}
-	p.YAML = string(b)
+	p.YAML = text
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.profile.URL != startURL || e.profile.YAML != startYAML {
-		return errors.New("下载期间配置已更换，请重新刷新")
+	if e.library.Revision != start {
+		return errors.New("下载期间配置已变更，请重新刷新")
 	}
 	p.Overrides = nil
 	if p.URL == e.profile.URL {
@@ -197,6 +181,44 @@ func (e *Engine) refresh(ctx context.Context, p Profile) error {
 		p.Selections = maps.Clone(e.profile.Selections)
 	}
 	return e.apply(p, true)
+}
+
+func (e *Engine) fetchSubscription(ctx context.Context, endpoint string) (string, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return "", errors.New("只接受 HTTPS 订阅地址")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+	if err != nil {
+		return "", errors.New("订阅地址无效")
+	}
+	req.Header.Set("User-Agent", "Clash.Meta/Procs")
+	t := &http.Transport{DialContext: e.maintenanceDial}
+	defer t.CloseIdleConnections()
+	client := &http.Client{Transport: t, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if len(via) >= 5 || r.URL.Scheme != "https" || r.URL.User != nil {
+			return errors.New("不安全的跳转")
+		}
+		return nil
+	}}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", errors.New("订阅下载失败，请检查网络和证书")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("订阅返回 HTTP %d", resp.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 12<<20+1))
+	if err != nil {
+		return "", errors.New("订阅内容读取失败")
+	}
+	if len(b) > 12<<20 {
+		return "", errors.New("订阅内容超过 12 MiB")
+	}
+	return string(b), nil
 }
 
 func choose(group, name string) error {
@@ -246,17 +268,7 @@ func (e *Engine) autoUpdate(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			e.mu.Lock()
-			p := e.profile
-			p.Selections = maps.Clone(p.Selections)
-			e.mu.Unlock()
-			if p.Auto && p.URL != "" {
-				if err := e.refresh(ctx, p); err != nil {
-					e.mu.Lock()
-					e.warning = err.Error()
-					e.mu.Unlock()
-				}
-			}
+			e.refreshLibrary(ctx, e.fetchSubscription)
 		}
 	}
 }

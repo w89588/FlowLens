@@ -22,6 +22,7 @@ import (
 )
 
 type editorRequest struct {
+	Sample    *routeSample
 	Revision  string
 	CheckOnly bool
 	Reset     bool
@@ -99,12 +100,22 @@ func (e *Engine) configEditor(w http.ResponseWriter, r *http.Request) {
 		send(w, nil, err)
 		return
 	}
+	var sim map[string]string
+	if req.Sample != nil && !req.CheckOnly {
+		send(w, nil, errors.New("连接回放只能用于预检"))
+		return
+	}
 	if req.CheckOnly {
 		previous := config.GetProxyNameList()
 		defer config.SetProxyNameList(previous)
-		_, err = compileProfile(p)
+		var cfg *config.Config
+		cfg, err = compileProfile(p)
+		if err == nil && req.Sample != nil {
+			sim, err = e.simulate(cfg, *req.Sample)
+		}
 	} else {
 		err = e.apply(p, true)
+		e.logAction("/procs/config", err)
 	}
 	if err != nil {
 		send(w, nil, err)
@@ -115,6 +126,9 @@ func (e *Engine) configEditor(w http.ResponseWriter, r *http.Request) {
 	if req.CheckOnly {
 		// The preview is the proposed result, but the active revision has not changed.
 		view["revision"] = previousRevision
+		if sim != nil {
+			view["simulation"] = sim
+		}
 	}
 	send(w, view, nil)
 }
@@ -163,8 +177,9 @@ func (e *Engine) profileView(p Profile, raw *config.RawConfig) (map[string]any, 
 		}
 		return a
 	}
+	local := localNodeView(p.Overrides[localNodes])
 	proxies := make([]any, 0, len(raw.Proxy))
-	for _, x := range raw.Proxy {
+	for _, x := range raw.Proxy[:max(0, len(raw.Proxy)-len(local))] {
 		server, _ := x["server"].(string)
 		if strings.ContainsAny(server, "@?#/\\ \t\n") {
 			server = "已隐藏"
@@ -172,9 +187,13 @@ func (e *Engine) profileView(p Profile, raw *config.RawConfig) (map[string]any, 
 		port, _ := strconv.Atoi(fmt.Sprint(x["port"]))
 		proxies = append(proxies, map[string]any{"name": str(x["name"]), "type": str(x["type"]), "server": server, "port": port})
 	}
+	sets, localNames := ruleSetView(p.Overrides[localSets])
 	providers := []any{}
 	addProviders := func(kind string, items map[string]map[string]any) {
 		for _, name := range slices.Sorted(maps.Keys(items)) {
+			if kind == "rule" && localNames[name] {
+				continue
+			}
 			x := items[name]
 			interval, _ := strconv.Atoi(fmt.Sprint(x["interval"]))
 			providers = append(providers, map[string]any{"kind": kind, "name": name, "type": str(x["type"]), "behavior": str(x["behavior"]), "interval": interval})
@@ -200,9 +219,12 @@ func (e *Engine) profileView(p Profile, raw *config.RawConfig) (map[string]any, 
 				group[key] = val
 			}
 		}
-		for _, key := range []string{"url", "strategy", "filter"} {
+		for _, key := range []string{"url", "strategy", "filter", "exclude-filter"} {
 			if val, ok := x[key].(string); ok {
-				group[key] = endpoint(val)
+				if key == "url" || strings.Contains(val, "://") {
+					val = endpoint(val)
+				}
+				group[key] = val
 			}
 		}
 		groups = append(groups, group)
@@ -223,10 +245,14 @@ func (e *Engine) profileView(p Profile, raw *config.RawConfig) (map[string]any, 
 	sort.Strings(fields)
 	d := raw.DNS
 	return map[string]any{
+		localSets:  sets,
 		"revision": e.editorDigest(string(data)), "subscription": p.URL != "", "auto": p.Auto, "overrides": fields,
 		"mode": raw.Mode.String(), "ipv6": raw.IPv6, "unified-delay": raw.UnifiedDelay, "tcp-concurrent": raw.TCPConcurrent,
-		"proxies": proxies, "providers": providers, "proxy-groups": groups, "rules": rules,
+		"proxies": proxies, localNodes: local, "providers": providers, "proxy-groups": groups, "rules": rules,
 		"dns": map[string]any{"enable": d.Enable, "ipv6": d.IPv6, "enhanced-mode": d.EnhancedMode.String(),
+			"nameserver-policy": dnsPolicyView(d, endpoints),
+			"fallback-filter": map[string]any{"geoip": d.FallbackFilter.GeoIP, "geoip-code": d.FallbackFilter.GeoIPCode,
+				"domain": d.FallbackFilter.Domain, "ipcidr": d.FallbackFilter.IPCIDR, "geosite": d.FallbackFilter.GeoSite},
 			"nameserver": endpoints(d.NameServer), "fallback": endpoints(d.Fallback),
 			"default-nameserver": endpoints(d.DefaultNameserver), "proxy-server-nameserver": endpoints(d.ProxyServerNameserver)},
 	}, secrets
@@ -267,6 +293,35 @@ func editOverrides(old, changes, view map[string]any, secrets map[string]string)
 	}
 	for key, value := range changes {
 		switch key {
+		case localSets:
+			rows, err := editSets(old[key], value)
+			if err != nil {
+				return nil, err
+			}
+			if len(rows) == 0 {
+				delete(result, key)
+			} else {
+				result[key] = rows
+			}
+		case localNodes, "node-import":
+			var rows []any
+			var err error
+			if key == "node-import" {
+				if len(changes) != 1 {
+					return nil, errors.New("批量导入与其他修改请分开应用")
+				}
+				rows, err = importNodes(str(value), old[localNodes])
+			} else {
+				rows, err = editLocalNodes(old[localNodes], value)
+			}
+			if err != nil {
+				return nil, err
+			}
+			if len(rows) == 0 {
+				delete(result, localNodes)
+			} else {
+				result[localNodes] = rows
+			}
 		case "ipv6", "unified-delay", "tcp-concurrent", "mode":
 			result[key] = value
 		case "rules":
@@ -293,7 +348,13 @@ func editOverrides(old, changes, view map[string]any, secrets map[string]string)
 				patch = map[string]any{}
 			}
 			for property, v := range incoming {
-				if list, ok := stringList(v); ok {
+				if property == "nameserver-policy" {
+					rows, err := editDNSPolicies(v, secrets)
+					if err != nil {
+						return nil, err
+					}
+					v = rows
+				} else if list, ok := stringList(v); ok {
 					for i, line := range list {
 						item, err := unmask(line, secrets)
 						if err != nil {
@@ -322,6 +383,14 @@ func editOverrides(old, changes, view map[string]any, secrets map[string]string)
 func applyOverrides(raw *config.RawConfig, edits map[string]any) error {
 	for k, v := range edits {
 		switch k {
+		case localSets:
+			if err := appendRuleSets(raw, v); err != nil {
+				return err
+			}
+		case localNodes:
+			if err := appendLocalNodes(raw, v); err != nil {
+				return err
+			}
 		case "ipv6", "unified-delay", "tcp-concurrent":
 			val, ok := v.(bool)
 			if !ok {
@@ -372,6 +441,14 @@ func applyDNS(d *config.RawDNS, patch map[string]any) error {
 				d.Enable = b
 			} else {
 				d.IPv6 = b
+			}
+		case "fallback-filter":
+			if err := applyFallback(&d.FallbackFilter, v); err != nil {
+				return err
+			}
+		case "nameserver-policy":
+			if err := applyDNSPolicies(d, v); err != nil {
+				return err
 			}
 		case "enhanced-mode":
 			m, ok := C.DNSModeMapping[str(v)]

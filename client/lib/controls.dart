@@ -45,7 +45,36 @@ extension _Controls on _Desk {
                       Text(entry.key, style: compact),
                       const SizedBox(height: 5),
                       TextFormField(
-                        initialValue: entry.value.toString(),
+                        key: entry.key == '进程名或包名'
+                            ? ValueKey(values[entry.key])
+                            : null,
+                        initialValue: values[entry.key].toString(),
+                        decoration: entry.key == '进程名或包名'
+                            ? InputDecoration(
+                                suffixIcon: IconButton(
+                                  tooltip: '选择运行进程',
+                                  icon: const Icon(Icons.apps, size: 19),
+                                  onPressed: () async {
+                                    final current = values[entry.key]
+                                        .toString()
+                                        .split(RegExp(r'[,，；;\n\r]+'))
+                                        .map((v) => v.trim())
+                                        .where((v) => v.isNotEmpty)
+                                        .toList();
+                                    final chosen = await chooseRunningProcesses(
+                                      current,
+                                    );
+                                    if (c.mounted && chosen != null) {
+                                      change(
+                                        () => values[entry.key] = chosen.join(
+                                          ', ',
+                                        ),
+                                      );
+                                    }
+                                  },
+                                ),
+                              )
+                            : const InputDecoration(),
                         style: long.contains(entry.key)
                             ? mono
                             : const TextStyle(fontSize: 14),
@@ -146,7 +175,8 @@ extension _Controls on _Desk {
     );
     if (values == null || !mounted || remote) return;
     List<String> split(String key) => (values[key] as String? ?? '')
-        .split(RegExp(r'[,，\s]+'))
+        .split(RegExp(key == '进程名或包名' ? r'[,，；;\n\r]+' : r'[,，\s]+'))
+        .map((s) => s.trim())
         .where((s) => s.isNotEmpty)
         .toList();
     await command('/procs/capture', {
@@ -233,6 +263,7 @@ extension _Controls on _Desk {
           ),
         ],
       ),
+      if (groups.isNotEmpty) batchControls(groups),
       if (groups.isEmpty || nodes.length <= 6)
         box([
           const Text('使用自己的代理节点'),
@@ -269,7 +300,7 @@ extension _Controls on _Desk {
             runSpacing: 8,
             spacing: 8,
             children: [
-              for (final n in g.value['all'])
+              for (final n in listedNodes(g.value))
                 Material(
                   color: g.value['now'] == n ? selected : ink,
                   borderRadius: BorderRadius.circular(9),
@@ -389,7 +420,7 @@ extension _Controls on _Desk {
           contentPadding: EdgeInsets.zero,
           title: const Text('开机自启'),
           subtitle: const Text(
-            '当前用户登录 Windows 时打开 Procs。不会自动接管系统代理或启用 TUN。',
+            '登录后默认仅打开 Procs。授权记住代理状态后，按上次运行状态恢复。',
             style: compact,
           ),
           value: status['startup'] == true,
@@ -397,6 +428,60 @@ extension _Controls on _Desk {
               ? null
               : (b) => command('/procs/startup', {'enabled': b}),
         ),
+    ]),
+    if (Platform.isWindows) ...residentSettings(),
+    heading('备份与维护'),
+    box([
+      ListTile(
+        leading: const Icon(Icons.dns_outlined),
+        title: const Text('TUN 和地理数据库'),
+        subtitle: const Text('协议栈、MTU、排除网段、离线数据更新与回退', style: compact),
+        onTap: () => Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => NetworkOptionsPage(gateway: local!),
+          ),
+        ),
+      ),
+      const Divider(),
+      ListTile(
+        leading: const Icon(Icons.monitor_heart_outlined),
+        title: const Text('日志与诊断报告'),
+        subtitle: const Text('查看最近的操作、清理日志或导出脱敏报告', style: compact),
+        onTap: () => Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => DiagnosticReportPage(gateway: local!),
+          ),
+        ),
+      ),
+      ListTile(
+        leading: const Icon(Icons.system_update_alt),
+        title: const Text('应用更新'),
+        subtitle: const Text('检查版本、校验安装包并选择是否升级', style: compact),
+        onTap: () => Navigator.push<void>(
+          context,
+          MaterialPageRoute(builder: (_) => AppUpdatePage(gateway: local!)),
+        ),
+      ),
+      ListTile(
+        leading: const Icon(Icons.lock_outline),
+        title: const Text('导出加密配置库'),
+        subtitle: const Text(
+          '包含订阅、节点、规则、DNS 和历史版本，不含证书、流量与设备授权。',
+          style: compact,
+        ),
+        onTap: working ? null : () => backupLibrary(false),
+      ),
+      ListTile(
+        leading: const Icon(Icons.restore),
+        title: const Text('恢复加密备份'),
+        subtitle: Text(
+          running ? '请先停止代理' : '从 .procs 文件恢复到本机，可跨设备使用。',
+          style: compact,
+        ),
+        onTap: running || working ? null : () => backupLibrary(true),
+      ),
     ]),
     heading('调试与隐私'),
     box([
@@ -436,8 +521,8 @@ extension _Controls on _Desk {
         }),
       ),
     ]),
-    const Text(
-      'Procs  0.3.0  ·  GPL-3.0    /    FlClash 0.9.5  ·  Sniffy 1.0.0',
+    Text(
+      'Procs  ${status["version"] ?? ""}  ·  GPL-3.0    /    FlClash 0.9.5  ·  Sniffy 1.0.0',
       style: compact,
     ),
   ]);

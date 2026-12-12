@@ -126,6 +126,8 @@ rules:
 		}
 		return string(b)
 	}
+	t.Run("route-and-timing", func(t *testing.T) { testCapturedRoute(t, e, apiCall) })
+	t.Run("change-feed", func(t *testing.T) { testChangeFeed(t, e) })
 	apiCall("GET", "/api/sessions", "", 401)
 	apiCall("GET", "/api/certificate/export", "", 403)
 	apiCall("GET", "/api/sessions", "", 200)
@@ -154,5 +156,7 @@ rules:
 	t.Run("TLS-origin", func(t *testing.T) { testOriginDiagnostic(t, e, pu) })
 	t.Run("HTTPS-controls", func(t *testing.T) { testHTTPSControls(t, e, apiCall, pu) })
 	t.Run("quick-config", func(t *testing.T) { testQuickConfig(t, e) })
+	t.Run("library", func(t *testing.T) { testLibrarySwitch(t, e) })
+	t.Run("capture-workspace", func(t *testing.T) { testCaptureWorkspace(t, e) })
 	t.Run("offline-profile-and-preferences", func(t *testing.T) { testPreferences(t, e, apiCall) })
 }

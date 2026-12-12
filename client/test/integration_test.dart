@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +27,20 @@ void main() {
         expect(status['https']['enabled'], false);
         expect(status['preferredPort'], 17891);
         expect(status['startup'], isA<bool>());
+        expect((await g.read('/procs/report'))['version'], '0.8.0');
+        expect((await g.read('/procs/app-update'))['stage'], 'idle');
+        expect(
+          (await g.liveEvents().first.timeout(
+            const Duration(seconds: 5),
+          ))['kind'],
+          'ready',
+        );
+        final net = await g.read('/procs/network');
+        await g.post('/procs/network', {
+          ...net['settings'],
+          'mtu': 1420,
+          'exclude': ['192.168.1.9/24'],
+        });
         await g.post('/procs/port', {'port': 17895});
         await g.post('/procs/filters', {
           'hosts': ['*.example.test'],
@@ -64,6 +79,33 @@ rules:
         expect((await g.read('/procs/config'))['mode'], 'rule');
         await g.post('/procs/config', changes);
         await expectLater(g.post('/procs/config', changes), throwsException);
+        final backup = await g.bytes(
+          '/procs/backup',
+          method: 'POST',
+          body: {'action': 'export', 'password': 'only-in-temporary-test'},
+        );
+        expect(
+          utf8.decode(backup, allowMalformed: true),
+          isNot(contains('a.test')),
+        );
+        await expectLater(
+          g.post('/procs/backup', {
+            'action': 'import',
+            'password': 'wrong-password',
+            'file': base64Encode(backup),
+          }),
+          throwsException,
+        );
+        await g.post('/procs/mode', {'mode': 'rule'});
+        await g.post('/procs/backup', {
+          'action': 'import',
+          'password': 'only-in-temporary-test',
+          'file': base64Encode(backup),
+        });
+        expect((await g.read('/procs/config'))['mode'], 'direct');
+        final log = jsonEncode(await g.read('/procs/report'));
+        expect(log, isNot(contains('a.test')));
+        expect(log, isNot(contains('only-in-temporary-test')));
         final ca = await g.caStatus();
         expect(ca['sha256'], matches(RegExp(r'^[A-F0-9]{64}$')));
         expect(ca['valid'], true);
@@ -100,6 +142,9 @@ rules:
         isolatedHome: temp,
       );
       try {
+        final net = await restarted.read('/procs/network');
+        expect(net['settings']['exclude'], ['192.168.1.0/24']);
+        expect(net['settings']['mtu'], 1420);
         final current = await restarted.read('/procs/config');
         expect(current['mode'], 'direct');
         expect(current['dns']['nameserver'], ['223.5.5.5']);
@@ -126,7 +171,25 @@ rules:
     try {
       expect((await g.read('/procs/status'))['paired'], true);
       expect(await g.list('/api/sessions'), isA<List<Json>>());
-      await expectLater(g.read('/procs/profile'), throwsException);
+      expect(
+        (await g.liveEvents().first.timeout(
+          const Duration(seconds: 5),
+        ))['kind'],
+        'ready',
+      );
+      for (final path in [
+        'profile',
+        'config',
+        'library',
+        'report',
+        'backup',
+        'app-update',
+        'network',
+        'geo',
+        'workspace',
+      ]) {
+        await expectLater(g.read('/procs/$path'), throwsException);
+      }
       await expectLater(Gateway.usb(int.parse(port), code), throwsException);
     } finally {
       g.close();

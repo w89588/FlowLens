@@ -4,10 +4,8 @@ import (
 	"errors"
 	"github.com/metacubex/mihomo/component/process"
 	C "github.com/metacubex/mihomo/constant"
-	LC "github.com/metacubex/mihomo/listener/config"
 	"github.com/metacubex/mihomo/listener/sing_tun"
 	"github.com/metacubex/mihomo/tunnel"
-	"net/netip"
 	"syscall"
 )
 
@@ -48,8 +46,10 @@ func (e *Engine) Attach(fd int) error {
 		syscall.Close(fd)
 		return errors.New("VPN 已开启")
 	}
-	opts := LC.Tun{Enable: true, Device: "Procs", Stack: C.TunGvisor, FileDescriptor: fd, MTU: 1500,
-		Inet4Address: []netip.Prefix{netip.MustParsePrefix("172.22.44.1/30")}, Inet6Address: []netip.Prefix{netip.MustParsePrefix("fd42:7072::1/126")}}
+	opts := e.tunOptions()
+	opts.AutoRoute = false
+	opts.AutoDetectInterface = false
+	opts.FileDescriptor = fd
 	t, err := sing_tun.New(opts, tunnel.Tunnel)
 	if err != nil {
 		return err

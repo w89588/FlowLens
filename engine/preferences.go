@@ -112,6 +112,12 @@ func (e *Engine) setPort(p int) error {
 
 // Entry changes are serialized by Engine.mu, including legacy API clients.
 func (e *Engine) switchEntry(next string) error {
+	if e.resident.recovery {
+		if next != "manual" {
+			return errors.New("请先恢复 Windows 系统代理，再切换入口")
+		}
+		return e.setSystem(false)
+	}
 	current := "manual"
 	if e.platform.system {
 		current = "system"
@@ -133,7 +139,12 @@ func (e *Engine) switchEntry(next string) error {
 			return err
 		}
 	}
-	return transitionEntry(current, next, e.setSystem, e.setTun)
+	return transitionEntry(current, next, e.setSystem, func(on bool) error {
+		if on && e.resident.recovery {
+			return errors.New("系统代理恢复尚未完成，已暂停启用 TUN")
+		}
+		return e.setTun(on)
+	})
 }
 
 func transitionEntry(current, next string, system, tun func(bool) error) error {
