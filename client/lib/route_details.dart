@@ -6,9 +6,20 @@ String _showTime(dynamic value) =>
 String _targetHost(Json item, Json route) {
   final fromUrl = Uri.tryParse(item['request']?['url'] ?? '')?.host ?? '';
   if (fromUrl.isNotEmpty) return fromUrl;
-  return route['host'] ??
-      Uri.tryParse('tcp://${route['target'] ?? ''}')?.host ??
-      '';
+  return CaptureEndpoint(route).host;
+}
+
+String? _tlsAdvice(Json item, Json? route, {required bool remote}) {
+  final rejected =
+      route?['tls'] == '客户端拒绝了代理证书' ||
+      (item['request']?['method'] == 'CONNECT' &&
+          item['error'].toString().contains(
+            'remote error: tls: unknown certificate',
+          ));
+  if (!rejected) return null;
+  return remote
+      ? '请核对手机上安装的根证书是否与手机端 FlowLens 当前证书一致。应用可能不信任用户证书，或启用了证书固定。'
+      : '请核对客户端信任的根证书是否与当前 FlowLens 证书一致。应用可能有独立的证书信任策略。';
 }
 
 String routeReason(Json route) {
@@ -41,7 +52,7 @@ extension _RouteDetails on _Desk {
     if (!mounted || working || !_matchesRow(item)) return;
     final route = _linkedRoute(item) ?? <String, dynamic>{};
     final host = _targetHost(item, route);
-    final process = route['process'] ?? item['processName'] ?? '';
+    final process = _owner(item, route);
     final domain = host.isNotEmpty && InternetAddress.tryParse(host) == null;
     final source = api;
     final snapshot = generation;
@@ -54,7 +65,8 @@ extension _RouteDetails on _Desk {
         'locate': '定位当前规则',
         'trace': '按当前规则模拟',
         if (domain) ...{'domain': '此域名直连', 'group': '为此域名选择策略组'},
-        if (process.isNotEmpty) 'app': '为此应用选择策略组',
+        if (process.isNotEmpty && !_androidUid.hasMatch(process))
+          'app': '为此应用选择策略组',
       },
       if (!remote && domain) 'compare': '对比节点访问此域名',
       if (host.isNotEmpty) ...{'filter': '加入域名显示策略', 'exclude': '排除此域名或 IP'},
@@ -91,7 +103,7 @@ extension _RouteDetails on _Desk {
         ? item['id']
         : route['flow'] ?? '';
     final host = _targetHost(item, route);
-    final String process = route['process'] ?? item['processName'] ?? '';
+    final process = _owner(item, route);
     final source = api;
     final current = generation;
     bool stillVisible() =>
@@ -191,7 +203,9 @@ extension _RouteDetails on _Desk {
       }
       return;
     }
-    if (remote || working) return;
+    if (remote || working || action == 'app' && _androidUid.hasMatch(process)) {
+      return;
+    }
     if (action == 'compare') {
       // A narrow capture window can have the selected request in a sheet.
       // Let the sheet close when that selection is cleared.
@@ -413,9 +427,13 @@ class _RouteDialog extends StatelessWidget {
         .toList();
     final int? code = item['response']?['status'];
     final error = item['error'] ?? route['error'] ?? '';
+    final endpoint = CaptureEndpoint(route);
+    final advice = _tlsAdvice(item, route, remote: !editable);
     final values = <String, String>{
-      '应用': process.isEmpty ? '未识别' : process,
-      '目标': route['target'] ?? host,
+      '应用': process.isEmpty ? '未识别' : _processLabel(process),
+      '目标': endpoint.primary.isEmpty ? host : endpoint.primary,
+      if (endpoint.secondary.isNotEmpty) '目标地址': endpoint.secondary.join('  '),
+      if (endpoint.ipOnly) '域名': '此连接未记录域名',
       if (route['at'] is int)
         '连接时间': DateTime.fromMillisecondsSinceEpoch(route['at'])
             .toLocal()
@@ -423,7 +441,6 @@ class _RouteDialog extends StatelessWidget {
       if (route['protocol'] != null)
         '传输协议': route['protocol'].toString().toUpperCase(),
       if (route.isNotEmpty) '分流结果': routeDisposition(route),
-      if (route['ip'] != null) '目标地址': route['ip'],
       if (times['ips'] != null) 'DNS 结果': (times['ips'] as List).join('  '),
       '命中原因': routeReason(route),
       if (route['policy'] != null) '目标策略': _nodeDisplayName(route['policy']),
@@ -433,6 +450,7 @@ class _RouteDialog extends StatelessWidget {
         'HTTP': '${item['request']['method'] ?? ''}  ${code ?? "未收到响应"}',
       if (times['tlsVersion'] != null) '上游 TLS': times['tlsVersion'],
       if (route['tls'] != null) '握手诊断': route['tls'],
+      '证书检查': ?advice,
       if (error != '' || times['failed'] != null || (code ?? 0) >= 400)
         '异常阶段':
             '${times['failed'] ?? ((code ?? 0) >= 400 ? "HTTP 响应 $code" : "连接或转发")} $error',
@@ -560,7 +578,10 @@ class _RouteDialog extends StatelessWidget {
                     onPressed: () => Navigator.pop(context, 'compare'),
                     child: const Text('对比节点'),
                   ),
-                if (editable && route.isNotEmpty && process.isNotEmpty)
+                if (editable &&
+                    route.isNotEmpty &&
+                    process.isNotEmpty &&
+                    !_androidUid.hasMatch(process))
                   OutlinedButton(
                     onPressed: () => Navigator.pop(context, 'app'),
                     child: const Text('模拟应用分流'),

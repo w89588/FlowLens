@@ -4,9 +4,11 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.InetAddresses
 import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
+import android.os.Process
 import android.content.pm.PackageManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -267,9 +269,26 @@ class Owners(private val context:Context):Owner{
         cipher.init(javax.crypto.Cipher.DECRYPT_MODE,key,javax.crypto.spec.GCMParameterSpec(128,data,0,12))
         return cipher.doFinal(data,12,data.size-12)
     }
-    private fun addr(a:String)=InetSocketAddress(a.substringBeforeLast(':').trim('[',']'),a.substringAfterLast(':').toInt())
-    override fun resolve(src:String,dst:String,proto:Int):String=runCatching {
-        val uid=context.getSystemService(ConnectivityManager::class.java).getConnectionOwnerUid(proto,addr(src),addr(dst))
-        if(uid<0) "" else context.packageManager.getPackagesForUid(uid)?.firstOrNull() ?: "UID $uid"
-    }.getOrDefault("")
+    private fun addr(address: String) = InetSocketAddress(
+        InetAddresses.parseNumericAddress(address.substringBeforeLast(':').trim('[', ']')),
+        address.substringAfterLast(':').toInt()
+    )
+
+    @Suppress("DEPRECATION") // getPackageInfo(String, int) also works on API 29–32.
+    override fun resolve(src: String, dst: String, proto: Int): String {
+        val uid = try {
+            context.getSystemService(ConnectivityManager::class.java)
+                .getConnectionOwnerUid(proto, addr(src), addr(dst))
+        } catch (_: RuntimeException) {
+            return "" // Not the active VPN, or the socket cannot be queried.
+        }
+        return connectionOwnerName(uid, Process.isApplicationUid(uid),
+            packages = { context.packageManager.getPackagesForUid(uid) },
+            verify = { name ->
+                // Some packages sharing this UID may be hidden by package visibility.
+                val info = context.packageManager.getPackageInfo(name, 0)
+                info.applicationInfo?.uid == uid && info.packageName == name && info.sharedUserId == null
+            }
+        )
+    }
 }

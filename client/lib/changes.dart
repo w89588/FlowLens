@@ -174,8 +174,11 @@ extension _LiveFeed on _Desk {
     int floor = 0;
     for (final item in changes) {
       if (item['row'] is! Json) continue;
-      if (item['kind'] == 'tls' && !remote) {
-        tls[item['row']['id']] = item['row']['tls'];
+      if (item['kind'] == 'tls') {
+        // TLS belongs to the connection, including all flows sharing it.
+        // Accept only the diagnostic for an existing route, never its fields.
+        final id = item['row']['id'], message = item['row']['tls'];
+        if (id is int && message is String) tls[id] = message;
       }
       if (item['kind'] == 'route') routed.add(item['row']);
       if (item['kind'] == kind) {

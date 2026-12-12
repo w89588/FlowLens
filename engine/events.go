@@ -102,7 +102,7 @@ func (e *Engine) watchSessions(ctx context.Context) {
 	}()
 }
 
-func (e *Engine) streamChanges(w http.ResponseWriter, r *http.Request, remote bool) {
+func (e *Engine) streamChanges(w http.ResponseWriter, r *http.Request) {
 	f, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "stream unavailable", 503)
@@ -137,15 +137,10 @@ func (e *Engine) streamChanges(w http.ResponseWriter, r *http.Request, remote bo
 				return
 			}
 		case event := <-c:
-			if v, ok := event.(change); ok {
-				if remote && v.Kind == "tls" {
-					continue
-				}
-				if !remote && v.Kind == "route" {
-					if row, ok := v.Row.(Route); ok {
-						v.Row = e.annotateTLS([]Route{row})[0]
-						event = v
-					}
+			if v, ok := event.(change); ok && v.Kind == "route" {
+				if row, ok := v.Row.(Route); ok {
+					v.Row = e.annotateTLS([]Route{row})[0]
+					event = v
 				}
 			}
 			if !emit(event) {

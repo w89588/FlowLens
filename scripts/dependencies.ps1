@@ -2,7 +2,57 @@
 $procsUpstreams = [ordered]@{
     FlClash = @{ Path = '.upstream/flclash'; Revision = 'deba70d80d2af509171f9c6465de9d14719f0399'; Repository = 'concord-net/FlClash'; Tag = 'v0.9.5' }
     Mihomo = @{ Path = '.upstream/flclash/core/Clash.Meta'; Revision = 'fea29264f541cba170bb8b7dda84697aa1dbcc3b'; Patch = 'mihomo.patch' }
-    Sniffy = @{ Path = '.sources/sniffy'; Revision = '8c7b66dcf15513f56bcf58977291f3b399dbf3de'; Repository = 'mintfog/sniffy'; Tag = 'v1.0.0'; Patch = 'sniffy.patch' }
+    Sniffy = @{
+        Path = '.sources/sniffy'; Revision = '8c7b66dcf15513f56bcf58977291f3b399dbf3de'
+        Repository = 'mintfog/sniffy'; Tag = 'v1.0.0'; Patch = 'sniffy.patch'
+        PreviousTree = 'cba3a7352430b98bd0c36bae1280b2d2f0a73309'
+    }
+}
+
+function Add-ProcsPatch($ProjectRoot, $Source) {
+    $path = Join-Path $ProjectRoot $Source.Path
+    $patch = Join-Path $ProjectRoot "patches/$($Source.Patch)"
+    git -C $path apply --reverse --check --quiet $patch 2>$null
+    if ($LASTEXITCODE -eq 0) { return }
+    git -C $path apply --check --quiet $patch 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        git -C $path apply --whitespace=error-all $patch
+        Assert-ProcsSuccess
+        return
+    }
+
+    # Migrate only an exact prior patched tree. Never reset a checkout, touch
+    # the user's index, or apply a partial patch over local dependency edits.
+    $conflict = "Unexpected edits in $path. Preserve them and prepare a clean checkout."
+    if (!$Source.PreviousTree -or (git -C $path rev-parse HEAD) -ne $Source.Revision) { throw $conflict }
+    git -C $path diff --cached --quiet
+    if ($LASTEXITCODE -ne 0) { throw $conflict }
+    $extra = git -C $path ls-files --others --exclude-standard
+    if ($LASTEXITCODE -ne 0 -or $extra) { throw $conflict }
+    $scratch = Join-Path ([IO.Path]::GetTempPath()) ("procs-update-" + [guid]::NewGuid().ToString('N'))
+    $prior = $env:GIT_INDEX_FILE
+    try {
+        $env:GIT_INDEX_FILE = $scratch
+        git -C $path read-tree HEAD
+        Assert-ProcsSuccess
+        git -C $path -c core.safecrlf=false add --update
+        Assert-ProcsSuccess
+        $tree = git -C $path write-tree
+        if ($LASTEXITCODE -ne 0 -or $tree -ne $Source.PreviousTree) { throw $conflict }
+        git -C $path read-tree HEAD
+        Assert-ProcsSuccess
+        git -C $path apply --cached --whitespace=error-all $patch
+        Assert-ProcsSuccess
+        git -C $path diff --cached --binary --output="$scratch.patch" $tree --
+        Assert-ProcsSuccess
+        git -C $path apply --whitespace=error-all "$scratch.patch"
+        Assert-ProcsSuccess
+    } finally {
+        $env:GIT_INDEX_FILE = $prior
+        foreach ($file in @($scratch, "$scratch.patch")) {
+            if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
+        }
+    }
 }
 
 function Assert-ProcsSources {

@@ -1,10 +1,14 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestTLSDiagnosticUpdatesAndClear(t *testing.T) {
@@ -69,5 +73,54 @@ func TestTLSDiagnosticBoundedAndRedacted(t *testing.T) {
 	b, err := json.Marshal(rows)
 	if err != nil || strings.Contains(string(b), "secret") || strings.Contains(string(b), "route") {
 		t.Fatal("diagnostic response exposed private data or failed to serialize")
+	}
+}
+
+func TestPairedTLSOutcomes(t *testing.T) {
+	e := &Engine{lifecycle: context.Background()}
+	e.initDiagnostics()
+	e.history.notify = e.changes.publish
+	src := source{id: e.history.next.Add(1), diag: &e.diagnostics}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		e.dispatch(w, r, true)
+	}))
+	defer server.Close()
+	client := server.Client()
+	client.Timeout = 5 * time.Second
+	resp, err := client.Get(server.URL + "/procs/changes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	stream := json.NewDecoder(resp.Body)
+	next := func(kind string) map[string]any {
+		t.Helper()
+		var ev struct {
+			Kind string
+			Row  map[string]any
+		}
+		if err := stream.Decode(&ev); err != nil || ev.Kind != kind {
+			t.Fatalf("want %s, got %+v (%v)", kind, ev, err)
+		}
+		return ev.Row
+	}
+	next("ready")
+	src.ProcsTLS("private-only.test:443", "unknown raw error")
+	src.ProcsTLS("private-only.test:443", "client_rejected")
+	update := next("tls")
+	if len(update) != 2 || update["id"] != float64(src.id) || update["tls"] != tlsReasons["client_rejected"] {
+		t.Fatalf("unexpected remote TLS fields: %+v", update)
+	}
+	e.history.add(Route{ID: src.id, Flow: "test", Capture: true})
+	if row := next("route"); row["tls"] != update["tls"] || row["host"] != nil {
+		t.Fatalf("unexpected route update: %+v", row)
+	}
+	src.ProcsTLS("", "origin_cert")
+	rec := httptest.NewRecorder()
+	e.dispatch(rec, httptest.NewRequest("GET", "/procs/history", nil), true)
+	var result struct{ Data []Route }
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || len(result.Data) != 1 ||
+		result.Data[0].TLS != tlsReasons["origin_cert"] || strings.Contains(rec.Body.String(), "private-only") {
+		t.Fatalf("unexpected paired snapshot: %s (%v)", rec.Body, err)
 	}
 }

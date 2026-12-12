@@ -60,13 +60,27 @@ func (e *Engine) Attach(fd int) error {
 func (e *Engine) Detach() { e.mu.Lock(); defer e.mu.Unlock(); _ = e.setTun(false) }
 func SetResolver(f func(string, string, int32) string) {
 	process.DefaultPackageNameResolver = func(m *C.Metadata) (string, error) {
+		// Captured HTTP requests can dial again from a clone of the same
+		// inbound metadata. The original socket may already have closed.
+		if m.Process != "" {
+			return m.Process, nil
+		}
 		if m.RawSrcAddr == nil || m.RawDstAddr == nil {
 			return "", process.ErrInvalidNetwork
 		}
-		proto := int32(6)
-		if m.NetWork == C.UDP {
-			proto = 17
+		var proto int32
+		switch m.NetWork {
+		case C.TCP:
+			proto = syscall.IPPROTO_TCP
+		case C.UDP:
+			proto = syscall.IPPROTO_UDP
+		default:
+			return "", process.ErrInvalidNetwork
 		}
-		return f(m.RawSrcAddr.String(), m.RawDstAddr.String(), proto), nil
+		name := f(m.RawSrcAddr.String(), m.RawDstAddr.String(), proto)
+		if name == "" {
+			return "", process.ErrNotFound
+		}
+		return name, nil
 	}
 }

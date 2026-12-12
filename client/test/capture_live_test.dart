@@ -161,6 +161,144 @@ Future<void> _tap(WidgetTester t, String label) async {
 }
 
 void main() {
+  testWidgets('远程 HTTP 只关联精确 flow，同一连接的每个 flow 均可收到 TLS 诊断', (t) async {
+    t.view.physicalSize = const Size(1420, 880);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final local = _LiveGateway(), phone = _LiveGateway();
+    addTearDown(local.close);
+    addTearDown(phone.close);
+    phone.requestsHTTP = [phone.http('trustedtun.flowlens.test')];
+    phone.history = [
+      {...phone.route(), 'flow': 'other', 'process': 'other.package'},
+      {
+        ...phone.route(),
+        'flow': 'f',
+        'target': '192.0.2.15:443',
+        'ip': '192.0.2.15',
+        'host': 'trustedtun.flowlens.test',
+        'process': 'dev.flowlens.localprobe',
+      },
+    ];
+    await t.pumpWidget(
+      MaterialApp(
+        home: Workbench(gateway: local, paired: phone, captureOnly: true),
+      ),
+    );
+    await t.pumpAndSettle();
+    phone.emit('ready');
+    await _drain(t);
+    expect(find.textContaining('other.package'), findsNothing);
+    expect(find.textContaining('dev.flowlens.localprobe'), findsWidgets);
+    await t.enterText(find.byType(TextField).first, '192.0.2.15:443');
+    await t.pumpAndSettle();
+    await _tap(t, 'https://trustedtun.flowlens.test/view');
+    expect(find.textContaining('192.0.2.15'), findsWidgets);
+    phone.emit('tls', {'id': '11', 'tls': '错误的连接'});
+    phone.emit('tls', {'id': 12, 'tls': '错误的连接'});
+    phone.emit('tls', {'id': 11, 'tls': '客户端拒绝了代理证书'});
+    await _drain(t);
+    expect(find.textContaining('错误的连接'), findsNothing);
+    expect(find.text('TLS · 客户端拒绝了代理证书'), findsOneWidget);
+    expect(find.textContaining('请核对手机'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, '');
+    phone.history.last['tls'] = '客户端拒绝了代理证书';
+    local.filters = {
+      'excludeHosts': ['192.0.2.15'],
+    };
+    phone.emit('reset');
+    await _drain(t);
+    await _tap(t, 'https://trustedtun.flowlens.test/view');
+    expect(find.textContaining('dev.flowlens.localprobe'), findsNothing);
+    expect(find.text('排除域名或 IP · 192.0.2.15'), findsOneWidget);
+    expect(find.textContaining('192.0.2.15'), findsOneWidget);
+    expect(find.textContaining('客户端拒绝了代理证书'), findsNothing);
+    phone.requestsHTTP.single['processName'] = 'fallback.package';
+    local.filters = {
+      'excludeApps': ['dev.flowlens.localprobe'],
+    };
+    phone.emit('reset');
+    await _drain(t);
+    expect(find.text('没有匹配的流量'), findsOneWidget);
+    expect(find.textContaining('fallback.package'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('连接显示域名和 IP，窄屏可按原始 UID 筛选且不把 UID 当包名', (t) async {
+    final a = await _start(t);
+    t.view.physicalSize = const Size(320, 720);
+    a.history = [
+      {
+        ...a.route(),
+        'target': '[2001:db8::15]:443',
+        'host': 'probe.test',
+        'ip': '2001:db8::15',
+        'process': 'UID 0',
+      },
+      {
+        ...a.route(),
+        'id': 12,
+        'target': '192.0.2.16:443',
+        'process': 'UID 10369',
+      },
+    ];
+    a.emit('reset');
+    await _drain(t);
+    expect(find.text('probe.test:443'), findsOneWidget);
+    expect(find.textContaining('2001:db8::15'), findsOneWidget);
+    expect(find.textContaining('未获取域名'), findsOneWidget);
+    expect(find.text('UID 10369 · 包名未知'), findsOneWidget);
+    await t.tap(find.byTooltip('筛选应用'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('UID 0 · 包名未知').last);
+    await t.pumpAndSettle();
+    expect(find.text('probe.test:443'), findsOneWidget);
+    expect(find.text('192.0.2.16:443'), findsNothing);
+    await t.tap(find.byTooltip('路由操作'));
+    await t.pumpAndSettle();
+    expect(find.text('为此应用选择策略组'), findsNothing);
+    expect(find.text('加入应用显示策略'), findsOneWidget);
+    await t.tapAt(const Offset(4, 4));
+    await t.pumpAndSettle();
+    await _tap(t, 'probe.test:443');
+    expect(find.textContaining('2001:db8::15'), findsWidgets);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('手机连接列表为包名和握手错误单独留行', (t) async {
+    final a = await _start(t);
+    t.view.physicalSize = const Size(320, 720);
+    a.history = [
+      {
+        ...a.route(),
+        'target': '192.0.2.15:443',
+        'host': 'stricttun.flowlens.test',
+        'process': 'dev.flowlens.localprobe',
+        'tls': '客户端拒绝了代理证书',
+        'chain': null,
+      },
+    ];
+    a.emit('reset');
+    await _drain(t);
+    expect(find.text('握手失败'), findsOneWidget);
+    final name = find.text('dev.flowlens.localprobe');
+    final tls = find.text('客户端拒绝了代理证书');
+    expect(
+      t.getTopLeft(name).dy,
+      greaterThanOrEqualTo(
+        t.getBottomLeft(find.text('stricttun.flowlens.test:443')).dy,
+      ),
+    );
+    expect(
+      t.getTopLeft(tls).dy,
+      greaterThanOrEqualTo(t.getBottomLeft(name).dy),
+    );
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
   test('分流按最终出口判定，连接超时与策略拒绝分开', () {
     expect(
       routeDisposition({

@@ -9,6 +9,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'gateway.dart';
+import 'capture_endpoint.dart';
 import 'capture_filter.dart';
 
 part 'traffic.dart';

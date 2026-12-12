@@ -45,7 +45,7 @@ index 2233d62..90206ac 100644
  		return fmt.Errorf("范围外的 Upgrade 请求建立连接失败 %s: %w", target, err)
  	}
 diff --git a/capture/processors/http/flow_pipeline.go b/capture/processors/http/flow_pipeline.go
-index 5323412..783c3a3 100644
+index 5323412..4d4f049 100644
 --- a/capture/processors/http/flow_pipeline.go
 +++ b/capture/processors/http/flow_pipeline.go
 @@ -3,6 +3,7 @@
@@ -56,7 +56,30 @@ index 5323412..783c3a3 100644
  package http
  
  import (
-@@ -53,6 +54,9 @@ type clientResponder interface {
+@@ -43,6 +44,22 @@ type clientResponder interface {
+ 	closeAfterResponse()
+ }
+ 
++// Bind only through the original client address supplied by FlowLens. The
++// process must be present in the very first snapshot, even for a local reply.
++// On completion the owner can fill in a missing route when no dial occurred.
++func bindCapturedFlow(f *flow.Flow, addr net.Addr) func() {
++	if owner, ok := addr.(interface{ ProcsFlow(string) (string, func()) }); ok {
++		name, done := owner.ProcsFlow(f.ID)
++		if name != "" {
++			f.SetProcess(&flow.ProcessInfo{Name: name})
++		}
++		if done != nil {
++			return done
++		}
++	}
++	return func() {}
++}
++
+ // runFlowPipeline 是协议无关的请求处理核心:构造 Flow → 请求插件 →
+ // 转发 / mock / abort / 断点 → 响应插件 → 经 responder 写回客户端。
+ //
+@@ -53,6 +70,9 @@ type clientResponder interface {
  //
  // activePipeline 为 nil(独立测试 / 未装配管道)时按 Continue 处理,退化为纯转发。
  func runFlowPipeline(server types.Server, request *http.Request, protocol string, clientAddr, proxyAddr net.Addr, r clientResponder) error {
@@ -66,8 +89,11 @@ index 5323412..783c3a3 100644
  	// gRPC 双向流:在读取请求体之前接管(否则 BuildRequestFlow 的 io.ReadAll(req.Body)
  	// 会在双向/客户端流上死锁)。仅限 h2 —— 双向/客户端流只存在于 h2,且 h2 无原始头序列
  	// 可保真,自建出站请求不损失保真度;h1 的 gRPC-web(单向)仍走原有保真转发(经
-@@ -72,7 +76,10 @@ func runFlowPipeline(server types.Server, request *http.Request, protocol string
+@@ -70,9 +90,13 @@ func runFlowPipeline(server types.Server, request *http.Request, protocol string
+ 
+ 	ctx := context.Background()
  	if flowSink != nil {
++		defer bindCapturedFlow(f, clientAddr)()
  		flowSink.RecordFlowStarted(f)
  	}
 -	asyncResolveProcess(f, clientAddr, proxyAddr)
@@ -78,7 +104,7 @@ index 5323412..783c3a3 100644
  
  	// 请求体没读全:转发出去会按截断长度重算 Content-Length,上游将把残缺请求当成完整
  	// 请求接受。回 400 并断开 —— 连接的读指针已停在 body 中间,再复用只会把剩余 body
-@@ -153,6 +160,9 @@ func runFlowPipeline(server types.Server, request *http.Request, protocol string
+@@ -153,6 +177,9 @@ func runFlowPipeline(server types.Server, request *http.Request, protocol string
  		noteOriginRejection(server, request, err, r)
  		return r.writeBadGateway()
  	}
@@ -109,7 +135,7 @@ index e861973..734dcc1 100644
  			return
  		}
 diff --git a/capture/processors/http/processor.go b/capture/processors/http/processor.go
-index f7da174..238979d 100644
+index f7da174..040d1e0 100644
 --- a/capture/processors/http/processor.go
 +++ b/capture/processors/http/processor.go
 @@ -3,6 +3,7 @@
@@ -138,8 +164,29 @@ index f7da174..238979d 100644
  	err := ws.Process(server)
  	if p.isHttps {
  		bypassRejectingOrigin(server, p.request, ws.UpstreamErr())
+@@ -736,7 +741,9 @@ func (p *Processor) recordTLSFailure(host string, cause error) {
+ 		Header: map[string][]string{},
+ 	}
+ 	if conn := p.conn.GetConn(); conn != nil {
+-		f.Request.ClientIP = conn.RemoteAddr().String()
++		addr := conn.RemoteAddr()
++		f.Request.ClientIP = addr.String()
++		defer bindCapturedFlow(f, addr)()
+ 	}
+ 	now := time.Now()
+ 	f.Timing.CompletedAt = now
+@@ -744,6 +751,8 @@ func (p *Processor) recordTLSFailure(host string, cause error) {
+ 
+ 	// f 在此之后不再被本 goroutine 改动,故与 resolveProcessAsync 内异步读取无竞态。
+ 	flowSink.RecordFlowStarted(f)
+-	p.resolveProcessAsync(f)
++	if types.ProcsDial == nil {
++		p.resolveProcessAsync(f)
++	}
+ 	flowSink.RecordFlowCompleted(f)
+ }
 diff --git a/capture/processors/http/streaming.go b/capture/processors/http/streaming.go
-index 6c3dfe6..70e4c67 100644
+index 6c3dfe6..04865b7 100644
 --- a/capture/processors/http/streaming.go
 +++ b/capture/processors/http/streaming.go
 @@ -3,6 +3,7 @@
@@ -150,8 +197,11 @@ index 6c3dfe6..70e4c67 100644
  package http
  
  import (
-@@ -705,7 +706,10 @@ func runGRPCStream(server types.Server, request *http.Request, protocol string,
+@@ -703,9 +704,13 @@ func runGRPCStream(server types.Server, request *http.Request, protocol string,
+ 	}
+ 	f.Metadata["stream"] = flow.StreamGRPC
  	if flowSink != nil {
++		defer bindCapturedFlow(f, clientAddr)()
  		flowSink.RecordFlowStarted(f)
  	}
 -	asyncResolveProcess(f, clientAddr, proxyAddr)
@@ -162,7 +212,7 @@ index 6c3dfe6..70e4c67 100644
  
  	// 请求阶段插件(头部级)。Mock 在 gRPC 下不支持,按继续处理。
  	if activePipeline != nil {
-@@ -787,6 +791,9 @@ func runGRPCStream(server types.Server, request *http.Request, protocol string,
+@@ -787,6 +792,9 @@ func runGRPCStream(server types.Server, request *http.Request, protocol string,
  		noteOriginRejection(server, outReq, err, r)
  		return r.writeBadGateway()
  	}

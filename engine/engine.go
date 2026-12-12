@@ -330,15 +330,13 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		return
 	}
 	if path == "/procs/changes" && r.Method == "GET" {
-		e.streamChanges(w, r, remote)
+		e.streamChanges(w, r)
 		return
 	}
 	if path == "/procs/history" && r.Method == "GET" {
-		rows := e.history.list(500)
-		if !remote {
-			rows = e.annotateTLS(rows)
-		}
-		send(w, rows, nil)
+		// Paired viewers receive only the same fixed outcome text as the
+		// change feed. HTTPS settings and diagnostic records stay local.
+		send(w, e.annotateTLS(e.history.list(500)), nil)
 		return
 	}
 	if remote {

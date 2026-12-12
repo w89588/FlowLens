@@ -26,6 +26,10 @@ String routeDisposition(Json route) {
   }
   if (error == '已阻止代理回环') return '已阻止';
   if (error.isNotEmpty) return '失败';
+  if (exit == null &&
+      (route['tls'] == '客户端拒绝了代理证书' || route['tls'] == '客户端 TLS 握手失败')) {
+    return '握手失败';
+  }
   if (exit == 'DIRECT') return '直连';
   // Interception emits a preliminary group name before the outbound dial.
   if (route['capture'] == true &&
@@ -37,16 +41,46 @@ String routeDisposition(Json route) {
   return exit == null ? '待确认' : '代理';
 }
 
+final _androidUid = RegExp(r'^UID [0-9]+$', caseSensitive: false);
+
+String _processLabel(String value) =>
+    _androidUid.hasMatch(value) ? '$value · 包名未知' : value;
+
 extension _Traffic on _Desk {
   String keyFor(Json r) =>
       view == 0 ? '${r['id']}:${r['flow'] ?? ''}' : '${r['id']}';
-  String processName(Json r) {
-    final name = view == 0 ? r['process'] : routeByFlow[r['id']]?['process'];
-    return name is String && name.isNotEmpty ? name : r['processName'] ?? '';
+  String _owner(Json row, Json? route) {
+    final name = route?['process'];
+    return name is String && name.isNotEmpty ? name : row['processName'] ?? '';
   }
 
-  String destination(Json r) =>
-      r['target'] ?? r['request']?['url'] ?? r['url'] ?? '';
+  String processName(Json row) =>
+      _owner(row, view == 0 ? row : _linkedRoute(row));
+
+  // A hidden route cannot donate its process to a row, or bypass an app
+  // exclusion by falling back to the request's own process name.
+  bool _matchesPolicy(Json row, CaptureFilter filters) {
+    final route = view == 0
+        ? row
+        : row['request'] is Map
+        ? routeByFlow[row['id']]
+        : null;
+    final owner = _owner(row, route);
+    if (!filters.matches(row, process: owner)) return false;
+    if (view == 0 ||
+        route == null ||
+        owner == row['processName'] ||
+        filters.values('apps').isEmpty &&
+            filters.values('excludeApps').isEmpty) {
+      return true;
+    }
+    return filters.matchesLinkedRoute(row, route, process: owner) ||
+        filters.matches(row);
+  }
+
+  String destination(Json r) => view == 0
+      ? CaptureEndpoint(r).primary
+      : r['request']?['url'] ?? r['url'] ?? r['target'] ?? '';
   String chain(Json r) => ((r['chain'] as List?) ?? []).reversed
       .whereType<String>()
       .map(_nodeDisplayName)
@@ -59,7 +93,7 @@ extension _Traffic on _Desk {
     if (row['request'] == null) return null;
     final route = routeByFlow[row['id']];
     return route != null &&
-            filters.matchesLinkedRoute(row, route, process: processName(row))
+            filters.matchesLinkedRoute(row, route, process: _owner(row, route))
         ? route
         : null;
   }
@@ -98,10 +132,11 @@ extension _Traffic on _Desk {
   }
 
   bool _matchesRow(Json r, {bool checkApp = true}) {
-    final name = processName(r);
-    if (policy?.matches(r, process: name) != true ||
+    final filters = policy;
+    if (filters == null ||
+        !_matchesPolicy(r, filters) ||
         view == 4 && !stars.contains(r['id']) ||
-        checkApp && app.isNotEmpty && app != name) {
+        checkApp && app.isNotEmpty && app != processName(r)) {
       return false;
     }
     if (search.isEmpty) return true;
@@ -111,7 +146,7 @@ extension _Traffic on _Desk {
       return name.isNotEmpty && route != null && _routeExit(route) == name;
     }
     final text = [
-      name,
+      processName(r),
       destination(r),
       r['request']?['method'],
       r['method'],
@@ -122,7 +157,14 @@ extension _Traffic on _Desk {
       route?['rule'],
       r['error'],
       route?['tls'],
-      if (route != null) ...[chain(route), routeDisposition(route)],
+      if (route != null) ...[
+        route['host'],
+        route['ip'],
+        route['target'],
+        if (view != 0) CaptureEndpoint(route).primary,
+        chain(route),
+        routeDisposition(route),
+      ],
     ].whereType<Object>().join(' ');
     return text.toLowerCase().contains(search.toLowerCase());
   }
@@ -190,9 +232,8 @@ extension _Traffic on _Desk {
         policy: current,
         chooseProcesses: chooseRunningProcesses,
         total: source.length,
-        preview: (draft) => source
-            .where((r) => draft.matches(r, process: processName(r)))
-            .length,
+        preview: (draft) =>
+            source.where((r) => _matchesPolicy(r, draft)).length,
       ),
     );
     if (next != null && mounted) await _applyPolicy(next);
@@ -273,11 +314,14 @@ extension _Traffic on _Desk {
           name.isEmpty ? Icons.apps : Icons.terminal_rounded,
           size: 17,
         ),
-        title: Text(
-          name.isEmpty ? '所有应用' : name,
-          style: const TextStyle(fontSize: 12),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+        title: Tooltip(
+          message: _processLabel(name),
+          child: Text(
+            name.isEmpty ? '所有应用' : _processLabel(name),
+            style: const TextStyle(fontSize: 12),
+            maxLines: _androidUid.hasMatch(name) ? 2 : 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
         trailing: Text('$total', style: context.fl.compact),
         onTap: () => _selectApp(name),
@@ -442,7 +486,10 @@ extension _Traffic on _Desk {
                     child: Row(
                       children: [
                         if (app.isNotEmpty)
-                          _FilterTag('应用 · $app', context.fl.secondary),
+                          _FilterTag(
+                            '应用 · ${_processLabel(app)}',
+                            context.fl.secondary,
+                          ),
                         if (search.startsWith('节点='))
                           _FilterTag('同一出口', context.fl.secondary)
                         else if (search.isNotEmpty)
@@ -533,7 +580,7 @@ extension _Traffic on _Desk {
                 itemBuilder: (_) => [
                   const PopupMenuItem(value: '', child: Text('所有应用')),
                   for (final n in names)
-                    PopupMenuItem(value: n, child: Text(n)),
+                    PopupMenuItem(value: n, child: Text(_processLabel(n))),
                 ],
               ),
             Padding(
@@ -605,12 +652,16 @@ extension _Traffic on _Desk {
                             ),
                           ),
                           Expanded(
-                            child: Text('目标地址', style: context.fl.compact),
+                            child: Text(
+                              mobile ? '目标地址与应用' : '目标地址',
+                              style: context.fl.compact,
+                            ),
                           ),
-                          Text(
-                            view == 0 ? '进程' : '结果',
-                            style: context.fl.compact,
-                          ),
+                          if (!mobile || view != 0)
+                            Text(
+                              view == 0 ? '进程' : '结果',
+                              style: context.fl.compact,
+                            ),
                         ],
                       ),
                     ),
@@ -693,10 +744,7 @@ extension _Traffic on _Desk {
                                     ),
                                   );
                                 }
-                                return SizedBox(
-                                  height: 68,
-                                  child: trafficRow(r),
-                                );
+                                return trafficRow(r);
                               },
                             ),
                     ),
@@ -720,22 +768,38 @@ extension _Traffic on _Desk {
   }
 
   Widget trafficRow(Json r) {
-    final String target = destination(r);
+    final route = _linkedRoute(r);
+    final endpoint = route == null ? null : CaptureEndpoint(route);
+    final String target = view == 0 && endpoint != null
+        ? endpoint.primary
+        : destination(r);
+    final compact = mobile;
+    final tls = route?['tls'];
+    final rawName = _owner(r, route);
+    final name = _processLabel(rawName);
     final String method = view == 0
         ? routeDisposition(r)
         : r['request']?['method'] ?? r['method'] ?? r['kind'] ?? 'WS';
     final String code = view == 0
-        ? processName(r)
+        ? name
         : '${r['response']?['status'] ?? r['statusCode'] ?? r['status'] ?? ''}';
-    final String sub = view == 0
-        ? [
-            r['tls'],
-            r['protocol']?.toString().toUpperCase(),
-            chain(r),
-          ].whereType<String>().join('  ·  ')
-        : '${r['duration'] ?? 0} ms  ·  ${processName(r)}  ${r['messageCount'] ?? ''}';
+    final sub = [
+      if (view == 0) ...[
+        ...?endpoint?.secondary,
+        if (endpoint?.ipOnly == true) '未获取域名',
+        if (!compact) tls,
+        r['protocol']?.toString().toUpperCase(),
+        chain(r),
+      ] else ...[
+        if (!compact) tls,
+        '${r['duration'] ?? 0} ms',
+        if (!compact) name,
+        r['messageCount']?.toString(),
+      ],
+    ].whereType<String>().where((v) => v.isNotEmpty).join('  ·  ');
     final bad =
         method == '拒绝' ||
+        method == '握手失败' ||
         (int.tryParse(code) ?? 0) >= 400 ||
         r['error'] != null;
     final color = bad
@@ -757,7 +821,11 @@ extension _Traffic on _Desk {
           onLongPress: () => toggleRow(r),
           onTap: () => workspace.multi ? toggleRow(r) : pickRow(r),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            constraints: const BoxConstraints(minHeight: 68),
+            padding: EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: compact ? 9 : 4,
+            ),
             decoration: BoxDecoration(
               border: Border(
                 left: tint == null
@@ -796,19 +864,49 @@ extension _Traffic on _Desk {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Text(
-                        target,
-                        style: TextStyle(fontSize: 13, color: context.fl.text),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      Tooltip(
+                        message: target,
+                        triggerMode: TooltipTriggerMode.manual,
+                        child: Text(
+                          target,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: context.fl.text,
+                          ),
+                          maxLines: compact && view == 0 ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                       const SizedBox(height: 4),
-                      Text(
-                        sub,
-                        style: context.fl.compact,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      if (sub.isNotEmpty)
+                        Tooltip(
+                          message: sub,
+                          triggerMode: TooltipTriggerMode.manual,
+                          child: Text(
+                            sub,
+                            style: context.fl.compact,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      if (compact && name.isNotEmpty)
+                        Text(
+                          name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.fl.compact,
+                        ),
+                      if (compact && tls is String && tls.isNotEmpty)
+                        Text(
+                          tls,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.fl.compact.copyWith(
+                            color: bad
+                                ? context.fl.danger
+                                : context.fl.secondary,
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -816,19 +914,27 @@ extension _Traffic on _Desk {
                   Icon(Icons.star, size: 15, color: context.fl.warning),
                 if (!remote && workspace.favorites.containsKey(r['id']))
                   Icon(Icons.bookmark, size: 15, color: context.fl.primary),
-                const SizedBox(width: 6),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: mobile ? 65 : 110),
-                  child: Text(
-                    code,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.fl.compact.copyWith(
-                      color: bad ? context.fl.danger : context.fl.muted,
+                if (!compact || view != 0) ...[
+                  const SizedBox(width: 6),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: compact ? 65 : 110),
+                    child: Tooltip(
+                      message: code,
+                      triggerMode: TooltipTriggerMode.manual,
+                      child: Text(
+                        code,
+                        maxLines: view == 0 && _androidUid.hasMatch(rawName)
+                            ? 2
+                            : 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.fl.compact.copyWith(
+                          color: bad ? context.fl.danger : context.fl.muted,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-                if (mobile && hasRoute && !workspace.multi)
+                ],
+                if (compact && hasRoute && !workspace.multi)
                   Builder(
                     builder: (c) => IconButton(
                       tooltip: '路由操作',
@@ -919,6 +1025,18 @@ extension _Traffic on _Desk {
     final r = detail;
     final isHttp = r['request'] != null;
     final route = _linkedRoute(r);
+    final endpoint = route == null ? null : CaptureEndpoint(route);
+    final advice = _tlsAdvice(r, route, remote: remote);
+    final routeSummary = [
+      if (endpoint != null) ...[
+        if (view != 0 && endpoint.host != _targetHost(r, route!))
+          endpoint.primary,
+        ...endpoint.secondary,
+        if (endpoint.ipOnly && view == 0) '未获取域名',
+      ],
+      route?['rule'],
+      if (route != null) chain(route),
+    ].whereType<String>().where((v) => v.isNotEmpty).join('  ·  ');
     final id = r['id'];
     final selectedKey = viewID;
     final selection = feed.selection;
@@ -1017,11 +1135,11 @@ extension _Traffic on _Desk {
             ],
           ),
         ),
-        if (route != null)
+        if (routeSummary.isNotEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              '${route['rule']}  ·  ${chain(route)}',
+              routeSummary,
               style: context.fl.compact.copyWith(color: context.fl.primary),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -1032,8 +1150,22 @@ extension _Traffic on _Desk {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: Text(
               'TLS · ${route!['tls']}',
-              style: context.fl.compact.copyWith(color: context.fl.secondary),
+              style: context.fl.compact.copyWith(
+                color: advice == null
+                    ? context.fl.secondary
+                    : context.fl.danger,
+              ),
               maxLines: smallHeight ? 1 : 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        if (advice != null && !smallHeight)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              advice,
+              style: context.fl.compact,
+              maxLines: 3,
               overflow: TextOverflow.ellipsis,
             ),
           ),

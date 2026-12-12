@@ -156,6 +156,8 @@ rules:
 	t.Run("MCP", func(t *testing.T) { testMCP(t, e) })
 	t.Run("TLS-origin", func(t *testing.T) { testOriginDiagnostic(t, e, pu) })
 	t.Run("HTTPS-controls", func(t *testing.T) { testHTTPSControls(t, e, apiCall, pu) })
+	t.Run("transparent-target", func(t *testing.T) { testTransparentTarget(t, e) })
+	t.Run("captured-flow-sessions", func(t *testing.T) { testCapturedFlowSessions(t, e, apiCall) })
 	t.Run("quick-config", func(t *testing.T) { testQuickConfig(t, e) })
 	t.Run("library", func(t *testing.T) { testLibrarySwitch(t, e) })
 	t.Run("capture-workspace", func(t *testing.T) { testCaptureWorkspace(t, e) })

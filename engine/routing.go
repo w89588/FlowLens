@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-
 	"net/netip"
 	"strconv"
 	"strings"
@@ -79,6 +78,10 @@ type history struct {
 func (h *history) add(r Route) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.addLocked(r)
+}
+
+func (h *history) addLocked(r Route) {
 	if len(h.entries) >= 3000 {
 		h.entries = append([]Route(nil), h.entries[500:]...)
 	}
@@ -115,6 +118,7 @@ type source struct {
 	md   *C.Metadata
 	id   uint64
 	diag *tlsDiagnostics
+	link *captureLink
 }
 type incoming struct {
 	net.Conn
@@ -183,7 +187,11 @@ func (e *Engine) inspect(conn net.Conn, m *C.Metadata, p C.Proxy, r C.Rule) bool
 	e.live[id] = conn
 	e.liveMu.Unlock()
 	defer func() { e.liveMu.Lock(); delete(e.live, id); e.liveMu.Unlock() }()
-	e.app.Engine.Listener().ServeTransparent(incoming{conn, source{endpoint(row.Source), m.Clone(), id, &e.diagnostics}, endpoint(m.RemoteAddress())})
+	src := source{
+		endpoint: endpoint(row.Source), md: m.Clone(), id: id, diag: &e.diagnostics,
+		link: &captureLink{history: &e.history, entry: row},
+	}
+	e.app.Engine.Listener().ServeTransparent(incoming{conn, src, endpoint(row.Target)})
 	return true
 }
 
@@ -231,9 +239,19 @@ func (e *Engine) routedDial(ctx context.Context, network, address string, report
 	id := e.history.next.Add(1)
 	if ok {
 		md = src.md.Clone()
+		// Do not look up the Android socket owner again during a later
+		// request. The client may have closed and the port been reused.
+		md.RawSrcAddr = nil
 		id = src.id
 	}
-	if !ok || !strings.EqualFold(address, md.RemoteAddress()) {
+	// For a transparent request, Host/SNI may be an alias known only to
+	// the app. Reuse the actual destination and the sniffed rule host only
+	// when Sniffy confirms this is still the original request authority.
+	if ok && strings.EqualFold(types.PinnedDialAddr(ctx, address), md.RemoteAddress()) {
+		if !strings.EqualFold(address, md.RemoteAddress()) && e.isOwn(md.RemoteAddress()) {
+			return nil, errors.New("已阻止代理回环")
+		}
+	} else {
 		md.DstIP = netip.Addr{}
 		md.DstGeoIP = nil
 		md.DstIPASN = ""

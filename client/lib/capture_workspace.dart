@@ -149,7 +149,7 @@ extension _CaptureToolbox on _Desk {
                               final name = results[i], key = name.toLowerCase();
                               return CheckboxListTile(
                                 dense: true,
-                                title: Text(name),
+                                title: Text(_processLabel(name)),
                                 value: chosen.contains(key),
                                 onChanged: (v) => update(() {
                                   if (v == true) {
@@ -307,12 +307,17 @@ extension _CaptureToolbox on _Desk {
   String groupName(Json r) {
     switch (workspace.group) {
       case 'host':
+        if (view == 0) {
+          final host = CaptureEndpoint(r).host;
+          return host.isEmpty ? '未知域名' : host;
+        }
         final target = destination(r);
         return Uri.tryParse(target.contains('://') ? target : '//$target')
                 ?.host ??
             '未知域名';
       case 'process':
-        return processName(r).isEmpty ? '未知进程' : processName(r);
+        final name = processName(r);
+        return name.isEmpty ? '未知进程' : _processLabel(name);
       case 'status':
         return '${r['response']?['status'] ?? r['statusCode'] ?? r['status'] ?? r['rule'] ?? '未知'}';
       case 'mark':

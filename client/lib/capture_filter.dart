@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'capture_endpoint.dart';
+
 /// Display-only policy. Missing constrained attributes never match, including
 /// on connection and WebSocket summaries that have no HTTP response fields.
 class CaptureFilter {
@@ -83,7 +85,9 @@ class CaptureFilter {
     switch (key) {
       case 'hosts':
         final wildcard = value.startsWith('*.');
-        final plain = _plainHost(wildcard ? value.substring(2) : value);
+        final plain = CaptureEndpoint.normalizeHost(
+          wildcard ? value.substring(2) : value,
+        );
         final ip = InternetAddress.tryParse(plain);
         if (plain.isEmpty ||
             wildcard && ip != null ||
@@ -128,17 +132,6 @@ class CaptureFilter {
     return result;
   }
 
-  static String _plainHost(String value) {
-    var name = value.toLowerCase();
-    if (name.endsWith('.')) name = name.substring(0, name.length - 1);
-    if (name.startsWith('[') && name.endsWith(']')) {
-      name = name.substring(1, name.length - 1);
-    }
-    return name.contains(':')
-        ? InternetAddress.tryParse(name)?.address ?? ''
-        : name;
-  }
-
   static bool _matchHost(String value, String host) {
     if (!value.startsWith('*.')) return value == host;
     final suffix = value.substring(2);
@@ -164,7 +157,8 @@ class CaptureFilter {
     Map<String, dynamic> route, {
     required String process,
   }) {
-    if (row['id'] == null ||
+    if (row['id'] is! String ||
+        row['id'] == '' ||
         row['id'] != route['flow'] ||
         row['request'] is! Map ||
         !matches(row, process: process)) {
@@ -222,23 +216,32 @@ class CaptureFilter {
     final raw = _text(request['url'] ?? row['url']);
     final uri = raw.isEmpty ? null : Uri.tryParse(raw);
     if (_uses('hosts')) {
-      final target = _text(row['target'] ?? request['host'] ?? row['host']);
-      final host = uri?.hasAuthority == true
-          ? uri!.host
-          : Uri.tryParse('//$target')?.host ?? '';
-      if (!_matches('hosts', _plainHost(host), _matchHost)) return false;
-      if (values('excludeHosts').isNotEmpty) {
-        for (final value in [row['ip'], row['host'], request['host']]) {
-          if (value is! String || value.isEmpty) continue;
-          final alias =
-              InternetAddress.tryParse(value)?.address ??
-              Uri.tryParse('//$value')?.host ??
-              '';
-          if (values('excludeHosts')
-              .any((v) => _matchHost(v, _plainHost(alias)))) {
-            return false;
-          }
-        }
+      final aliases = CaptureEndpoint(row).aliases;
+      final requestHost = CaptureEndpoint.hostOf(request['host']);
+      final authority = uri?.hasAuthority == true
+          ? CaptureEndpoint.normalizeHost(uri!.host)
+          : requestHost;
+      // A route can match its own domain or IP. A request must qualify by
+      // its own authority. An alias can veto, never admit a different URL.
+      final candidates = row['request'] is Map || raw.isNotEmpty
+          ? (<String>{authority}..remove(''))
+          : aliases;
+      if (candidates.isEmpty) return false;
+      final deny = values('excludeHosts');
+      if (deny.isNotEmpty &&
+          [
+            ...aliases,
+            authority,
+            requestHost,
+          ].any((host) => deny.any((token) => _matchHost(token, host)))) {
+        return false;
+      }
+      final allow = values('hosts');
+      if (allow.isNotEmpty &&
+          !candidates.any(
+            (host) => allow.any((token) => _matchHost(token, host)),
+          )) {
+        return false;
       }
     }
     if (_uses('paths')) {
