@@ -193,7 +193,10 @@ extension _RouteDetails on _Desk {
     }
     if (remote || working) return;
     if (action == 'compare') {
-      await openNetworkHealth(host: host);
+      // A narrow capture window can have the selected request in a sheet.
+      // Let the sheet close when that selection is cleared.
+      selectPage(networkHealthPage, host: host);
+      detailsVersion.value++;
       return;
     }
     if (route.isEmpty) return;

@@ -211,7 +211,7 @@ extension _WindowControls on _Desk {
     }
   }
 
-  Widget header() {
+  Widget header({List<Widget> actions = const []}) {
     final cap = status['capture']?['profileId'] != null
         ? '应用抓包'
         : {'off': '未抓包', 'all': '全局抓包', 'scope': '指定抓包'}[capture] ?? '未抓包';
@@ -228,47 +228,37 @@ extension _WindowControls on _Desk {
       child: LayoutBuilder(
         builder: (context, box) {
           final textFactor = MediaQuery.textScalerOf(context).scale(14) / 14;
-          final available = box.maxWidth / textFactor.clamp(1, 2);
+          final available =
+              (box.maxWidth - 48 * actions.length) / textFactor.clamp(1, 2);
           final dense = available < 610;
+          final compactSection = dense && actions.isNotEmpty;
           return Row(
             children: [
-              if (only) ...[
-                if (Navigator.canPop(context))
-                  IconButton(
-                    tooltip: '返回主窗口',
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.arrow_back),
-                  ),
-                PopupMenuButton<int>(
-                  tooltip: '抓包工具',
-                  icon: const Icon(Icons.menu),
-                  onSelected: selectPage,
-                  itemBuilder: (_) => [
-                    for (final i in [
-                      0,
-                      if (!remote) httpsPage,
-                      3,
-                      4,
-                      if (!remote) 5,
-                    ])
-                      PopupMenuItem(
-                        value: i,
-                        child: Row(
-                          children: [
-                            Icon(icons[i], color: context.fl.primary, size: 19),
-                            gap,
-                            Text(pages[i]),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ] else if (mobile)
+              if (only && ModalRoute.of(context)?.isFirst == false)
                 IconButton(
+                  tooltip: '返回主窗口',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.arrow_back),
+                ),
+              if (mobile)
+                IconButton(
+                  tooltip: only ? '抓包工具' : '打开导航',
                   onPressed: () => scaffold.currentState?.openDrawer(),
                   icon: const Icon(Icons.menu),
                 ),
-              if (!dense)
+              if (compactSection)
+                Expanded(
+                  child: Text(
+                    pages[page],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                )
+              else if (!dense || only && available >= 450)
                 Text(
                   pages[page],
                   style: const TextStyle(
@@ -296,7 +286,8 @@ extension _WindowControls on _Desk {
                   ),
                 ],
               ],
-              const Spacer(),
+              if (!compactSection) const Spacer(),
+              ...actions,
               if (!only && !remote && available >= 660)
                 IconButton(
                   tooltip: '快捷操作 · Ctrl + K',
@@ -318,6 +309,26 @@ extension _WindowControls on _Desk {
                     label: const Text('切回本机'),
                   ),
                 ],
+              ] else if (compactSection) ...[
+                if (available >= 350)
+                  IconButton(
+                    tooltip: only ? cap : entry,
+                    onPressed: working
+                        ? null
+                        : only
+                        ? captureMode
+                        : networkEntry,
+                    icon: Icon(only ? Icons.radar_rounded : Icons.lan_outlined),
+                  ),
+                if (box.maxWidth >= 340)
+                  IconButton(
+                    tooltip: running ? '停止代理' : '启动代理',
+                    onPressed: working ? null : startStop,
+                    icon: Icon(
+                      running ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                      color: context.fl.primary,
+                    ),
+                  ),
               ] else ...[
                 if (!only)
                   TextButton.icon(

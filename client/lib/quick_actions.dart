@@ -111,14 +111,14 @@ extension _QuickActions on _Desk {
           '流量统计',
           '应用、域名与节点',
           Icons.bar_chart_rounded,
-          () => openInsights(),
+          () async => selectPage(trafficStatsPage),
         ),
         _QuickItem(
           '工具',
           '节点健康',
           '延迟与可用率',
           Icons.monitor_heart_outlined,
-          () => openInsights(health: true),
+          () async => selectPage(nodeHealthPage),
         ),
       ];
       final failures = <String>[];
@@ -185,16 +185,6 @@ extension _QuickActions on _Desk {
     } finally {
       quickOpen = false;
     }
-  }
-
-  Future<void> openInsights({bool health = false}) async {
-    if (remote || local == null || widget.captureOnly) return;
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => InsightsPage(gateway: local!, health: health),
-      ),
-    );
   }
 
   Future<void> setGlobalShortcut(bool value) async {

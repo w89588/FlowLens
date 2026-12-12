@@ -10,22 +10,34 @@ String _amount(num value) {
   return '${value.toStringAsFixed(i == 0 ? 0 : 1)} ${units[i]}';
 }
 
-class InsightsPage extends StatefulWidget {
-  const InsightsPage({super.key, required this.gateway, this.health = false});
-  final Gateway gateway;
-  final bool health;
+class TrafficStatsPage extends _InsightsPage {
+  const TrafficStatsPage({super.key, required super.gateway, super.frame});
+
   @override
-  State<InsightsPage> createState() => _InsightsState();
+  State<TrafficStatsPage> createState() => _TrafficStatsState();
 }
 
-class _InsightsState extends State<InsightsPage> {
+class NodeHealthPage extends _InsightsPage {
+  const NodeHealthPage({super.key, required super.gateway, super.frame});
+
+  @override
+  State<NodeHealthPage> createState() => _NodeHealthState();
+}
+
+abstract class _InsightsPage extends StatefulWidget {
+  const _InsightsPage({super.key, required this.gateway, this.frame});
+  final Gateway gateway;
+  final SectionFrame? frame;
+}
+
+abstract class _InsightsState<T extends _InsightsPage> extends State<T> {
   static const path = '/procs/insights';
-  late bool health = widget.health;
+  String get title;
+  Widget report(bool narrow);
   bool loading = false;
   Json? data;
-  String? selected, node;
-  int limit = 40;
-  String error = '', dimension = 'apps', query = '';
+  String? selected;
+  String error = '';
   Timer? timer;
   bool get enabled => data?['enabled'] == true;
   List<Json> get daily => _maps(data?['history']);
@@ -88,7 +100,7 @@ class _InsightsState extends State<InsightsPage> {
     final title = clear
         ? '清空本地统计？'
         : enable
-        ? '开启每日统计？'
+        ? '开启本地统计？'
         : '暂停统计？';
     final ok = await showDialog<bool>(
       context: context,
@@ -97,7 +109,7 @@ class _InsightsState extends State<InsightsPage> {
         title: Text(title),
         content: Text(
           clear
-              ? '永久删除本机的流量和测速汇总，抓包历史不受影响。'
+              ? '将同时清空本机的流量统计和节点健康记录，清空后无法恢复。抓包历史不受影响。'
               : enable
               ? '从新连接开始按应用、域名和出口累计字节，同时汇总你发起或授权的测速。仅在本机加密保留近 30 天，不保存请求内容。不会额外发起测速。'
               : '停止累计流量和测速，已保存的汇总仍可查看。',
@@ -128,8 +140,6 @@ class _InsightsState extends State<InsightsPage> {
     today.month,
     today.day - delta,
   ).toString().substring(0, 10);
-  int bytes(Json? row) =>
-      (row?['up'] as int? ?? 0) + (row?['down'] as int? ?? 0);
   Widget tile(String title, String value, Color color) => Expanded(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -150,7 +160,90 @@ class _InsightsState extends State<InsightsPage> {
       ],
     ),
   );
-  Widget usage() {
+  @override
+  Widget build(BuildContext context) {
+    final actions = <Widget>[
+      IconButton(
+        tooltip: '刷新统计',
+        onPressed: loading ? null : () => fetch(),
+        icon: const Icon(Icons.refresh),
+      ),
+      IconButton(
+        tooltip: '清空统计',
+        onPressed: loading || data == null ? null : () => configure('clear'),
+        icon: const Icon(Icons.delete_outline),
+      ),
+    ];
+    final body = SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 880),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final narrow = constraints.maxWidth < 620;
+              return ListView(
+                key: PageStorageKey<String>(title),
+                padding: EdgeInsets.all(narrow ? 14 : 24),
+                children: [
+                  if (error.isNotEmpty)
+                    Text(error, style: TextStyle(color: context.fl.danger)),
+                  if (loading) const LinearProgressIndicator(minHeight: 2),
+                  if (data != null) ...[
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(enabled ? '正在统计' : '统计已暂停'),
+                      subtitle: Text(
+                        '流量统计和节点健康共用此开关。仅在本机加密保留近 30 天，不采集报文。',
+                        style: context.fl.compact,
+                      ),
+                      value: enabled,
+                      onChanged: loading
+                          ? null
+                          : (v) => configure(v ? 'enable' : 'disable'),
+                    ),
+                    if ((data?['warning'] ?? '') != '')
+                      Text(
+                        data!['warning'],
+                        style: TextStyle(color: context.fl.danger),
+                      ),
+                    if (!enabled && daily.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 22),
+                        child: Text(
+                          '开启后从新连接和测速开始统计，已有抓包记录不会导入。',
+                          style: context.fl.compact,
+                        ),
+                      )
+                    else
+                      report(narrow),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    return widget.frame?.call(body, actions) ??
+        Scaffold(
+          appBar: AppBar(title: Text(title), actions: actions),
+          body: body,
+        );
+  }
+}
+
+class _TrafficStatsState extends _InsightsState<TrafficStatsPage> {
+  @override
+  String get title => '流量统计';
+
+  int limit = 40;
+  String dimension = 'apps', query = '';
+
+  int bytes(Json? row) =>
+      (row?['up'] as int? ?? 0) + (row?['down'] as int? ?? 0);
+
+  @override
+  Widget report(bool narrow) {
     final current = data!['selected'] as Json?;
     final total = current?['total'] as Json?;
     final byDay = {for (final row in daily) row['day']: row};
@@ -239,12 +332,12 @@ class _InsightsState extends State<InsightsPage> {
             ),
           ),
           const SizedBox(height: 6),
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 6,
             children: [
               Text(stamp(29).substring(5), style: context.fl.compact),
-              const Spacer(),
-              Text('点选日期查看明细', style: context.fl.compact),
-              const Spacer(),
+              Text(narrow ? '点选日期' : '点选日期查看明细', style: context.fl.compact),
               Text('今天', style: context.fl.compact),
             ],
           ),
@@ -335,8 +428,16 @@ class _InsightsState extends State<InsightsPage> {
       ],
     );
   }
+}
 
-  Widget trends() {
+class _NodeHealthState extends _InsightsState<NodeHealthPage> {
+  @override
+  String get title => '节点健康';
+
+  String? node;
+
+  @override
+  Widget report(bool narrow) {
     final names = {
       for (final d in daily) ...(d['probes'] as Json).keys,
     }.toList()..sort();
@@ -408,13 +509,14 @@ class _InsightsState extends State<InsightsPage> {
             ),
             space,
             for (final delay in [true, false]) ...[
-              Row(
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 6,
                 children: [
                   Text(
                     delay ? '平均延迟 · ms' : '可用率 · %',
                     style: context.fl.compact,
                   ),
-                  const Spacer(),
                   Text(delay ? '低延迟更好' : '0 – 100%', style: context.fl.compact),
                 ],
               ),
@@ -436,16 +538,27 @@ class _InsightsState extends State<InsightsPage> {
             ],
           ]),
           for (final d in probes.entries.toList().reversed)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(d.key),
-              subtitle: Text(
-                '成功 ${d.value['ok']} / ${d.value['tests']} 次',
-                style: context.fl.compact,
-              ),
-              trailing: Text(
-                '${avg(d.value['millis'], d.value['ok'])} · ${ratio(d.value['ok'], d.value['tests'])}',
-              ),
+            Builder(
+              builder: (context) {
+                final result = Text(
+                  '${avg(d.value['millis'], d.value['ok'])} · ${ratio(d.value['ok'], d.value['tests'])}',
+                );
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(d.key),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '成功 ${d.value['ok']} / ${d.value['tests']} 次',
+                        style: context.fl.compact,
+                      ),
+                      if (narrow) result,
+                    ],
+                  ),
+                  trailing: narrow ? null : result,
+                );
+              },
             ),
         ],
       ],
@@ -456,93 +569,6 @@ class _InsightsState extends State<InsightsPage> {
     if (v == null) return null;
     if (delay) return v['ok'] == 0 ? null : v['millis'] / v['ok'];
     return v['tests'] == 0 ? null : 100 * v['ok'] / v['tests'];
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final narrow = MediaQuery.sizeOf(context).width < 620;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(health ? '节点健康' : '流量统计'),
-        actions: [
-          IconButton(
-            tooltip: '刷新统计',
-            onPressed: loading ? null : () => fetch(),
-            icon: const Icon(Icons.refresh),
-          ),
-          IconButton(
-            tooltip: '清空统计',
-            onPressed: loading || data == null
-                ? null
-                : () => configure('clear'),
-            icon: const Icon(Icons.delete_outline),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 880),
-            child: ListView(
-              padding: EdgeInsets.all(narrow ? 14 : 24),
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: SegmentedButton<bool>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(value: false, label: Text('每日流量')),
-                          ButtonSegment(value: true, label: Text('节点健康')),
-                        ],
-                        selected: {health},
-                        onSelectionChanged: (v) =>
-                            setState(() => health = v.single),
-                      ),
-                    ),
-                  ],
-                ),
-                space,
-                if (error.isNotEmpty)
-                  Text(error, style: TextStyle(color: context.fl.danger)),
-                if (loading) const LinearProgressIndicator(minHeight: 2),
-                if (data != null) ...[
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(enabled ? '正在统计' : '统计已暂停'),
-                    subtitle: Text(
-                      '本机加密 · 近 30 天 · 不采集报文',
-                      style: context.fl.compact,
-                    ),
-                    value: enabled,
-                    onChanged: loading
-                        ? null
-                        : (v) => configure(v ? 'enable' : 'disable'),
-                  ),
-                  if ((data?['warning'] ?? '') != '')
-                    Text(
-                      data!['warning'],
-                      style: TextStyle(color: context.fl.danger),
-                    ),
-                  if (!enabled && daily.isEmpty)
-                    Padding(
-                      padding: EdgeInsets.only(top: 22),
-                      child: Text(
-                        '开启后从新连接和测速开始统计，已有抓包记录不会导入。',
-                        style: context.fl.compact,
-                      ),
-                    )
-                  else if (health)
-                    trends()
-                  else
-                    usage(),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 

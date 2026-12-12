@@ -6,8 +6,10 @@ class NetworkHealthPage extends StatefulWidget {
     required this.gateway,
     this.initialHost,
     this.initialNode,
+    this.frame,
   });
   final Gateway gateway;
+  final SectionFrame? frame;
   final String? initialHost, initialNode;
   @override
   State<NetworkHealthPage> createState() => _HealthState();
@@ -279,68 +281,76 @@ class _HealthState extends State<NetworkHealthPage>
 
   @override
   Widget build(BuildContext context) {
+    final frame = widget.frame;
     if (widget.gateway.remote) {
+      const body = Center(child: Text('仅限本机使用'));
+      if (frame != null) return frame(body, const []);
       return Scaffold(
         appBar: AppBar(title: const Text('网络诊断')),
-        body: const Center(child: Text('仅限本机使用')),
+        body: body,
       );
     }
+    final actions = <Widget>[
+      IconButton(
+        tooltip: '刷新本机状态',
+        onPressed: working || loading
+            ? null
+            : page == 1
+            ? fetchApps
+            : fetch,
+        icon: const Icon(Icons.refresh),
+      ),
+    ];
+    final tabBar = TabBar(
+      controller: tabs,
+      isScrollable: true,
+      tabAlignment: TabAlignment.start,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 13),
+      tabs: const [
+        Tab(text: '本机入口'),
+        Tab(text: '应用流量'),
+        Tab(text: '节点趋势'),
+        Tab(text: '站点检测'),
+      ],
+    );
+    final body = SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 980),
+          child: Column(
+            children: [
+              if (frame != null) tabBar,
+              if (loading || working)
+                const LinearProgressIndicator(minHeight: 2),
+              if (issue.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(
+                    issue,
+                    style: TextStyle(color: context.fl.danger),
+                  ),
+                ),
+              Expanded(
+                child: switch (page) {
+                  0 => entry(),
+                  1 => applications(),
+                  2 => trends(),
+                  _ => checks(),
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (frame != null) return frame(body, actions);
     return Scaffold(
       appBar: AppBar(
         title: const Text('网络诊断'),
-        actions: [
-          IconButton(
-            tooltip: '刷新本机状态',
-            onPressed: working || loading
-                ? null
-                : page == 1
-                ? fetchApps
-                : fetch,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-        bottom: TabBar(
-          controller: tabs,
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          labelPadding: const EdgeInsets.symmetric(horizontal: 13),
-          tabs: const [
-            Tab(text: '本机入口'),
-            Tab(text: '应用流量'),
-            Tab(text: '节点趋势'),
-            Tab(text: '站点检测'),
-          ],
-        ),
+        actions: actions,
+        bottom: tabBar,
       ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 980),
-            child: Column(
-              children: [
-                if (loading || working)
-                  const LinearProgressIndicator(minHeight: 2),
-                if (issue.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      issue,
-                      style: TextStyle(color: context.fl.danger),
-                    ),
-                  ),
-                Expanded(
-                  child: switch (page) {
-                    0 => entry(),
-                    1 => applications(),
-                    2 => trends(),
-                    _ => checks(),
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      body: body,
     );
   }
 

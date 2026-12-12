@@ -33,9 +33,9 @@ extension _DebugTools on _Desk {
       await perform(() async {
         await api.post('/api/compose', req);
         if (!mounted) return;
-        if (!wide && id != null && Navigator.of(context).canPop()) {
-          Navigator.pop(context);
-        }
+        // The detail sheet listens for selection changes and dismisses itself.
+        // Popping the navigator here could close the capture window instead.
+        if (id != null && viewID == id) update(_dropDetail);
         pickView(1);
         notify('请求已发出');
       });

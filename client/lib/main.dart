@@ -49,6 +49,7 @@ part 'capture_preview.dart';
 part 'config_doctor.dart';
 part 'capture_workspace.dart';
 part 'windows.dart';
+part 'navigation.dart';
 
 part 'appearance.dart';
 part 'dashboard.dart';
@@ -87,7 +88,14 @@ class Workbench extends StatefulWidget {
   State<Workbench> createState() => _Desk();
 }
 
-const httpsPage = 8, dashboardPage = 14;
+typedef SectionFrame = Widget Function(Widget body, List<Widget> actions);
+
+const httpsPage = 8,
+    networkHealthPage = 9,
+    topologyPage = 10,
+    trafficStatsPage = 11,
+    nodeHealthPage = 12,
+    dashboardPage = 14;
 const pages = [
   '抓包工作台',
   '代理节点',
@@ -190,6 +198,18 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
   final workspace = _CaptureWorkspace();
   final feed = _LiveChanges();
   final Set<String> stars = {};
+  bool sidebarCollapsed = false, savingSidebar = false;
+  int sidebarRevision = 0;
+  String? diagnosticHost;
+  double get sidebarWidth => mobile
+      ? 0
+      : sidebarCollapsed
+      ? 68
+      : wide
+      ? 200
+      : 176;
+  double get contentWidth =>
+      MediaQuery.sizeOf(context).width - (mobile ? 0 : sidebarWidth + 1);
   bool get wide => MediaQuery.sizeOf(context).width >= 1100;
   bool get mobile =>
       MediaQuery.sizeOf(context).width < 750 ||
@@ -309,29 +329,7 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
     if (mounted && !remote) await refresh(force: true);
   }
 
-  Future<void> openTopology() async {
-    if (remote || local == null) return;
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute(builder: (_) => TopologyPage(gateway: local!)),
-    );
-  }
-
-  Future<void> openNetworkHealth({String? host, String? node}) async {
-    if (remote || local == null) return;
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => NetworkHealthPage(
-          gateway: local!,
-          initialHost: host,
-          initialNode: node,
-        ),
-      ),
-    );
-  }
-
-  void selectPage(int i) {
+  void selectPage(int i, {String? host}) {
     if (i == 0 && !widget.captureOnly) {
       openCapture();
       return;
@@ -340,25 +338,27 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
       notify('请先切回本机');
       return;
     }
-    if (i == 11 || i == 12) {
-      openInsights(health: i == 12);
-      return;
-    }
     if (i == 13) {
       quickActions();
       return;
     }
-    if (i == 10) {
-      openTopology();
-      return;
-    }
-    if (i == 9) {
-      openNetworkHealth();
+    if (i == page &&
+        (widget.captureOnly || i >= networkHealthPage && i <= nodeHealthPage)) {
       return;
     }
     setState(() {
+      diagnosticHost = i == networkHealthPage ? host : null;
       page = i;
-      resetView();
+      if (widget.captureOnly) {
+        final query = filter.value;
+        final process = app;
+        resetView();
+        filter.value = query;
+        search = query.text;
+        app = process;
+      } else {
+        resetView();
+      }
     });
     refresh(force: true);
   }
@@ -366,6 +366,7 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
   Future<void> refresh({bool force = false}) async {
     if (!mounted || local == null || refreshing && !force) return;
     final key = generation;
+    final menuRevision = sidebarRevision;
     refreshing = true;
     final g = api;
     try {
@@ -388,13 +389,23 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
         }
       }
       if (!mounted || generation != key || g != api) return;
-      final appearance = remote
-          ? (await local!.read('/procs/status'))['theme']
-          : current['theme'];
+      final Json preferences = remote
+          ? await local!.read('/procs/status')
+          : current;
       if (!mounted || generation != key || g != api) return;
       context.findAncestorStateOfType<_FlowLensAppState>()?.sync(
-        appearance as String?,
+        preferences['theme'] as String?,
       );
+      final compact =
+          preferences[widget.captureOnly
+              ? 'captureSidebarCollapsed'
+              : 'sidebarCollapsed'];
+      if (!savingSidebar &&
+          menuRevision == sidebarRevision &&
+          compact is bool &&
+          compact != sidebarCollapsed) {
+        setState(() => sidebarCollapsed = compact);
+      }
       final libraryChanged =
           current['libraryRevision'] != status['libraryRevision'];
       final summary =
@@ -533,188 +544,6 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
         ),
       ) ??
       false;
-  Widget nav() {
-    return Material(
-      color: context.fl.nav,
-      child: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 21, 12, 18),
-              child: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: context.fl.power,
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    child: const Icon(
-                      Icons.waves_rounded,
-                      color: Colors.white,
-                      size: 23,
-                    ),
-                  ),
-                  gap,
-                  Flexible(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        'FlowLens',
-                        style: TextStyle(
-                          color: context.fl.text,
-                          fontSize: 21,
-                          letterSpacing: -.65,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                children: [
-                  for (final i in [
-                    if (!remote) ...[dashboardPage, 1, 2, 10, 11, 12],
-                    0,
-                    if (!remote) ...[httpsPage, 9, 13],
-                    6,
-                    7,
-                  ]) ...[
-                    if (i == dashboardPage || i == 0 || i == 6)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(13, 10, 0, 6),
-                        child: Text(
-                          i == dashboardPage
-                              ? '网络'
-                              : i == 0
-                              ? '调试'
-                              : '管理',
-                          style: context.fl.compact,
-                        ),
-                      ),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Material(
-                        color: i == page
-                            ? context.fl.accentFill
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(9),
-                        child: InkWell(
-                          onTap: () {
-                            if (scaffold.currentState?.isDrawerOpen == true) {
-                              Navigator.pop(context);
-                            }
-                            selectPage(i);
-                          },
-                          borderRadius: BorderRadius.circular(9),
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: mobile ? 14 : 11,
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  icons[i],
-                                  size: 19,
-                                  color: i == page
-                                      ? context.fl.primary
-                                      : context.fl.muted,
-                                ),
-                                gap,
-                                Expanded(
-                                  child: Text(
-                                    pages[i],
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: i == page
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
-                                      color: i == page
-                                          ? context.fl.primary
-                                          : context.fl.text,
-                                    ),
-                                  ),
-                                ),
-                                if (i == 2 &&
-                                    !remote &&
-                                    status['subscriptionNotice'] != null)
-                                  Icon(
-                                    Icons.notifications_active_outlined,
-                                    size: 14,
-                                    color: context.fl.warning,
-                                  ),
-                                if (i == 7 &&
-                                    !remote &&
-                                    availableVersion.isNotEmpty)
-                                  Icon(
-                                    Icons.system_update_alt,
-                                    size: 15,
-                                    color: context.fl.primary,
-                                  ),
-                                if (i == 0)
-                                  Icon(
-                                    Icons.open_in_new,
-                                    size: 15,
-                                    color: context.fl.muted,
-                                  ),
-                                if (i == httpsPage &&
-                                    !remote &&
-                                    status['https']?['enabled'] == true) ...[
-                                  Icon(
-                                    Icons.circle,
-                                    size: 8,
-                                    color: capture == 'off' || !running
-                                        ? context.fl.muted
-                                        : context.fl.primary,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            divider,
-            ListTile(
-              leading: Icon(
-                remote || Platform.isAndroid
-                    ? Icons.smartphone
-                    : Icons.desktop_windows_outlined,
-                color: context.fl.primary,
-                size: 20,
-              ),
-              title: Text(
-                remote ? '远程手机' : '本机',
-                style: const TextStyle(fontSize: 13),
-              ),
-              subtitle: Text(
-                remote
-                    ? '加密连接'
-                    : (status['version'] == null
-                          ? Platform.operatingSystem
-                          : "v${status['version']}"),
-                style: context.fl.compact,
-              ),
-              onTap: () => selectPage(6),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   String rate(dynamic n) => n == null || n < 1024
       ? '${n ?? 0} B/s'
       : n < 1048576
@@ -771,116 +600,136 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
         ),
       );
     }
-    final warning = error.isNotEmpty ? error : status['warning'] ?? '';
     return quickShortcuts(
       Scaffold(
         key: scaffold,
-        drawer: mobile && !widget.captureOnly ? Drawer(child: nav()) : null,
+        drawer: mobile ? Drawer(child: nav()) : null,
         body: SafeArea(
           child: Row(
             children: [
-              if (!mobile && !widget.captureOnly) ...[
-                SizedBox(width: wide ? 200 : 176, child: nav()),
+              if (!mobile) ...[
+                SizedBox(
+                  key: const ValueKey('sidebar'),
+                  width: sidebarWidth,
+                  child: nav(),
+                ),
                 edge,
               ],
-              Expanded(
-                child: Column(
-                  children: [
-                    if (page == dashboardPage && !remote)
-                      overviewHeader()
-                    else
-                      header(),
-                    if (Platform.isWindows && !widget.captureOnly)
-                      residentBanner(),
-                    if (page != dashboardPage || remote) divider,
-                    if (!widget.captureOnly &&
-                        !remote &&
-                        availableVersion.isNotEmpty &&
-                        availableVersion != dismissedVersion)
-                      Material(
-                        color: context.fl.accentFill,
-                        child: Row(
-                          children: [
-                            gap,
-                            Icon(
-                              Icons.system_update_alt,
-                              color: context.fl.primary,
-                              size: 18,
-                            ),
-                            gap,
-                            Expanded(
-                              child: Text(
-                                '发现新版 $availableVersion',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: openUpdatePage,
-                              child: const Text('查看更新'),
-                            ),
-                            IconButton(
-                              tooltip: '本次不再提醒',
-                              onPressed: () => setState(
-                                () => dismissedVersion = availableVersion,
-                              ),
-                              icon: const Icon(Icons.close, size: 18),
-                            ),
-                          ],
-                        ),
-                      ),
-                    if (working) const LinearProgressIndicator(minHeight: 2),
-                    if (warning.isNotEmpty)
-                      ListTile(
-                        leading: Icon(
-                          Icons.warning_amber,
-                          color: context.fl.danger,
-                        ),
-                        title: Text(warning, maxLines: 2),
-                        trailing: remote && !widget.captureOnly
-                            ? TextButton(
-                                onPressed: disconnect,
-                                child: const Text('断开'),
-                              )
-                            : null,
-                      ),
-                    if (widget.captureOnly && paused.isNotEmpty && page != 4)
-                      Material(
-                        color: context.fl.dangerFill,
-                        child: ListTile(
-                          dense: true,
-                          title: Text('有 ${paused.length} 条请求等待处理'),
-                          trailing: const Text('查看断点'),
-                          onTap: () => selectPage(4),
-                        ),
-                      ),
-                    Expanded(
-                      child: switch (page) {
-                        dashboardPage => dashboard(),
-                        0 => traffic(),
-                        1 => proxyNodes(),
-                        2 => mihomoProfiles(),
-                        3 || 4 || 5 => tools(),
-                        6 => devices(),
-                        httpsPage when !remote => _HttpsPage(
-                          gateway: local!,
-                          running: running,
-                          capture: capture,
-                          onCapture: captureMode,
-                          onChange: () => refresh(force: true),
-                          confirm: confirm,
-                          notify: notify,
-                        ),
-                        _ => settings(),
-                      },
-                    ),
-                  ],
-                ),
-              ),
+              Expanded(child: pageContent()),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget pageContent() {
+    final gateway = local!;
+    return switch (page) {
+      networkHealthPage when !remote => NetworkHealthPage(
+        gateway: gateway,
+        initialHost: diagnosticHost,
+        frame: pageFrame,
+      ),
+      topologyPage when !remote => TopologyPage(
+        gateway: gateway,
+        frame: pageFrame,
+      ),
+      trafficStatsPage when !remote => TrafficStatsPage(
+        gateway: gateway,
+        frame: pageFrame,
+      ),
+      nodeHealthPage when !remote => NodeHealthPage(
+        gateway: gateway,
+        frame: pageFrame,
+      ),
+      _ => pageFrame(switch (page) {
+        dashboardPage => dashboard(),
+        0 => traffic(),
+        1 => proxyNodes(),
+        2 => mihomoProfiles(),
+        3 || 4 || 5 => tools(),
+        6 => devices(),
+        httpsPage when !remote => _HttpsPage(
+          gateway: local!,
+          running: running,
+          capture: capture,
+          onCapture: captureMode,
+          onChange: () => refresh(force: true),
+          confirm: confirm,
+          notify: notify,
+        ),
+        _ => settings(),
+      }, const []),
+    };
+  }
+
+  Widget pageFrame(Widget body, List<Widget> actions) {
+    final warning = error.isNotEmpty ? error : status['warning'] ?? '';
+    return Column(
+      children: [
+        if (page == dashboardPage && !remote)
+          overviewHeader()
+        else
+          header(actions: actions),
+        if (Platform.isWindows && !widget.captureOnly) residentBanner(),
+        if (page != dashboardPage || remote) divider,
+        if (!widget.captureOnly &&
+            !remote &&
+            availableVersion.isNotEmpty &&
+            availableVersion != dismissedVersion)
+          Material(
+            color: context.fl.accentFill,
+            child: Row(
+              children: [
+                gap,
+                Icon(
+                  Icons.system_update_alt,
+                  color: context.fl.primary,
+                  size: 18,
+                ),
+                gap,
+                Expanded(
+                  child: Text(
+                    '发现新版 $availableVersion',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                TextButton(
+                  onPressed: openUpdatePage,
+                  child: const Text('查看更新'),
+                ),
+                IconButton(
+                  tooltip: '本次不再提醒',
+                  onPressed: () =>
+                      setState(() => dismissedVersion = availableVersion),
+                  icon: const Icon(Icons.close, size: 18),
+                ),
+              ],
+            ),
+          ),
+        if (working) const LinearProgressIndicator(minHeight: 2),
+        if (warning.isNotEmpty)
+          ListTile(
+            leading: Icon(Icons.warning_amber, color: context.fl.danger),
+            title: Text(warning, maxLines: 2),
+            trailing: remote && !widget.captureOnly
+                ? TextButton(onPressed: disconnect, child: const Text('断开'))
+                : null,
+          ),
+        if (widget.captureOnly && paused.isNotEmpty && page != 4)
+          Material(
+            color: context.fl.dangerFill,
+            child: ListTile(
+              dense: true,
+              title: Text('有 ${paused.length} 条请求等待处理'),
+              trailing: const Text('查看断点'),
+              onTap: () => selectPage(4),
+            ),
+          ),
+        Expanded(child: body),
+      ],
     );
   }
 }

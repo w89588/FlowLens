@@ -1,8 +1,9 @@
 part of 'main.dart';
 
 class TopologyPage extends StatefulWidget {
-  const TopologyPage({super.key, required this.gateway});
+  const TopologyPage({super.key, required this.gateway, this.frame});
   final Gateway gateway;
+  final SectionFrame? frame;
   @override
   State<TopologyPage> createState() => _TopologyPageState();
 }
@@ -286,32 +287,29 @@ class _TopologyPageState extends State<TopologyPage>
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('策略拓扑'),
-      actions: [
-        if (!widget.gateway.remote) ...[
-          IconButton(
-            tooltip: '如何看拓扑',
-            icon: const Icon(Icons.help_outline),
-            onPressed: explain,
-          ),
-          IconButton(
-            tooltip: paused ? '恢复实时刷新' : '暂停实时刷新',
-            icon: Icon(paused ? Icons.play_arrow_rounded : Icons.pause_rounded),
-            onPressed: () {
-              setState(() => paused = !paused);
-              if (paused) {
-                polling?.cancel();
-              } else {
-                fetch();
-              }
-            },
-          ),
-        ],
+  Widget build(BuildContext context) {
+    final actions = <Widget>[
+      if (!widget.gateway.remote) ...[
+        IconButton(
+          tooltip: '如何看拓扑',
+          icon: const Icon(Icons.help_outline),
+          onPressed: explain,
+        ),
+        IconButton(
+          tooltip: paused ? '恢复实时刷新' : '暂停实时刷新',
+          icon: Icon(paused ? Icons.play_arrow_rounded : Icons.pause_rounded),
+          onPressed: () {
+            setState(() => paused = !paused);
+            if (paused) {
+              polling?.cancel();
+            } else {
+              fetch();
+            }
+          },
+        ),
       ],
-    ),
-    body: SafeArea(
+    ];
+    final body = SafeArea(
       top: false,
       child: widget.gateway.remote
           ? const Center(child: Text('仅可查看本机的策略拓扑'))
@@ -325,8 +323,14 @@ class _TopologyPageState extends State<TopologyPage>
                   : const CircularProgressIndicator(),
             )
           : dashboard(live!),
-    ),
-  );
+    );
+    final frame = widget.frame;
+    if (frame != null) return frame(body, actions);
+    return Scaffold(
+      appBar: AppBar(title: const Text('策略拓扑'), actions: actions),
+      body: body,
+    );
+  }
 }
 
 typedef _TopoChoose = void Function(int root, List<int>? trace);

@@ -233,7 +233,14 @@ extension _Traffic on _Desk {
     await save(true, sessionIds: ids);
   }
 
+  // Keep the list and detail side by side on smaller desktop windows.
+  // The application list can collapse independently into the filter menu.
+  bool get _inlineDetails => contentWidth >= 850;
+
   Widget traffic() {
+    final width = contentWidth;
+    final compactTools = mobile || width < 620;
+    final showApplications = width >= 1100 && !workspace.largePanel;
     final counts = <String, int>{};
     final data = <Json>[];
     final active =
@@ -325,7 +332,7 @@ extension _Traffic on _Desk {
                   onChanged: _search,
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.search, size: 20),
-                    hintText: mobile ? '搜索流量' : '搜索应用、域名、路径、状态码或节点',
+                    hintText: compactTools ? '搜索流量' : '搜索应用、域名、路径、状态码或节点',
                     hintStyle: TextStyle(fontSize: 13, color: context.fl.muted),
                     suffixIcon: search.isEmpty
                         ? null
@@ -360,7 +367,7 @@ extension _Traffic on _Desk {
                   ),
                 ),
               ),
-              if (!mobile)
+              if (!compactTools)
                 IconButton(
                   tooltip: '构造请求',
                   onPressed: () => compose(),
@@ -369,16 +376,18 @@ extension _Traffic on _Desk {
                     color: context.fl.primary,
                   ),
                 ),
-              if (mobile || !remote)
+              if (compactTools || !remote)
                 PopupMenuButton<String>(
-                  tooltip: mobile ? '更多操作' : 'HAR 文件',
+                  tooltip: compactTools ? '更多操作' : 'HAR 文件',
                   icon: Icon(
-                    mobile ? Icons.more_vert : Icons.import_export_rounded,
+                    compactTools
+                        ? Icons.more_vert
+                        : Icons.import_export_rounded,
                     size: 22,
                   ),
                   onSelected: action,
                   itemBuilder: (_) => [
-                    if (mobile)
+                    if (compactTools)
                       const PopupMenuItem(
                         value: 'compose',
                         child: Text('构造请求'),
@@ -392,7 +401,7 @@ extension _Traffic on _Desk {
                         ),
                       ),
                       const PopupMenuItem(value: 'load', child: Text('导入 HAR')),
-                      if (mobile)
+                      if (compactTools)
                         const PopupMenuItem(
                           value: 'clear',
                           child: Text('清空会话'),
@@ -400,7 +409,7 @@ extension _Traffic on _Desk {
                     ],
                   ],
                 ),
-              if (!remote && !mobile)
+              if (!remote && !compactTools)
                 IconButton(
                   tooltip: '清空会话',
                   onPressed: () => action('clear'),
@@ -409,7 +418,19 @@ extension _Traffic on _Desk {
             ],
           ),
         ),
-        Align(alignment: Alignment.centerLeft, child: captureBar(data)),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: width < 760 && !mobile
+              ? TextButtonTheme(
+                  data: TextButtonThemeData(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                    ),
+                  ),
+                  child: captureBar(data),
+                )
+              : captureBar(data),
+        ),
         if (active && rules != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -489,7 +510,7 @@ extension _Traffic on _Desk {
                 ),
               ),
             ),
-            if (wide)
+            if (_inlineDetails)
               IconButton(
                 tooltip: workspace.largePanel ? '还原详情宽度' : '放大详情',
                 onPressed: () =>
@@ -501,7 +522,7 @@ extension _Traffic on _Desk {
                   size: 18,
                 ),
               ),
-            if (!wide || workspace.largePanel)
+            if (!showApplications)
               PopupMenuButton<String>(
                 tooltip: '筛选应用',
                 icon: Icon(
@@ -533,7 +554,7 @@ extension _Traffic on _Desk {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (wide && !workspace.largePanel) ...[
+              if (showApplications) ...[
                 SizedBox(
                   width: 185,
                   child: Material(
@@ -682,14 +703,12 @@ extension _Traffic on _Desk {
                   ],
                 ),
               ),
-              if (wide) ...[
+              if (_inlineDetails) ...[
                 edge,
                 SizedBox(
                   width: workspace.largePanel
-                      ? MediaQuery.sizeOf(context).width * .57
-                      : (MediaQuery.sizeOf(context).width * .34)
-                            .clamp(350, 680)
-                            .toDouble(),
+                      ? width * .57
+                      : (width * .34).clamp(350, 680).toDouble(),
                   child: Material(color: context.fl.nav, child: detailPane()),
                 ),
               ],
@@ -855,7 +874,7 @@ extension _Traffic on _Desk {
         return;
       }
       if (detail.isEmpty) update(() => detail = item);
-      if (!wide) {
+      if (!_inlineDetails) {
         await showModalBottomSheet<void>(
           context: context,
           isScrollControlled: true,
@@ -884,7 +903,7 @@ extension _Traffic on _Desk {
             ),
           ),
         );
-        if (mounted && !wide && generation == key && viewID == id) {
+        if (mounted && !_inlineDetails && generation == key && viewID == id) {
           update(_dropDetail);
         }
       }
@@ -1083,7 +1102,7 @@ extension _Traffic on _Desk {
                   latest: () => stillVisible() ? detail : null,
                 ),
                 icon: const Icon(Icons.vertical_split_outlined, size: 18),
-                label: Text(wide ? '并排查看' : '报文预览'),
+                label: Text(rebuildSheet == null ? '并排查看' : '报文预览'),
               ),
               if (!remote)
                 TextButton.icon(
@@ -1125,7 +1144,7 @@ extension _Traffic on _Desk {
         else if (r['flow'] != null)
           TextButton(
             onPressed: () async {
-              if (!wide) Navigator.pop(context);
+              if (rebuildSheet != null) Navigator.pop(context);
               await pickView(1, linked: r['flow']);
             },
             child: const Text('查看关联请求'),

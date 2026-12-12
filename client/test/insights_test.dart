@@ -7,6 +7,8 @@ import 'package:procs/main.dart';
 class _Fixture extends Gateway {
   _Fixture() : super(Uri.parse('http://127.0.0.1:1'), 'test');
   final List<String> changes = [];
+  final List<String> reports = [];
+  bool enabled = true, cleared = false;
   final List<String> rules = ['DOMAIN,example.test,DIRECT', 'MATCH,REJECT'];
   @override
   Future<dynamic> read(
@@ -16,7 +18,19 @@ class _Fixture extends Gateway {
   }) async {
     if (method == 'POST') {
       changes.add('$path $body');
-      return <String, dynamic>{};
+      if (path != '/procs/insights') return <String, dynamic>{};
+      final cmd = body as Json;
+      expect(cmd['confirm'], isTrue);
+      switch (cmd['action']) {
+        case 'clear':
+          cleared = true;
+        case 'disable':
+          enabled = false;
+        case 'enable':
+          enabled = true;
+        default:
+          fail('Unexpected insights command: $cmd');
+      }
     }
     final uri = Uri.parse(path);
     final day = uri.queryParameters['day'] ?? '2026-12-13';
@@ -61,12 +75,13 @@ class _Fixture extends Gateway {
           },
         };
       case '/procs/insights':
+        reports.add(path);
         final Json volume = {'up': 1024, 'down': 3072};
         return <String, dynamic>{
-          'enabled': true,
+          'enabled': enabled,
           'today': '2026-12-13',
           'day': day,
-          'selected': day.endsWith('13')
+          'selected': !cleared && day.endsWith('13')
               ? <String, dynamic>{
                   'total': volume,
                   'apps': <String, dynamic>{'Example.exe': volume},
@@ -75,14 +90,19 @@ class _Fixture extends Gateway {
                 }
               : null,
           'history': <Json>[
-            for (final d in ['2026-12-12', '2026-12-13'])
-              {
-                'day': d,
-                'total': volume,
-                'probes': <String, dynamic>{
-                  '测试节点': <String, dynamic>{'tests': 4, 'ok': 3, 'millis': 360},
+            if (!cleared)
+              for (final d in ['2026-12-12', '2026-12-13'])
+                {
+                  'day': d,
+                  'total': volume,
+                  'probes': <String, dynamic>{
+                    '测试节点': <String, dynamic>{
+                      'tests': 4,
+                      'ok': 3,
+                      'millis': 360,
+                    },
+                  },
                 },
-              },
           ],
         };
       default:
@@ -105,13 +125,21 @@ void main() {
     ]);
     expect(issues.keys, [1, 3, 7]);
   });
-  for (final width in [360.0, 1170.0]) {
-    testWidgets('daily statistics and node trends $width', (t) async {
+  for (final width in [320.0, 1170.0]) {
+    testWidgets('traffic and node health are independent pages at $width', (
+      t,
+    ) async {
       await t.binding.setSurfaceSize(Size(width, 740));
       addTearDown(() => t.binding.setSurfaceSize(null));
       final fixture = _Fixture();
-      await t.pumpWidget(MaterialApp(home: InsightsPage(gateway: fixture)));
+      addTearDown(fixture.close);
+      final traffic = TrafficStatsPage(gateway: fixture);
+      await t.pumpWidget(MaterialApp(home: traffic));
       await t.pumpAndSettle();
+      expect(find.text('流量统计'), findsOneWidget);
+      expect(find.text('每日流量'), findsNothing);
+      expect(find.text('节点健康'), findsNothing);
+      expect(find.byType(SegmentedButton<bool>), findsNothing);
       expect(find.text('Example.exe'), findsOneWidget);
       await t.tap(find.text('域名'));
       await t.pumpAndSettle();
@@ -122,13 +150,88 @@ void main() {
       await t.tap(find.byTooltip('前一天'));
       await t.pumpAndSettle();
       expect(find.text('2026-12-12'), findsOneWidget);
-      await t.tap(find.text('节点健康').last);
+      expect(fixture.reports.last, '/procs/insights?day=2026-12-12');
+      await t.pumpWidget(MaterialApp(home: NodeHealthPage(gateway: fixture)));
       await t.pumpAndSettle();
+      expect(fixture.reports.last, '/procs/insights');
+      expect(find.text('节点健康'), findsOneWidget);
+      expect(find.text('每日流量'), findsNothing);
+      expect(find.text('流量统计'), findsNothing);
+      expect(find.byTooltip('前一天'), findsNothing);
+      expect(find.byType(SegmentedButton<bool>), findsNothing);
       expect(find.text('75.0%'), findsOneWidget);
       expect(find.text('120 ms'), findsOneWidget);
+      await t.pumpWidget(MaterialApp(home: traffic));
+      await t.pumpAndSettle();
+      expect(fixture.reports.last, '/procs/insights');
+      expect(find.text('Example.exe'), findsOneWidget);
+      expect(find.text('120 ms'), findsNothing);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
-      fixture.close();
+    });
+  }
+  for (final health in [false, true]) {
+    final page = health ? 'node health' : 'traffic';
+    testWidgets('embedded $page honors panel width and shared controls', (
+      t,
+    ) async {
+      await t.binding.setSurfaceSize(const Size(1170, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final fixture = _Fixture();
+      addTearDown(fixture.close);
+      Widget frame(Widget body, List<Widget> actions) => Column(
+        children: [
+          Row(children: actions),
+          Expanded(child: body),
+        ],
+      );
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 280,
+              child: health
+                  ? NodeHealthPage(gateway: fixture, frame: frame)
+                  : TrafficStatsPage(gateway: fixture, frame: frame),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.byType(Scaffold), findsOneWidget);
+      expect(find.byType(AppBar), findsNothing);
+      expect(find.textContaining('不采集报文'), findsOneWidget);
+      expect(find.text(health ? '120 ms' : '点选日期'), findsOneWidget);
+      expect(find.byTooltip('清空统计'), findsOneWidget);
+      await t.tap(find.byTooltip('刷新统计'));
+      await t.pumpAndSettle();
+      expect(fixture.reports, ['/procs/insights', '/procs/insights']);
+      await t.tap(find.byType(SwitchListTile));
+      await t.pumpAndSettle();
+      await t.tap(find.text('暂停'));
+      await t.pumpAndSettle();
+      expect(fixture.enabled, isFalse);
+      expect(find.text('统计已暂停'), findsOneWidget);
+      await t.tap(find.byTooltip('清空统计'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('同时清空本机的流量统计和节点健康记录'), findsOneWidget);
+      await t.tap(find.text('取消'));
+      await t.pumpAndSettle();
+      expect(fixture.cleared, isFalse);
+      await t.tap(find.byTooltip('清空统计'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('确认清空'));
+      await t.pumpAndSettle();
+      expect(fixture.cleared, isTrue);
+      expect(find.textContaining('已有抓包记录不会导入'), findsOneWidget);
+      await t.tap(find.byType(SwitchListTile));
+      await t.pumpAndSettle();
+      await t.tap(find.text('开启'));
+      await t.pumpAndSettle();
+      expect(fixture.enabled, isTrue);
+      expect(find.text('正在统计'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
     });
   }
   testWidgets('rule hits stay with the original rule after drag', (t) async {

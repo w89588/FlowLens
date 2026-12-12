@@ -51,6 +51,7 @@ type Engine struct {
 	udp                          C.Listener
 	dashboard                    dashboardState
 	theme                        string
+	sidebar                      sidebarPrefs
 	preferredLAN                 bool
 	mu                           sync.Mutex
 	liveMu                       sync.Mutex
@@ -106,6 +107,7 @@ func New(base string) (*Engine, error) {
 	}
 	e.preferredPort = readPreferredPort(home)
 	e.theme, e.preferredLAN = readTheme(home), readLAN(home)
+	e.sidebar = readSidebar(home)
 	e.loadResident()
 	e.loadTunPrefs()
 	p, err := e.loadRouting()
@@ -305,6 +307,8 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		status["changes"] = true
 		if !remote {
 			status["theme"] = themeMode(e.theme)
+			status["sidebarCollapsed"] = e.sidebar.Main
+			status["captureSidebarCollapsed"] = e.sidebar.Capture
 			status["lan"], status["preferredLan"] = e.lanActive(), e.preferredLAN
 			status["https"] = e.https
 			status["subscriptionNotice"] = e.subscriptionStatus(time.Now())
@@ -349,7 +353,7 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		}
 		send(w, e.dashboardSnapshot(), nil)
 		return
-	case "/procs/theme", "/procs/lan":
+	case "/procs/theme", "/procs/lan", "/procs/sidebar":
 		e.devicePreference(w, r)
 		return
 	case "/procs/timeline":

@@ -28,6 +28,14 @@ void main() {
         expect(status['preferredPort'], 17891);
         expect(status['startup'], isA<bool>());
         expect(status['theme'], 'system');
+        expect(status['sidebarCollapsed'], isFalse);
+        expect(status['captureSidebarCollapsed'], isFalse);
+        await g.post('/procs/sidebar', {'window': 'main', 'collapsed': true});
+        await g.post('/procs/sidebar', {
+          'window': 'capture',
+          'collapsed': true,
+        });
+        await g.post('/procs/sidebar', {'window': 'main', 'collapsed': false});
         expect(status['preferredLan'], false);
         expect(status['lan'], false);
         final overview = await g.read('/procs/dashboard');
@@ -264,6 +272,8 @@ rules:
       try {
         final restored = await restarted.read('/procs/status');
         expect(restored['theme'], 'dark');
+        expect(restored['sidebarCollapsed'], isFalse);
+        expect(restored['captureSidebarCollapsed'], isTrue);
         expect(restored['preferredLan'], true);
         expect(restored['port'], 0);
         expect(restored['lan'], false);

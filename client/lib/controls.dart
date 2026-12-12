@@ -312,13 +312,13 @@ extension _Controls on _Desk {
             ),
           if (mobile)
             IconButton(
-              onPressed: openTopology,
+              onPressed: () => selectPage(topologyPage),
               icon: const Icon(Icons.account_tree_outlined),
               tooltip: '策略拓扑',
             )
           else
             TextButton.icon(
-              onPressed: openTopology,
+              onPressed: () => selectPage(topologyPage),
               icon: const Icon(Icons.account_tree_outlined),
               label: const Text('策略拓扑'),
             ),
@@ -474,7 +474,7 @@ extension _Controls on _Desk {
         title: const Text('网络诊断'),
         subtitle: Text('检查连接、对比节点和查看应用流量', style: context.fl.compact),
         trailing: const Icon(Icons.chevron_right),
-        onTap: openNetworkHealth,
+        onTap: () => selectPage(networkHealthPage),
       ),
     if (!remote) appearanceSettings(),
     heading('网络入口'),

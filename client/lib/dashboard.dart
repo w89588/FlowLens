@@ -594,7 +594,7 @@ extension _Dashboard on _Desk {
           ),
         ],
       ),
-      tap: () => openInsights(),
+      tap: () => selectPage(trafficStatsPage),
       padding: EdgeInsets.zero,
     );
   }
@@ -876,7 +876,7 @@ extension _Dashboard on _Desk {
           ),
         ],
       ),
-      tap: () => openNetworkHealth(),
+      tap: () => selectPage(networkHealthPage),
     );
   }
 

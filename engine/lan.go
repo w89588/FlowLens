@@ -23,9 +23,16 @@ import (
 )
 
 const (
-	themeFile = "theme.json"
-	lanFile   = "lan.json"
+	themeFile          = "theme.json"
+	lanFile            = "lan.json"
+	mainSidebarFile    = "sidebar-main.json"
+	captureSidebarFile = "sidebar-capture.json"
 )
+
+type sidebarPrefs struct {
+	Main    bool `json:"sidebarCollapsed"`
+	Capture bool `json:"captureSidebarCollapsed"`
+}
 
 func themeMode(v string) string {
 	if v == "dark" || v == "light" {
@@ -42,10 +49,21 @@ func readTheme(home string) string {
 	return "system"
 }
 
+func readBoolPreference(home, file string) bool {
+	var value bool
+	b, err := os.ReadFile(filepath.Join(home, file))
+	return err == nil && json.Unmarshal(b, &value) == nil && value
+}
+
 func readLAN(home string) bool {
-	var lan bool
-	b, err := os.ReadFile(filepath.Join(home, lanFile))
-	return err == nil && json.Unmarshal(b, &lan) == nil && lan
+	return readBoolPreference(home, lanFile)
+}
+
+func readSidebar(home string) sidebarPrefs {
+	return sidebarPrefs{
+		Main:    readBoolPreference(home, mainSidebarFile),
+		Capture: readBoolPreference(home, captureSidebarFile),
+	}
 }
 
 func (e *Engine) devicePreference(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +73,34 @@ func (e *Engine) devicePreference(w http.ResponseWriter, r *http.Request) {
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
 	decoder.DisallowUnknownFields()
+	if r.URL.Path == "/procs/sidebar" {
+		var cmd struct {
+			Window    string
+			Collapsed *bool
+		}
+		if decoder.Decode(&cmd) != nil || decoder.Decode(&struct{}{}) != io.EOF || cmd.Collapsed == nil ||
+			(cmd.Window != "main" && cmd.Window != "capture") {
+			send(w, nil, errors.New("请指定主窗口或抓包窗口及侧栏折叠状态"))
+			return
+		}
+		// Each window writes only its own file. Never overwrite the other
+		// window's choice with a snapshot from an earlier status request.
+		e.mu.Lock()
+		file, target := mainSidebarFile, &e.sidebar.Main
+		if cmd.Window == "capture" {
+			file, target = captureSidebarFile, &e.sidebar.Capture
+		}
+		err := e.storePreference(file, *cmd.Collapsed)
+		if err == nil {
+			*target = *cmd.Collapsed
+		} else {
+			err = errors.New("侧栏状态未保存，请检查数据目录权限和空间")
+		}
+		result := e.sidebar
+		e.mu.Unlock()
+		send(w, result, err)
+		return
+	}
 	if r.URL.Path == "/procs/theme" {
 		var cmd struct{ Mode string }
 		if decoder.Decode(&cmd) != nil || decoder.Decode(&struct{}{}) != io.EOF || themeMode(cmd.Mode) != cmd.Mode {

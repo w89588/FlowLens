@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -58,6 +59,64 @@ class Stub extends Gateway {
   }
 }
 
+class _NavigationStub extends Stub {
+  final prefs = {'main': false, 'capture': false};
+  bool failSave = false;
+  final saved = <String>[];
+
+  @override
+  Future<dynamic> read(
+    String path, {
+    String method = 'GET',
+    Object? body,
+  }) async {
+    switch (Uri.parse(path).path) {
+      case '/procs/sidebar':
+        if (failSave) throw const FileSystemException();
+        final cmd = body as Json;
+        saved.add(cmd['window']);
+        prefs[cmd['window']] = cmd['collapsed'];
+        return <String, dynamic>{};
+      case '/procs/status':
+        return <String, dynamic>{
+          'port': 0,
+          'mode': 'rule',
+          'sidebarCollapsed': prefs['main'],
+          'captureSidebarCollapsed': prefs['capture'],
+        };
+      case '/procs/dashboard':
+        return <String, dynamic>{'uptime': 0};
+      case '/procs/insights':
+        return <String, dynamic>{
+          'enabled': true,
+          'today': '2026-12-13',
+          'day': '2026-12-13',
+          'history': <Json>[],
+        };
+      case '/procs/topology':
+        return <String, dynamic>{
+          'at': 1700000000000,
+          'mode': 'rule',
+          'active': 0,
+          'upload': 0,
+          'download': 0,
+          'selected': {},
+          'revision': 'nav',
+          'nodes': <Json>[
+            {'name': 'DIRECT', 'kind': 'Direct'},
+          ],
+        };
+      case '/procs/network-health':
+        return <String, dynamic>{
+          'local': <String, dynamic>{},
+          'nodes': <Json>[],
+          'resolvers': ['default'],
+        };
+    }
+    return super.read(path, method: method, body: body);
+  }
+}
+
 // These controls must never touch the host registry, VPN or HTTP client.
 class NetworkStub extends Stub {
   final changes = <String>[];
@@ -104,6 +163,107 @@ class NetworkStub extends Stub {
 }
 
 void main() {
+  for (final width in [375.0, 780.0, 1280.0]) {
+    testWidgets('Local navigation keeps one frame at $width', (t) async {
+      t.view.physicalSize = Size(width, 820);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final gateway = _NavigationStub();
+      await t.pumpWidget(FlowLensApp(gateway: gateway));
+      await t.pumpAndSettle();
+      final bar = find.byKey(const ValueKey('sidebar'));
+      final drawer = width < 750;
+      final original = drawer ? null : t.element(bar);
+      for (final item in [
+        (topologyPage, TopologyPage, '如何看拓扑'),
+        (trafficStatsPage, TrafficStatsPage, '前一天'),
+        (nodeHealthPage, NodeHealthPage, '刷新统计'),
+        (networkHealthPage, NetworkHealthPage, '刷新本机状态'),
+      ]) {
+        if (drawer) {
+          await t.tap(find.byTooltip('打开导航'));
+          await t.pumpAndSettle();
+        }
+        final target = find.byKey(ValueKey('nav-${item.$1}'));
+        await t.ensureVisible(target);
+        await t.pumpAndSettle();
+        await t.tap(target);
+        await t.pumpAndSettle();
+        final content = find.byType(item.$2);
+        expect(content, findsOneWidget);
+        expect(find.byTooltip(item.$3), findsOneWidget);
+        expect(find.byType(Scaffold), findsOneWidget);
+        expect(Navigator.canPop(t.element(content)), isFalse);
+        expect(find.text('每日流量'), findsNothing);
+        if (!drawer) {
+          expect(t.element(bar), same(original));
+          expect(
+            t.getTopLeft(content).dx,
+            greaterThanOrEqualTo(t.getTopRight(bar).dx),
+          );
+        }
+        if (item.$1 == nodeHealthPage) {
+          expect(find.byTooltip('前一天'), findsNothing);
+        }
+        expect(t.takeException(), isNull);
+      }
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('Icon menus keep separate window preferences and tooltips', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(1280, 850);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final gateway = _NavigationStub();
+    Future<void> launch({bool capture = false}) async {
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(FlowLensApp(gateway: gateway, captureOnly: capture));
+      await t.pumpAndSettle();
+    }
+
+    final toggle = find.byKey(const ValueKey('toggle-sidebar'));
+    await launch();
+    await t.tap(toggle);
+    await t.pumpAndSettle();
+    expect(find.byTooltip('展开侧栏'), findsOneWidget);
+    expect(find.text('节点健康'), findsNothing);
+    final node = find.byKey(const ValueKey('nav-12'));
+    final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    await mouse.moveTo(t.getCenter(node));
+    await t.pump(const Duration(milliseconds: 500));
+    await t.pumpAndSettle();
+    expect(find.text('节点健康', findRichText: true), findsOneWidget);
+    await mouse.removePointer();
+    await t.tap(node);
+    await t.pumpAndSettle();
+    expect(find.byType(NodeHealthPage), findsOneWidget);
+    await launch(capture: true);
+    expect(find.text('流量会话'), findsOneWidget);
+    await t.tap(toggle);
+    await t.pumpAndSettle();
+    expect(find.byTooltip('流量会话'), findsOneWidget);
+    await launch();
+    expect(find.byTooltip('展开侧栏'), findsOneWidget);
+    await t.tap(toggle);
+    await t.pumpAndSettle();
+    expect(gateway.prefs, {'main': false, 'capture': true});
+    await launch(capture: true);
+    expect(find.byTooltip('插件'), findsOneWidget);
+    gateway.failSave = true;
+    await t.tap(toggle);
+    await t.pumpAndSettle();
+    expect(find.byTooltip('展开侧栏'), findsOneWidget);
+    expect(find.textContaining('侧栏设置未保存'), findsOneWidget);
+    expect(gateway.saved, ['main', 'capture', 'main']);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Simulated login startup, port, entry selection and rollback', (
     t,
   ) async {
@@ -182,10 +342,14 @@ void main() {
         Navigator.of(t.element(find.text('响应'))).pop();
         await t.pumpAndSettle();
       }
-      for (final i in [3, 4, 5, 8, 0]) {
-        await t.tap(find.byTooltip('抓包工具'));
-        await t.pumpAndSettle();
-        await t.tap(find.text(pages[i]).last);
+      for (final i in [3, 4, 5, 8, networkHealthPage, 0]) {
+        if (width < 750) {
+          await t.tap(find.byTooltip('抓包工具'));
+          await t.pumpAndSettle();
+        } else {
+          expect(find.byKey(const ValueKey('sidebar')), findsOneWidget);
+        }
+        await t.tap(find.byKey(ValueKey('nav-$i')));
         await t.pumpAndSettle();
         expect(t.takeException(), isNull);
       }

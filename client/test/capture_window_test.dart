@@ -11,6 +11,7 @@ class _CaptureGateway extends Gateway {
   bool failRead = false;
   List<String>? exported;
   int writes = 0;
+  Json? sent;
   List<String> opened = [];
   Completer<Json>? delayed;
   Json record(String name) => {
@@ -65,6 +66,11 @@ class _CaptureGateway extends Gateway {
         ];
       case '/api/sessions':
         return <Json>[for (final name in hosts) record(name)];
+      case '/api/sessions/api/compose':
+        return {'method': 'GET', 'url': 'https://api.test/feed'};
+      case '/api/compose':
+        sent = body as Json;
+        return <String, dynamic>{};
       case '/api/websocket-sessions':
         return <Json>[
           for (final name in hosts)
@@ -167,6 +173,97 @@ void main() {
     );
     await t.pumpWidget(const SizedBox());
   });
+
+  testWidgets('桌面侧栏占用宽度后优先保留请求和详情两栏', (t) async {
+    await _open(t, 1100);
+    expect(find.text('所有应用'), findsNothing);
+    expect(find.byTooltip('筛选应用'), findsOneWidget);
+    await tap(t, 'HTTP');
+    await tap(t, 'https://api.test/feed');
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('并排查看'), findsOneWidget);
+    await t.tap(find.byTooltip('放大详情'));
+    await t.pumpAndSettle();
+    // After accounting for the sidebar, 43% of the content area remains
+    // available for the request list even with the details enlarged.
+    final start = t.getTopLeft(find.byType(TextField).first).dx;
+    final target = t.getTopLeft(find.text('https://api.test/feed').last).dx;
+    expect(target - start, greaterThan(360));
+    expect(
+      find.textContaining('private-api', findRichText: true),
+      findsWidgets,
+    );
+    await t.tap(find.byTooltip('还原详情宽度'));
+    await t.pumpAndSettle();
+    t.view.physicalSize = const Size(1200, 820);
+    await t.pumpAndSettle();
+    expect(find.text('所有应用'), findsNothing);
+    await t.tap(find.byTooltip('收起侧栏'));
+    await t.pumpAndSettle();
+    expect(find.text('所有应用'), findsOneWidget);
+    await t.tap(find.byTooltip('展开侧栏'));
+    await t.pumpAndSettle();
+    expect(find.text('所有应用'), findsNothing);
+    expect(
+      find.textContaining('private-api', findRichText: true),
+      findsWidgets,
+    );
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('窄桌面从连接跳转关联请求时只打开一层详情', (t) async {
+    await _open(t, 960);
+    expect(find.byTooltip('放大详情'), findsNothing);
+    expect(find.byTooltip('筛选应用'), findsOneWidget);
+    await tap(t, 'api.test:443');
+    await tap(t, '查看关联请求');
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.text('报文预览'), findsOneWidget);
+    expect(
+      find.textContaining('private-api', findRichText: true),
+      findsWidgets,
+    );
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('https://api.test/feed'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  for (final (width, sheet) in [(960.0, true), (1040.0, false)]) {
+    testWidgets('编辑重发后只关闭详情，保留抓包工作台 $width', (t) async {
+      t.view.physicalSize = Size(width, 820);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final api = _CaptureGateway();
+      addTearDown(api.close);
+      await t.pumpWidget(const MaterialApp(home: Scaffold(body: Text('主窗口'))));
+      final nav = t.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        nav.push<void>(
+          MaterialPageRoute(
+            builder: (_) => Workbench(captureOnly: true, gateway: api),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await tap(t, 'HTTP');
+      await tap(t, 'https://api.test/feed');
+      expect(find.byType(BottomSheet), sheet ? findsOneWidget : findsNothing);
+      await tap(t, '编辑重发');
+      expect(api.sent, isNull);
+      await tap(t, '发送');
+      expect(api.sent?['fromId'], 'api');
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.text('主窗口'), findsNothing);
+      expect(find.text('https://api.test/feed'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('横屏详情与路由面板在过滤收紧时关闭或遮蔽', (t) async {
     final g = await _open(t, 720);
