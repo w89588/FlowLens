@@ -75,7 +75,7 @@ extension _NodeActions on _MihomoState {
   Future<void> deleteNode(Json node) async {
     if (!await widget.confirm(
           '删除本地节点？',
-          '将从草稿移除「${node['name']}」。如有策略组或规则引用此节点，请同步调整后再应用。',
+          '将从草稿移除「${_nodeDisplayName(node['name'])}」。如有策略组或规则引用此节点，请同步调整后再应用。',
           '移除',
         ) ||
         !mounted) {
@@ -86,26 +86,86 @@ extension _NodeActions on _MihomoState {
     );
   }
 
-  Future<void> importNodes() async {
+  Future<String?> _nodeQr() async {
+    if (!Platform.isAndroid) {
+      try {
+        final path = await Gateway.platform.invokeMethod<String>('openNodeQr');
+        if (path == null) return null;
+        final file = File(path);
+        if (await file.length() > 4 << 20) {
+          if (mounted) widget.notify('二维码图片不能超过 4 MiB');
+          return null;
+        }
+        return 'qr-image:${base64Encode(await file.readAsBytes())}';
+      } catch (_) {
+        if (mounted) widget.notify('无法读取二维码文件，请尝试其他图片。');
+        return null;
+      }
+    }
+    var done = false;
+    return showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.all(14),
+        title: const Text('扫描节点二维码'),
+        content: SizedBox(
+          width: 300,
+          height: 300,
+          child: MobileScanner(
+            onDetect: (capture) {
+              if (done || !c.mounted) return;
+              for (final code in capture.barcodes) {
+                final value = code.rawValue;
+                if (code.format == BarcodeFormat.qrCode &&
+                    value != null &&
+                    value.isNotEmpty) {
+                  done = true;
+                  Navigator.pop(c, value);
+                  return;
+                }
+              }
+            },
+            errorBuilder: (_, _) =>
+                const Center(child: Text('无法使用摄像头，请检查权限或改用剪贴板导入。')),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> importNodes({bool qr = false}) async {
+    if (widget.gateway.remote) return;
     if (draft.dirty) {
       widget.notify('批量导入将单独应用，请先应用或放弃当前草稿。');
       return;
     }
     if (!await widget.confirm(
-          '从剪贴板批量导入？',
-          '支持 Clash YAML 的 proxies 列表和 JSON 数组，可用 HTTP、SOCKS5、SS、Trojan、VMess 和 VLESS 基础参数。每次不超过 1 MiB。\n\n仅读取一次，预检通过后再确认。不显示原文。认证信息会随本机配置保存，导入后请清理剪贴板。',
-          '读取并预检',
+          qr ? '从二维码导入节点？' : '从剪贴板批量导入？',
+          qr
+              ? '${Platform.isAndroid ? '将打开相机，请对准节点二维码。' : '选择 PNG 或 JPEG 图片，最大 4 MiB。'}仅在本机识别并预检节点，不自动访问二维码中的链接。确认导入后认证信息会保存在本机。'
+              : '支持分享链接（每行一个）、Base64 订阅内容、Clash YAML 的 proxies 列表和 JSON 数组，每次不超过 1 MiB。支持 HTTP、SOCKS5、SS、Trojan、VMess、VLESS、Hysteria2 和 TUIC v5 的常用参数。\n\n仅读取一次，预检通过后再确认。不显示原文。认证信息会随本机配置保存，导入后请清理剪贴板。',
+          qr ? (Platform.isAndroid ? '开启相机' : '选择图片') : '读取并预检',
         ) ||
         !mounted) {
       return;
     }
     Json? request;
     List<Json>? preview;
+    final qrText = qr ? await _nodeQr() : null;
+    if (!mounted || (qr && qrText == null)) return;
     await task(() async {
-      final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+      final text =
+          qrText ?? (await Clipboard.getData(Clipboard.kTextPlain))?.text;
       if (text == null ||
           text.trim().isEmpty ||
-          utf8.encode(text).length > 1 << 20) {
+          (!qr && utf8.encode(text).length > 1 << 20)) {
         throw Exception('剪贴板为空或超过 1 MiB');
       }
       request = {
@@ -121,7 +181,7 @@ extension _NodeActions on _MihomoState {
     }
     final sample = preview!
         .take(5)
-        .map((p) => '${p['name']} · ${p['type']}')
+        .map((p) => '${_nodeDisplayName(p['name'])} · ${p['type']}')
         .join('\n');
     if (!await widget.confirm(
           '导入 ${preview!.length} 个本地节点？',
@@ -149,6 +209,8 @@ const _nodeTypes = {
   'trojan': 'Trojan',
   'vmess': 'VMess',
   'vless': 'VLESS',
+  'hysteria2': 'Hysteria2',
+  'tuic': 'TUIC v5',
 };
 
 Widget _secretInput(
@@ -189,8 +251,10 @@ class _LocalNodeEditorState extends State<_LocalNodeEditor> {
   final Json secrets = {};
   bool get basic => type == 'http' || type == 'socks5';
   bool get uuid => type == 'vmess' || type == 'vless';
-  List<String> get credentials =>
-      uuid ? ['uuid'] : [if (basic) 'username', 'password'];
+  bool get alwaysTls => const {'trojan', 'hysteria2', 'tuic'}.contains(type);
+  List<String> get credentials => uuid
+      ? ['uuid']
+      : [if (basic) 'username', if (type == 'tuic') 'uuid', 'password'];
 
   void save() {
     final n = int.tryParse(port);
@@ -199,6 +263,15 @@ class _LocalNodeEditorState extends State<_LocalNodeEditor> {
           name.contains(',') ||
           widget.names.contains(name.trim())) {
         return '名称不能为空、重复或含逗号。';
+      }
+      if (_nodeDisplayName(name) != name ||
+          credentials.any((k) {
+            final String secret = secrets[k] ?? old[k] ?? '';
+            return secret.isNotEmpty &&
+                (secret == name.trim() ||
+                    secret.length >= 4 && name.contains(secret));
+          })) {
+        return '节点名称请勿包含认证信息或完整链接。';
       }
       if (host.trim().isEmpty || RegExp(r'[\s/@?#\\]').hasMatch(host.trim())) {
         return '请填写服务器域名或 IP，端口单独填写。';
@@ -223,11 +296,9 @@ class _LocalNodeEditorState extends State<_LocalNodeEditor> {
       'server': host.trim(),
       'port': n,
       'type': type,
-      if (type != 'http') 'udp': udp,
+      if (type != 'http' && type != 'hysteria2') 'udp': udp,
       if (basic || uuid) 'tls': tls,
-      if (type != 'socks5' &&
-          (tls || type == 'trojan') &&
-          sni.trim().isNotEmpty)
+      if (type != 'socks5' && (tls || alwaysTls) && sni.trim().isNotEmpty)
         (uuid ? 'servername' : 'sni'): sni.trim(),
       if (type == 'ss' || type == 'vmess') 'cipher': cipher,
       if (type == 'vmess') 'alterId': old['alterId'] ?? 0,
@@ -254,7 +325,7 @@ class _LocalNodeEditorState extends State<_LocalNodeEditor> {
         children: [
           const Text('仅保存在本机当前配置中。同一订阅刷新后保留。请妥善保管配置文件。', style: compact),
           space,
-          _input('节点名称', name, (v) => name = v),
+          _input('节点名称', _nodeDisplayName(name), (v) => name = v),
           space,
           if (widget.original == null)
             _dropdown(
@@ -272,6 +343,11 @@ class _LocalNodeEditorState extends State<_LocalNodeEditor> {
             )
           else
             Text('节点协议 · ${_nodeTypes[type]}', style: compact),
+          if (old['network'] != null)
+            Text(
+              '已保留 ${old['network']} 传输参数。如需更改地址，请重新导入分享链接。',
+              style: compact,
+            ),
           space,
           _input('服务器域名或 IP', host, (v) => host = v),
           space,
@@ -305,11 +381,11 @@ class _LocalNodeEditorState extends State<_LocalNodeEditor> {
               value: tls,
               onChanged: (b) => setState(() => tls = b),
             ),
-          if (type == 'trojan' || (tls && type != 'socks5')) ...[
+          if (alwaysTls || (tls && type != 'socks5')) ...[
             space,
             _input('TLS 服务器名称（选填）', sni, (v) => sni = v),
           ],
-          if (type != 'http')
+          if (type != 'http' && type != 'hysteria2')
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('允许 UDP'),

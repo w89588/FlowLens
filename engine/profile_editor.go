@@ -25,7 +25,9 @@ type editorRequest struct {
 	Sample    *routeSample
 	Revision  string
 	CheckOnly bool
+	Inspect   bool
 	Reset     bool
+	Follow    *bool
 	Changes   map[string]any
 }
 
@@ -73,6 +75,7 @@ func (e *Engine) configEditor(w http.ResponseWriter, r *http.Request) {
 		send(w, nil, err)
 		return
 	}
+	active := raw
 	view, secrets := e.profileView(p, raw)
 	if r.Method == http.MethodGet {
 		send(w, view, nil)
@@ -81,6 +84,13 @@ func (e *Engine) configEditor(w http.ResponseWriter, r *http.Request) {
 	if req.Revision != view["revision"] {
 		send(w, nil, errors.New("配置已变更，请重新加载后再保存"))
 		return
+	}
+	if req.Follow != nil {
+		if p.URL == "" || req.Reset {
+			send(w, nil, errors.New("仅订阅配置可以修改更新策略"))
+			return
+		}
+		p.Follow = *req.Follow
 	}
 	if req.Reset {
 		if len(req.Changes) != 0 {
@@ -100,8 +110,8 @@ func (e *Engine) configEditor(w http.ResponseWriter, r *http.Request) {
 		send(w, nil, err)
 		return
 	}
-	var sim map[string]string
-	if req.Sample != nil && !req.CheckOnly {
+	var sim map[string]any
+	if (req.Sample != nil || req.Inspect) && !req.CheckOnly {
 		send(w, nil, errors.New("连接回放只能用于预检"))
 		return
 	}
@@ -110,8 +120,22 @@ func (e *Engine) configEditor(w http.ResponseWriter, r *http.Request) {
 		defer config.SetProxyNameList(previous)
 		var cfg *config.Config
 		cfg, err = compileProfile(p)
+		if req.Inspect {
+			send(w, inspectProfile(p, raw, err), nil)
+			return
+		}
 		if err == nil && req.Sample != nil {
-			sim, err = e.simulate(cfg, *req.Sample)
+			sim, err = e.simulate(cfg, *req.Sample, raw, active)
+			if err == nil && len(req.Changes) > 0 {
+				sample := *req.Sample
+				sample.Trace = true
+				current, problem := compileProfile(e.profile)
+				if problem == nil {
+					if before, problem := e.simulate(current, sample, active, active); problem == nil {
+						sim["before"] = before
+					}
+				}
+			}
 		}
 	} else {
 		err = e.apply(p, true)
@@ -145,10 +169,11 @@ const hiddenPrefix = "⟪已隐藏-"
 
 func (e *Engine) profileView(p Profile, raw *config.RawConfig) (map[string]any, map[string]string) {
 	data, _ := json.Marshal(struct {
-		YAML, URL string
-		Auto      bool
-		Overrides map[string]any
-	}{p.YAML, p.URL, p.Auto, p.Overrides})
+		YAML, URL, ID string
+		Follow        bool
+		Auto          bool
+		Overrides     map[string]any
+	}{p.YAML, p.URL, e.library.Active, p.Follow, p.Auto, p.Overrides})
 	secrets := map[string]string{}
 	mask := func(s string) string {
 		v := hiddenPrefix + e.editorDigest(s)[:20] + "⟫"
@@ -244,8 +269,13 @@ func (e *Engine) profileView(p Profile, raw *config.RawConfig) (map[string]any, 
 	}
 	sort.Strings(fields)
 	d := raw.DNS
+	name := ""
+	if item := e.library.find(e.library.Active); item != nil {
+		name = item.Name
+	}
 	return map[string]any{
-		localSets:  sets,
+		"profileName": name,
+		localSets:     sets, "follow": p.Follow, "usage": p.Usage, "profileId": e.library.Active,
 		"revision": e.editorDigest(string(data)), "subscription": p.URL != "", "auto": p.Auto, "overrides": fields,
 		"mode": raw.Mode.String(), "ipv6": raw.IPv6, "unified-delay": raw.UnifiedDelay, "tcp-concurrent": raw.TCPConcurrent,
 		"proxies": proxies, localNodes: local, "providers": providers, "proxy-groups": groups, "rules": rules,

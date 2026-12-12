@@ -28,6 +28,9 @@ func ruleSetView(v any) ([]any, map[string]bool) {
 		item := map[string]any{"name": name, "originalName": name, "type": x["type"], "behavior": x["behavior"]}
 		if item["type"] == "inline" {
 			item["payload"] = x["payload"]
+			if x["market"] != nil {
+				item["market"] = x["market"]
+			}
 		} else {
 			item["format"] = x["format"]
 			item["interval"] = x["interval"]
@@ -61,6 +64,13 @@ func editSets(previous, v any) ([]any, error) {
 		set := map[string]any{"name": name, "type": kind, "behavior": behavior}
 		switch kind {
 		case "inline":
+			if x["market"] != nil {
+				entry, ok := marketItem(str(x["market"]))
+				if !ok || entry.behavior != behavior {
+					return nil, fmt.Errorf("规则集[%d] 市场来源无效", i)
+				}
+				set["market"] = entry.id
+			}
 			payload, ok := stringList(x["payload"])
 			if !ok || len(payload) == 0 || len(payload) > 20000 {
 				return nil, fmt.Errorf("规则集[%d] 请输入 1 至 20000 条规则", i)
@@ -129,6 +139,7 @@ func appendRuleSets(raw *config.RawConfig, v any) error {
 			return fmt.Errorf("规则集[%d] 与配置来源中的规则集重名", i)
 		}
 		delete(x, "name")
+		delete(x, "market")
 		if str(x["type"]) == "http" {
 			x["size-limit"] = 16 << 20
 		}

@@ -7,6 +7,7 @@ Procs 为独立项目，项目代码按 GPL-3.0 发布。它使用以下上游�
 | [FlClash](https://github.com/concord-net/FlClash/tree/deba70d80d2af509171f9c6465de9d14719f0399) | v0.9.5 | GPL-3.0，沿用其固定的内核版本、移动端绑定工具版本以及 assets/data 下的 GEOIP.dat、GEOIP.metadb、GEOSITE.dat 和 ASN.mmdb 数据快照 |
 | [Clash.Meta](https://github.com/chen08209/Clash.Meta/tree/fea29264f541cba170bb8b7dda84697aa1dbcc3b) | fea29264f541cba170bb8b7dda84697aa1dbcc3b | GPL-3.0，采用 FlClash 子模块中的分支。实际仓库以该版本的 .gitmodules 为准 |
 | [Sniffy](https://github.com/mintfog/sniffy/tree/8c7b66dcf15513f56bcf58977291f3b399dbf3de) | v1.0.0 | Copyright 2026 The mintfog Authors，Apache-2.0。用于捕获、会话、调试管道、重发与 MCP |
+| [gozxing](https://github.com/makiuchi-d/gozxing) | v0.1.1 | MIT，本地识别二维码，许可文本见 LICENSES/gozxing.txt |
 | [Flutter](https://github.com/flutter/flutter) | 3.50.1 | BSD-3-Clause，客户端运行时 |
 | [sing-tun](https://github.com/MetaCubeX/sing-tun) | v0.4.29 | TUN 协议栈，Windows 版本包含 Wintun 组件 |
 

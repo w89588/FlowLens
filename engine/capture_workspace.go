@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -23,16 +22,18 @@ import (
 type captureWorkspace struct {
 	mu         sync.Mutex
 	settings   captureSettings
-	queue      chan string
+	queue      chan archiveJob
 	done       chan struct{}
 	enabled    atomic.Bool
-	since      time.Time
-	deleted    map[string]bool
+	gate       atomic.Pointer[archiveGate]
+	files      archiveIndex
+	stats      archiveStats
 	problem    string
 	unreadable bool
 }
 type captureSettings struct {
 	Archive  bool             `json:"archive"`
+	Policy   archivePolicy    `json:"policy"`
 	Projects []captureProject `json:"projects"`
 }
 type captureProject struct {
@@ -43,6 +44,9 @@ type captureProject struct {
 }
 type workspaceRequest struct {
 	Action, Name, Key  string
+	ID, Group, Search  string
+	Favorites          bool
+	Policy             *archivePolicy
 	Enabled, WithRules bool
 	Filter             displayFilters
 	Page               int
@@ -54,14 +58,24 @@ const previousProject = "切换前的自动备份"
 
 func (e *Engine) startCaptureWorkspace(ctx context.Context) {
 	c := &e.captureWorkspace
-	c.queue = make(chan string, 512)
+	c.queue = make(chan archiveJob, 2048)
 	c.done = make(chan struct{})
-	c.deleted = map[string]bool{}
+	// Only a missing policy (0.8) inherits the opt-in "all" setting.
+	// A present but invalid policy must never widen scope or run retention.
+	legacy := true
 	b, err := os.ReadFile(filepath.Join(e.home, captureSettingsFile))
 	if err == nil {
 		b, err = e.openSettings(b)
 		if err == nil {
 			err = json.Unmarshal(b, &c.settings)
+			var fields struct {
+				Policy json.RawMessage `json:"policy"`
+			}
+			if err == nil {
+				err = json.Unmarshal(b, &fields)
+				legacy = fields.Policy == nil
+			}
+			clear(b)
 		}
 	}
 	if err != nil && !os.IsNotExist(err) {
@@ -69,36 +83,19 @@ func (e *Engine) startCaptureWorkspace(ctx context.Context) {
 		c.unreadable = true
 		c.settings = captureSettings{}
 	}
-	c.since = time.Now()
-	c.enabled.Store(c.settings.Archive)
-	go func() {
-		defer close(c.done)
-		tick := time.NewTicker(20 * time.Second)
-		defer tick.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case id := <-c.queue:
-				e.archiveSession(id)
-			case <-tick.C:
-				// Event delivery is best effort. Recover missed completions from the
-				// recent session window, and skip anything predating the user's opt-in.
-				if !c.enabled.Load() {
-					continue
-				}
-				rows, _ := e.app.Service.Sessions(1, 500)
-				for _, r := range rows {
-					if ctx.Err() != nil || !c.enabled.Load() {
-						break
-					}
-					if r.Status != "pending" {
-						e.archiveSession(r.ID)
-					}
-				}
-			}
-		}
-	}()
+	if legacy {
+		c.settings.Policy.Mode = "all"
+	}
+	gate, err := compileArchivePolicy(c.settings.Policy)
+	if err != nil {
+		c.problem = "保存策略无效，已暂停存档。请重新设置。"
+		c.settings.Archive = false
+		c.settings.Policy = archivePolicy{Mode: "matched"}
+	} else if c.settings.Archive {
+		c.gate.Store(gate)
+		c.enabled.Store(true)
+	}
+	e.startArchiveWorkers(ctx)
 }
 func (e *Engine) stopCaptureWorkspace() {
 	c := &e.captureWorkspace
@@ -108,17 +105,6 @@ func (e *Engine) stopCaptureWorkspace() {
 	}
 }
 
-// Called from the event bus. Never perform disk IO in the traffic path.
-func (e *Engine) archiveFlow(id string) {
-	c := &e.captureWorkspace
-	if !c.enabled.Load() {
-		return
-	}
-	select {
-	case c.queue <- id:
-	default:
-	}
-}
 func (e *Engine) workspaceAPI(w http.ResponseWriter, r *http.Request) {
 	var req workspaceRequest
 	if r.Method == http.MethodPost {
@@ -197,6 +183,10 @@ func (e *Engine) applyProject(p captureProject, settings captureSettings) error 
 }
 
 func (e *Engine) workspaceCommand(q workspaceRequest) (any, error) {
+	switch q.Action {
+	case "read", "list", "clean", "favorite", "favorites":
+		return e.captureArchive(q)
+	}
 	if q.Action == "processes" {
 		return runningProcessNames(), nil
 	}
@@ -212,18 +202,19 @@ func (e *Engine) workspaceCommand(q workspaceRequest) (any, error) {
 	q.Name = strings.TrimSpace(q.Name)
 	idx := slices.IndexFunc(settings.Projects, func(p captureProject) bool { return p.Name == q.Name })
 	switch q.Action {
-	case "list", "read", "clean":
-		return e.captureArchive(q)
-	case "enable":
-		settings.Archive = q.Enabled
-		if err := e.saveCaptureSettings(settings); err != nil {
+	case "enable", "policy":
+		if q.Action == "policy" && q.Policy == nil {
+			return nil, errors.New("缺少保存策略")
+		}
+		if q.Action == "enable" {
+			settings.Archive = q.Enabled
+		}
+		if q.Policy != nil {
+			settings.Policy = *q.Policy
+		}
+		if err := e.changeArchive(settings); err != nil {
 			return nil, err
 		}
-		if q.Enabled && !c.enabled.Load() {
-			c.since = time.Now()
-			clear(c.deleted)
-		}
-		c.enabled.Store(q.Enabled)
 	case "save":
 		if q.Name == "" || utf8.RuneCountInString(q.Name) > 64 || strings.IndexFunc(q.Name, unicode.IsControl) >= 0 || q.Name == previousProject {
 			return nil, errors.New("请输入 1 至 64 个可见字符作为名称")
@@ -268,5 +259,6 @@ func (e *Engine) workspaceCommand(q workspaceRequest) (any, error) {
 		}
 		projects = append(projects, map[string]any{"name": p.Name, "filters": count, "withRules": p.WithRules, "rules": len(p.Rules)})
 	}
-	return map[string]any{"enabled": c.settings.Archive, "projects": projects, "warning": c.problem}, nil
+	return map[string]any{"enabled": c.settings.Archive, "projects": projects, "warning": c.problem,
+		"policy": c.settings.Policy, "storage": c.archiveStatus()}, nil
 }

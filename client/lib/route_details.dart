@@ -37,7 +37,55 @@ String routeReason(Json route) {
 }
 
 extension _RouteDetails on _Desk {
-  Future<void> showRouteDetails(Json item) async {
+  Future<void> showRouteMenu(Json item, Offset anchor) async {
+    if (!mounted || working || !_matchesRow(item)) return;
+    final linked = item['request'] == null ? item : routeByFlow[item['id']];
+    final Json route = linked != null && policy?.matches(linked) == true
+        ? linked
+        : {};
+    final host = _targetHost(item, route);
+    final process = route['process'] ?? item['processName'] ?? '';
+    final domain = host.isNotEmpty && InternetAddress.tryParse(host) == null;
+    final source = api;
+    final snapshot = generation;
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final position = overlay.globalToLocal(anchor);
+    final actions = <String, String>{
+      'info': '路由与时序',
+      if (!remote && route.isNotEmpty) ...{
+        'trace': '按当前规则模拟',
+        if (domain) ...{'domain': '此域名直连', 'group': '为此域名选择策略组'},
+        if (process.isNotEmpty) 'app': '为此应用选择策略组',
+      },
+      if (!remote && domain) 'compare': '对比节点访问此域名',
+      if (host.isNotEmpty) ...{'filter': '加入域名显示策略', 'exclude': '排除此域名或 IP'},
+      if (process.isNotEmpty) ...{
+        'appFilter': '加入应用显示策略',
+        'appExclude': '排除此应用',
+      },
+    };
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        position & const Size(1, 1),
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        for (final a in actions.entries)
+          PopupMenuItem(value: a.key, child: Text(a.value)),
+      ],
+    );
+    if (action == null ||
+        !mounted ||
+        api != source ||
+        generation != snapshot ||
+        !_matchesRow(item)) {
+      return;
+    }
+    await showRouteDetails(item, selected: action == 'info' ? null : action);
+  }
+
+  Future<void> showRouteDetails(Json item, {String? selected}) async {
     final linked = item['request'] == null ? item : routeByFlow[item['id']];
     final Json route = linked != null && policy?.matches(linked) == true
         ? linked
@@ -50,7 +98,7 @@ extension _RouteDetails on _Desk {
     final source = api;
     final current = generation;
     Json times = {};
-    if (flow.isNotEmpty) {
+    if (selected == null && flow.isNotEmpty) {
       try {
         times = await source.read(
           '/procs/timing?flow=${Uri.encodeQueryComponent(flow)}',
@@ -66,6 +114,7 @@ extension _RouteDetails on _Desk {
       return;
     }
     final String action =
+        selected ??
         await showDialog<String>(
           context: context,
           builder: (c) => _RouteDialog(
@@ -81,50 +130,83 @@ extension _RouteDetails on _Desk {
     if (!mounted || current != generation || api != source || action.isEmpty) {
       return;
     }
-    if (action == 'filter') {
+    if (['filter', 'exclude', 'appFilter', 'appExclude'].contains(action)) {
+      final byApp = action.startsWith('app');
+      final exclude = action == 'exclude' || action == 'appExclude';
+      final field = byApp ? 'apps' : 'hosts';
+      final key = exclude ? CaptureFilter.exclude(field) : field;
+      final value = byApp ? process : host;
+      if (value.isEmpty) return;
       try {
         final active = CaptureFilter.fromJson(
           await local!.read('/procs/filters'),
         );
         final next = CaptureFilter.fromJson({
           ...active.toJson(),
-          'hosts': {...active.values('hosts'), host}.toList(),
+          key: {...active.values(key), value}.toList(),
         });
         if (!mounted ||
             api != source ||
             !await confirm(
-              '加入显示策略',
-              '将 $host 加入当前域名列表，保留其他过滤条件与排除项。不会开启抓包或 HTTPS 解密。',
-              '加入',
+              exclude ? '加入排除列表' : '加入显示策略',
+              '将 $value 加入${byApp ? '应用' : '域名'}${exclude ? '排除' : '显示'}列表，保留其他条件。排除项优先，不改变采集和存档范围。',
+              exclude ? '排除' : '加入',
             )) {
           return;
         }
-        if (mounted && api == source) await _applyPolicy(next);
+        final latest = CaptureFilter.fromJson(
+          await local!.read('/procs/filters'),
+        );
+        if (!mounted || api != source) return;
+        if (latest.signature != active.signature) {
+          notify('显示策略已变更，请重新选择');
+          return;
+        }
+        await _applyPolicy(next);
       } catch (e) {
         notify('$e');
       }
       return;
     }
     if (remote || working) return;
+    if (action == 'compare') {
+      await openNetworkHealth(host: host);
+      return;
+    }
+    if (route.isEmpty) return;
     try {
       final Json config = await source.read('/procs/config');
       if (!mounted || api != source) return;
-      final domain = action == 'domain';
+      if (action == 'trace') {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => _SimulationDialog(
+            gateway: source,
+            body: {
+              'revision': config['revision'],
+              'changes': <String, dynamic>{},
+            },
+            sample: {'id': route['id'], 'flow': route['flow'] ?? ''},
+          ),
+        );
+        return;
+      }
+      final domain = action == 'domain' || action == 'group';
       final List<String> groups = [
         'DIRECT',
         for (final g in config['proxy-groups']) g['name'] as String,
       ];
-      final target = domain
+      final target = action == 'domain'
           ? 'DIRECT'
           : await showDialog<String>(
               context: context,
               builder: (c) => SimpleDialog(
-                title: Text('为 $process 选择策略'),
+                title: Text('为 ${domain ? host : process} 选择策略'),
                 children: [
                   for (final name in groups)
                     SimpleDialogOption(
                       onPressed: () => Navigator.pop(c, name),
-                      child: Text(name),
+                      child: Text(_nodeDisplayName(name)),
                     ),
                 ],
               ),
@@ -154,8 +236,13 @@ extension _RouteDetails on _Desk {
       if (!mounted || api != source) return;
       final Json sim = check['simulation'];
       final before = chain(route);
+      final mergeNote = config['subscription'] != true
+          ? ''
+          : config['follow'] == true
+          ? '更新订阅时合并新规则。'
+          : '此配置使用固定的本地规则列表。';
       final preview =
-          '新增首条规则\n$rule\n\n记录中的出口　${before.isEmpty ? route['policy'] ?? '未知' : before}\n模拟结果　${sim['result']}\n${sim['note']}\n\n只影响后续新连接。保存后会在本地覆盖订阅的规则列表。';
+          '新增首条规则\n$rule\n\n记录中的出口　${before.isEmpty ? route['policy'] ?? '未知' : before}\n${sim['before'] == null ? '' : '当前配置　${_traceChain(sim['before'])}\n'}应用后预计　${_traceChain(sim)}\n${sim['note']}\n\n只影响后续新连接。$mergeNote';
       if (!await confirm('分流模拟', preview, '应用规则') ||
           !mounted ||
           api != source) {
@@ -263,6 +350,26 @@ class _RouteDialog extends StatelessWidget {
                   OutlinedButton(
                     onPressed: () => Navigator.pop(context, 'domain'),
                     child: const Text('模拟域名直连'),
+                  ),
+                if (editable &&
+                    route.isNotEmpty &&
+                    host.isNotEmpty &&
+                    InternetAddress.tryParse(host) == null)
+                  OutlinedButton(
+                    onPressed: () => Navigator.pop(context, 'group'),
+                    child: const Text('选择域名策略组'),
+                  ),
+                if (editable && route.isNotEmpty)
+                  OutlinedButton(
+                    onPressed: () => Navigator.pop(context, 'trace'),
+                    child: const Text('按当前规则模拟'),
+                  ),
+                if (editable &&
+                    host.isNotEmpty &&
+                    InternetAddress.tryParse(host) == null)
+                  OutlinedButton(
+                    onPressed: () => Navigator.pop(context, 'compare'),
+                    child: const Text('对比节点'),
                   ),
                 if (editable && route.isNotEmpty && process.isNotEmpty)
                   OutlinedButton(

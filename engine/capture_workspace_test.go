@@ -18,6 +18,14 @@ import (
 	"github.com/mintfog/sniffy/internal/service"
 )
 
+func (e *Engine) archiveSession(id string) {
+	e.consumeArchive(archiveJob{id: id, gate: e.captureWorkspace.gate.Load()})
+}
+
+func (e *Engine) saveArchivedSession(key string, row service.HTTPSessionDTO) error {
+	return e.commitArchivedSession(key, row, e.captureWorkspace.gate.Load(), false)
+}
+
 func testCaptureWorkspace(t *testing.T, e *Engine) {
 	call := func(r workspaceRequest) any {
 		t.Helper()
@@ -87,6 +95,7 @@ func testCaptureWorkspace(t *testing.T, e *Engine) {
 		t.Fatal("deleted session returned")
 	}
 	call(workspaceRequest{Action: "enable", Enabled: false})
+	testArchivePolicyIO(t, e)
 }
 
 func TestCaptureWorkspaceArchive(t *testing.T) {

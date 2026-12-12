@@ -26,7 +26,7 @@ func localNodeView(v any) []any {
 	for _, row := range rows {
 		x, _ := row.(map[string]any)
 		item := map[string]any{"originalName": str(x["name"])}
-		for _, key := range []string{"name", "type", "server", "port", "cipher", "tls", "udp", "sni", "servername", "alterId"} {
+		for _, key := range []string{"name", "type", "server", "port", "cipher", "tls", "udp", "sni", "servername", "alterId", "network"} {
 			if value, ok := x[key]; ok {
 				item[key] = value
 			}
@@ -78,8 +78,11 @@ func localNode(row, previous map[string]any) (map[string]any, error) {
 		if str(row["cipher"]) == "" {
 			return nil, errors.New("缺少加密算法")
 		}
-	case "trojan":
+	case "trojan", "hysteria2":
 		writeOnly = []string{"password"}
+		fields = []string{"sni"}
+	case "tuic":
+		writeOnly = []string{"uuid", "password"}
 		fields = []string{"sni"}
 	case "vmess", "vless":
 		writeOnly = []string{"uuid"}
@@ -88,13 +91,18 @@ func localNode(row, previous map[string]any) (map[string]any, error) {
 			fields = append(fields, "cipher", "alterId")
 		}
 	default:
-		return nil, errors.New("仅支持 HTTP、SOCKS5、SS、Trojan、VMess、VLESS 基础节点")
+		return nil, errors.New("不支持的本地节点协议，请使用高级 YAML")
 	}
-	if kind != "http" {
+	if kind != "http" && kind != "hysteria2" {
 		fields = append(fields, "udp")
+	}
+	if err := nodeTransport(result, row, previous); err != nil {
+		return nil, err
 	}
 	for k, v := range row {
 		switch {
+		case k == "network" || k == "ws-opts" || k == "grpc-opts" || k == "alpn":
+			continue
 		case k == "name" || k == "type" || k == "server" || k == "port" || k == "originalName" || slices.Contains(writeOnly, k):
 			continue
 		case !slices.Contains(fields, k):
@@ -124,6 +132,9 @@ func localNode(row, previous map[string]any) (map[string]any, error) {
 	if previous != nil {
 		for _, key := range []string{"type", "server", "port", "tls", "sni", "servername"} {
 			if fmt.Sprint(previous[key]) != fmt.Sprint(result[key]) && !(previous[key] == nil && (result[key] == "" || result[key] == false)) {
+				if previous["ws-opts"] != nil || previous["grpc-opts"] != nil {
+					return nil, errors.New("请重新导入包含传输参数的节点以变更连接地址")
+				}
 				for _, secret := range writeOnly {
 					if _, ok := row[secret]; !ok && str(previous[secret]) != "" {
 						return nil, errors.New("更改连接地址或 TLS 设置后请重新填写认证信息")
@@ -149,9 +160,12 @@ func localNode(row, previous map[string]any) (map[string]any, error) {
 		}
 	}
 	switch kind {
-	case "vmess", "vless":
+	case "vmess", "vless", "tuic":
 		if !uuidPattern.MatchString(str(result["uuid"])) {
 			return nil, errors.New("请输入标准格式 UUID")
+		}
+		if kind == "tuic" && str(result["password"]) == "" {
+			return nil, errors.New("缺少认证密码")
 		}
 		if kind == "vmess" && result["cipher"] == nil {
 			result["cipher"] = "auto"
@@ -159,7 +173,7 @@ func localNode(row, previous map[string]any) (map[string]any, error) {
 		if kind == "vmess" && result["alterId"] == nil {
 			result["alterId"] = 0
 		}
-	case "ss", "trojan":
+	case "ss", "trojan", "hysteria2":
 		if str(result["password"]) == "" {
 			return nil, errors.New("缺少认证密码")
 		}
@@ -206,8 +220,26 @@ func editLocalNodes(old, incoming any) ([]any, error) {
 }
 
 func importNodes(text string, old any) ([]any, error) {
+	if image, ok := strings.CutPrefix(text, "qr-image:"); ok {
+		decoded, err := nodeQRText(image)
+		if err != nil {
+			return nil, err
+		}
+		text = decoded
+	}
 	if len(text) > 1<<20 {
 		return nil, errors.New("每次最多导入 1 MiB 节点配置")
+	}
+	existing, _ := old.([]any)
+	if list, ok := shareContent(text); ok {
+		additions, err := parseShareList(list)
+		if err != nil {
+			return nil, err
+		}
+		if len(existing)+len(additions) > maxLocalNodes {
+			return nil, errors.New("本地节点总数不能超过 2000 项")
+		}
+		return append(slices.Clone(existing), additions...), nil
 	}
 	var data any
 	if err := yaml.Unmarshal([]byte(text), &data); err != nil {
@@ -224,7 +256,12 @@ func importNodes(text string, old any) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	existing, _ := old.([]any)
+	for i, item := range additions {
+		node := item.(map[string]any)
+		if nodeLabelUnsafe(str(node["name"]), node) {
+			return nil, fmt.Errorf("local-proxies[%d] 请勿在节点名称中使用认证信息或完整链接", i)
+		}
+	}
 	if len(existing)+len(additions) > maxLocalNodes {
 		return nil, errors.New("本地节点总数不能超过 2000 项")
 	}

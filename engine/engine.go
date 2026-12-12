@@ -59,6 +59,7 @@ type Engine struct {
 	proxyPort, apiPort, pairPort atomic.Int32
 	preferredPort                int
 	home, token, addr, warning   string
+	health                       networkHealth
 	profile                      Profile
 	library                      profileLibrary
 	timings                      requestTimings
@@ -148,6 +149,7 @@ func New(base string) (*Engine, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	e.cancel = cancel
 	e.lifecycle = ctx
+	e.startNetworkHealth(ctx)
 	e.startCaptureWorkspace(ctx)
 	e.watchSessions(ctx)
 	e.recoverNetwork()
@@ -336,6 +338,12 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		return
 	}
 	switch path {
+	case "/procs/network-health":
+		e.networkHealthAPI(w, r)
+		return
+	case "/procs/rule-market":
+		e.ruleMarket(w, r)
+		return
 	case "/procs/report":
 		e.reportAPI(w, r)
 		return
@@ -395,7 +403,10 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 			for k := range p.Overrides {
 				p.Overrides[k] = true
 			}
-			send(w, p, nil)
+			send(w, struct {
+				Profile
+				Revision string `json:"revision"`
+			}{p, e.library.Revision}, nil)
 		case "/procs/nodes":
 			send(w, nodes(), nil)
 		case "/procs/connections":
@@ -419,6 +430,7 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		LAN, Enabled      bool
 		Mode, Name, Group string
 		Profile           Profile
+		Revision          string
 		Capture           Capture
 		Host              string
 	}
@@ -427,7 +439,7 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		return
 	}
 	if path == "/procs/refresh" {
-		send(w, nil, e.refresh(r.Context(), cmd.Profile))
+		send(w, nil, e.refresh(r.Context(), cmd.Profile, cmd.Revision))
 		return
 	}
 	if path == "/procs/ca/install" {
@@ -472,7 +484,13 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	case "/procs/port":
 		err = e.setPort(cmd.Port)
 	case "/procs/profile":
+		if cmd.Revision != "" && e.library.Revision != cmd.Revision {
+			err = staleLibrary
+			break
+		}
 		cmd.Profile.Overrides = nil
+		cmd.Profile.Usage = nil
+		cmd.Profile.Follow = cmd.Profile.URL != ""
 		err = e.apply(cmd.Profile, true)
 		if err == nil {
 			e.warning = ""

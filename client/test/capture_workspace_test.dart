@@ -8,6 +8,11 @@ class _WorkspaceGateway extends Gateway {
   final commands = <Json>[];
   bool enabled = false;
   Json filter = {};
+  Json archive = {'mode': 'all', 'filter': {}, 'days': 0, 'maxMiB': 0};
+  String? group;
+  int overflow = 0;
+  final reads = <String>[];
+  Json request = {}, response = {}, image = {};
   Json message(String id) => {
     'id': id,
     'seq': id == 'one' ? 2 : 1,
@@ -16,8 +21,9 @@ class _WorkspaceGateway extends Gateway {
       'method': 'GET',
       'url': 'https://$id.test/status',
       'body': '{"fixture":"$id"}',
+      ...request,
     },
-    'response': {'status': 200, 'size': 200},
+    'response': {'status': 200, 'size': 200, ...response},
   };
   Json get stream => {
     'id': 's1',
@@ -40,6 +46,7 @@ class _WorkspaceGateway extends Gateway {
     String method = 'GET',
     Object? body,
   }) async {
+    reads.add(path);
     switch (Uri.parse(path).path) {
       case '/procs/status':
         return {
@@ -63,6 +70,8 @@ class _WorkspaceGateway extends Gateway {
         return <Json>[message('one'), message('two')];
       case '/api/sessions/one':
         return message('one');
+      case '/api/sessions/one/body':
+        return image;
       case '/api/sessions/two':
         return message('two');
       case '/api/stream-sessions':
@@ -73,11 +82,26 @@ class _WorkspaceGateway extends Gateway {
         final r = body as Json?;
         if (r != null) commands.add(r);
         if (r?['action'] == 'enable') enabled = r!['enabled'];
+        if (r?['action'] == 'policy') archive = r!['policy'];
+        if (r?['action'] == 'favorite') {
+          group = r!['group'] == '' ? null : r['group'];
+        }
+        if (r?['action'] == 'favorites' || r?['action'] == 'favorite') {
+          return <String, dynamic>{
+            'pins': {if (group != null) 'one': group},
+            'groups': {?group: 1},
+          };
+        }
         if (r?['action'] == 'processes') return ['browser.exe'];
         if (r?['action'] == 'list') {
           return <String, dynamic>{
             'rows': <Json>[
-              {...message('one'), 'key': 'archive', 'at': 1700000000000},
+              {
+                ...message('one'),
+                'key': 'archive',
+                'at': 1700000000000,
+                if (group != null) 'group': group,
+              },
             ],
             'total': 1,
             'size': 30,
@@ -88,6 +112,8 @@ class _WorkspaceGateway extends Gateway {
           'projects': <Json>[],
           'enabled': enabled,
           'warning': '',
+          'policy': archive,
+          'storage': {'count': 1, 'overflow': overflow, 'capacity': 2048},
         };
       default:
         return <Json>[];
@@ -103,12 +129,16 @@ Future<void> _tap(WidgetTester t, Finder target) async {
 }
 
 Future<void> _press(WidgetTester t, String label) => _tap(t, find.text(label));
-Future<_WorkspaceGateway> _open(WidgetTester t, double width) async {
+Future<_WorkspaceGateway> _open(
+  WidgetTester t,
+  double width, [
+  _WorkspaceGateway? fixture,
+]) async {
   t.view.physicalSize = Size(width, 860);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.resetDevicePixelRatio);
   addTearDown(t.view.resetPhysicalSize);
-  final api = _WorkspaceGateway();
+  final api = fixture ?? _WorkspaceGateway();
   addTearDown(api.close);
   await t.pumpWidget(ProcsApp(gateway: api, captureOnly: true));
   await t.pumpAndSettle();
@@ -127,6 +157,10 @@ void main() {
     await _tap(t, find.byTooltip('标为蓝色'));
     await _press(t, '对比两条请求');
     expect(find.textContaining('+45 ms'), findsOneWidget);
+    expect(find.text('请求/body/fixture'), findsOneWidget);
+    await t.enterText(find.byType(TextField).last, 'fixture');
+    await t.pumpAndSettle();
+    expect(find.text('请求/url'), findsNothing);
     expect(find.text('请求/body/fixture'), findsOneWidget);
     await t.pageBack();
     await t.pumpAndSettle();
@@ -172,6 +206,188 @@ void main() {
     await _press(t, '保存');
     expect(api.commands.last['action'], 'save');
     expect(api.commands.last['filter']['apps'], ['browser.exe']);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('保存策略复制为独立快照，改动显示条件不改变存档，降低上限需要确认', (t) async {
+    final api = await _open(
+      t,
+      1300,
+      _WorkspaceGateway()
+        ..filter = {
+          'hosts': ['one.test'],
+        }
+        ..overflow = 3,
+    );
+    await _press(t, 'HTTP');
+    await _press(t, '本地历史');
+    await _tap(t, find.textContaining('溢出 3'));
+    expect(find.textContaining('队列溢出'), findsOneWidget);
+    await _press(t, '关闭');
+    await _press(t, '保存策略');
+    await _press(t, '仅匹配条件');
+    expect(
+      t
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '保存策略'))
+          .onPressed,
+      isNull,
+    );
+    await _press(t, '复制显示条件');
+    await _press(t, '编辑保存条件');
+    await t.enterText(
+      find.byKey(const ValueKey('capture-filter-excludePaths')),
+      '/internal',
+    );
+    await _press(t, '使用条件');
+    await t.enterText(find.byType(TextFormField).last, '30');
+    await _tap(t, find.widgetWithText(FilledButton, '保存策略'));
+    expect(api.archive['mode'], 'all');
+    await _press(t, '确认应用');
+    expect(api.archive['mode'], 'matched');
+    expect(api.archive['days'], 30);
+    expect(api.archive['filter']['hosts'], ['one.test']);
+    expect(api.archive['filter']['excludePaths'], ['/internal']);
+    expect(api.enabled, false);
+    expect(api.filter, {
+      'hosts': ['one.test'],
+    });
+    api.filter = {
+      'hosts': ['two.test'],
+    };
+    await _tap(t, find.byTooltip('刷新'));
+    expect(find.text('https://one.test/status'), findsNothing);
+    expect(api.archive['filter']['hosts'], ['one.test']);
+    expect(api.commands.where((v) => v['action'] == 'policy').length, 1);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('小屏存档收藏与搜索，搜索结果不会显示整段日期清理按钮', (t) async {
+    final api = await _open(t, 360);
+    await _press(t, '本地历史');
+    await _tap(t, find.byTooltip('收藏到分组'));
+    await t.enterText(find.byType(TextFormField).last, '测试接口');
+    await _press(t, '保存收藏');
+    expect(api.group, '测试接口');
+    expect(
+      api.commands.firstWhere((v) => v['action'] == 'favorite')['key'],
+      'archive',
+    );
+    await t.enterText(find.byType(TextField).last, 'one.test');
+    await _tap(t, find.byTooltip('搜索存档'));
+    expect(api.commands.last['search'], 'one.test');
+    expect(find.text('清理所选日期'), findsNothing);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await _press(t, '收藏夹');
+    expect(api.commands.last['favorites'], true);
+    await _press(t, '全部分组 ▾');
+    await _press(t, '测试接口');
+    expect(api.commands.last['group'], '测试接口');
+    await _tap(t, find.byTooltip('管理收藏'));
+    await _press(t, '取消收藏');
+    expect(api.group, isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('桌面分栏预览编码表单与静态 HTML，统计只按接口聚合', (t) async {
+    final api = await _open(
+      t,
+      1400,
+      _WorkspaceGateway()
+        ..request = {
+          'body': 'name=one+two&name=%E4%B8%AD%E6%96%87',
+          'headers': {
+            'content-type': 'application/x-www-form-urlencoded;charset=utf-8',
+          },
+        }
+        ..response = {
+          'headers': {'Content-Type': 'text/html'},
+          'status': 500,
+          'body': '<p>仅本地文本</p><script>unsafeCall()</script><img src="https://not-requested.test/a">',
+        },
+    );
+    await _press(t, 'HTTP');
+    await _press(t, '接口统计');
+    expect(find.textContaining('P95 40 ms'), findsOneWidget);
+    expect(find.textContaining('失败 1 次'), findsNWidgets(2));
+    await _press(t, '关闭');
+    await _press(t, 'https://one.test/status');
+    await _press(t, '并排查看');
+    expect(
+      find.textContaining('name  =  one two\nname  =  中文'),
+      findsOneWidget,
+    );
+    expect(find.text('仅本地文本'), findsOneWidget);
+    expect(find.textContaining('unsafeCall'), findsNothing);
+    expect(api.reads.any((s) => s.contains('not-requested')), false);
+    await _tap(t, find.text('原文').last);
+    expect(find.textContaining('unsafeCall'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('移动端 XML 文本与图片按需读取，手机路由菜单保留长按多选', (t) async {
+    final api = await _open(
+      t,
+      360,
+      _WorkspaceGateway()
+        ..request = {
+          'body': '<r><name>fixture</name></r>',
+          'headers': {'Content-Type': 'application/xml'},
+        }
+        ..response = {
+          'headers': {'Content-Type': 'image/png'},
+        }
+        ..image = {'base64': 'aW52YWxpZA=='},
+    );
+    await _press(t, 'HTTP');
+    await _tap(t, find.byTooltip('路由操作'));
+    expect(find.text('路由与时序'), findsOneWidget);
+    await t.tapAt(const Offset(5, 5));
+    await t.pumpAndSettle();
+    await t.longPress(find.text('https://one.test/status'));
+    await t.pumpAndSettle();
+    await _press(t, '完成 (1)');
+    await _press(t, 'https://one.test/status');
+    await _press(t, '报文预览');
+    expect(find.textContaining('<r>\n  <name>fixture'), findsOneWidget);
+    await _press(t, '响应');
+    expect(api.reads.any((s) => s.contains('/body?')), false);
+    await _press(t, '加载图片预览');
+    expect(api.reads.where((s) => s.contains('/body?')), [
+      '/api/sessions/one/body?source=response',
+    ]);
+    expect(find.textContaining('无法预览'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('图片预览仅从当前内核按需读取，收藏显示当前分组', (t) async {
+    final api = await _open(
+      t,
+      1400,
+      _WorkspaceGateway()
+        ..response = {
+          'headers': {'Content-Type': 'image/png'},
+        }
+        ..image = {
+          'base64': 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        },
+    );
+    await _press(t, 'HTTP');
+    await _press(t, 'https://one.test/status');
+    await _press(t, '收藏到分组');
+    await _press(t, '保存收藏');
+    expect(
+      api.commands.firstWhere((v) => v['action'] == 'favorite')['id'],
+      'one',
+    );
+    expect(find.text('常用'), findsOneWidget);
+    await _press(t, '并排查看');
+    await _press(t, '加载图片预览');
+    expect(find.byType(Image), findsOneWidget);
+    expect(
+      t.widget<Image>(find.byType(Image)).image,
+      isNot(isA<NetworkImage>()),
+    );
     await t.pumpWidget(const SizedBox());
   });
 }

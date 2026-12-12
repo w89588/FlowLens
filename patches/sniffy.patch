@@ -548,10 +548,38 @@ index a312650..65d5416 100644
 +}
 +func (s *Server) StopHub(ctx context.Context) { s.hub.stop(ctx) }
 diff --git a/internal/app/bootstrap.go b/internal/app/bootstrap.go
-index 9ae3be6..b0f6306 100644
+index 9ae3be6..2220e21 100644
 --- a/internal/app/bootstrap.go
 +++ b/internal/app/bootstrap.go
-@@ -90,7 +90,8 @@ func Build(cfg types.Config, verbose bool) (*App, error) {
+@@ -4,6 +4,7 @@
+ // license that can be found in the LICENSE file.
+ 
+ // Package app 把引擎、服务、插件管道装配在一起,供 headless 与桌面两种入口复用。
++// Modified by Procs: only the opt-in encrypted archive persists traffic.
+ package app
+ 
+ import (
+@@ -64,12 +65,14 @@ func Build(cfg types.Config, verbose bool) (*App, error) {
+ 	logger := NewLogger(verbose)
+ 
+ 	// 日志落盘:控制台 + 按天滚动的日志文件。失败时降级为仅控制台,不影响启动。
+-	if logsDir, err := EnableFileLogging(); err != nil {
+-		logger.Warn("日志落盘不可用,仅输出到控制台: %v", err)
+-	} else {
+-		logger.Info("日志写入目录: %s", logsDir)
+-	}
++	if types.ProcsDial == nil {
++		if logsDir, err := EnableFileLogging(); err != nil {
++			logger.Warn("日志落盘不可用,仅输出到控制台: %v", err)
++		} else {
++			logger.Info("日志写入目录: %s", logsDir)
++		}
+ 
++	}
+ 	configDir, err := platform.ConfigDir()
+ 	if err != nil {
+ 		return nil, fmt.Errorf("创建配置目录失败: %w", err)
+@@ -90,7 +93,8 @@ func Build(cfg types.Config, verbose bool) (*App, error) {
  		return nil, err
  	}
  
@@ -561,6 +589,31 @@ index 9ae3be6..b0f6306 100644
  	svc.SetProxyLifecycle(cfg.GetPort(), func(port int) error {
  		// 失败时回滚,引擎配置只反映真正监听过的端口。
  		previous := listen.port.Swap(int32(port))
+@@ -131,14 +135,16 @@ func Build(cfg types.Config, verbose bool) (*App, error) {
+ 
+ 	// 大体积 / 媒体响应的透传旁路与其落盘缓存:缓存建不起来(盘满 / 权限)不影响抓包,
+ 	// 只是详情页取不到这类响应体,故降级继续。
+-	if cacheDir, err := platform.CacheDir(); err != nil {
+-		logger.Warn("缓存目录不可用,大体积响应体将不留副本: %v", err)
+-	} else if cache, err := newBodyCache(cacheDir, bodycache.DefaultBudget); err != nil {
+-		logger.Warn("响应体缓存不可用,大体积响应体将不留副本: %v", err)
+-	} else {
+-		engine.SetBodyCache(cache)
+-		svc.SetBodyCache(cache)
+-		logger.Info("响应体缓存目录: %s", cacheDir)
++	if types.ProcsDial == nil {
++		if cacheDir, err := platform.CacheDir(); err != nil {
++			logger.Warn("缓存目录不可用,大体积响应体将不留副本: %v", err)
++		} else if cache, err := newBodyCache(cacheDir, bodycache.DefaultBudget); err != nil {
++			logger.Warn("响应体缓存不可用,大体积响应体将不留副本: %v", err)
++		} else {
++			engine.SetBodyCache(cache)
++			svc.SetBodyCache(cache)
++			logger.Info("响应体缓存目录: %s", cacheDir)
++		}
+ 	}
+ 	// SetPassthroughApplier 内部即以持久化值应用一次。
+ 	svc.SetPassthroughApplier(engine.SetPassthrough)
 diff --git a/internal/app/compose_sse.go b/internal/app/compose_sse.go
 index 2e2c03b..16d5477 100644
 --- a/internal/app/compose_sse.go

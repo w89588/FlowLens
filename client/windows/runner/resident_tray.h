@@ -162,4 +162,3 @@ class ResidentTray {
 };
 
 #endif
-

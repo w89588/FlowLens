@@ -24,12 +24,14 @@ class _FilterTag extends StatelessWidget {
 
 class _CapturePolicyEditor extends StatefulWidget {
   const _CapturePolicyEditor({
+    this.archive = false,
     required this.policy,
     required this.chooseProcesses,
     required this.preview,
     required this.total,
   });
   final CaptureFilter policy;
+  final bool archive;
   final Future<List<String>?> Function(List<String>) chooseProcesses;
   final int Function(CaptureFilter) preview;
   final int total;
@@ -127,10 +129,10 @@ class _CapturePolicyEditorState extends State<_CapturePolicyEditor> {
                     children: [
                       const Icon(Icons.tune, size: 21, color: mint),
                       gap,
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          '过滤策略',
-                          style: TextStyle(
+                          widget.archive ? '保存条件' : '过滤策略',
+                          style: const TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w600,
                           ),
@@ -151,13 +153,13 @@ class _CapturePolicyEditorState extends State<_CapturePolicyEditor> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          '同一栏匹配任一值，各行需同时满足。排除优先，缺少所需字段的记录会隐藏。',
+                        Text(
+                          '同一栏匹配任一值，各行需同时满足。排除优先，缺少所需字段的记录${widget.archive ? '不写入本地历史' : '会隐藏'}。',
                           style: TextStyle(height: 1.5, fontSize: 13),
                         ),
                         const SizedBox(height: 5),
-                        const Text(
-                          '多个值用逗号或换行分隔。*.example.com 包括主域和各级子域。路径不含查询参数。策略自动保存，仅影响抓包窗口显示。',
+                        Text(
+                          '多个值用逗号或换行分隔。*.example.com 包括主域和各级子域。路径不含查询参数。${widget.archive ? '只影响后续存档，不更改采集范围和显示策略。' : '只影响显示，不更改采集范围和保存策略。'}',
                           style: compact,
                         ),
                         space,
@@ -224,7 +226,9 @@ class _CapturePolicyEditorState extends State<_CapturePolicyEditor> {
                         children: [
                           Expanded(
                             child: Text(
-                              '匹配 $selected / ${widget.total}',
+                              widget.total < 0
+                                  ? '已填 ${next?.count ?? 0} 项'
+                                  : '${widget.archive ? '样本' : ''}匹配 $selected / ${widget.total}',
                               style: compact,
                             ),
                           ),
@@ -237,10 +241,11 @@ class _CapturePolicyEditorState extends State<_CapturePolicyEditor> {
                             child: const Text('清空'),
                           ),
                           FilledButton(
-                            onPressed: next == null
+                            onPressed:
+                                next == null || (widget.archive && !next.active)
                                 ? null
                                 : () => Navigator.pop(context, next),
-                            child: const Text('应用过滤'),
+                            child: Text(widget.archive ? '使用条件' : '应用过滤'),
                           ),
                         ],
                       ),

@@ -1,6 +1,7 @@
 part of 'main.dart';
 
 class _CaptureWorkspace {
+  final favorites = <String, String>{};
   final marked = <String, Color>{};
   final selected = <String>{};
   bool multi = false;
@@ -13,6 +14,67 @@ class _CaptureWorkspace {
 }
 
 extension _CaptureToolbox on _Desk {
+  Future<void> loadFavorites() async {
+    if (!mounted || remote || local == null) return;
+    try {
+      final data = await _workspaceCall({'action': 'favorites'});
+      if (mounted && !remote && data is Json && data['pins'] is Map) {
+        update(
+          () => workspace.favorites
+            ..clear()
+            ..addAll(Map<String, String>.from(data['pins'])),
+        );
+      }
+    } catch (_) {
+      // Older cores only support in-memory stars.
+    }
+  }
+
+  Future<void> _historyPage({bool favorites = false}) async {
+    if (policy == null || remote) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _ArchivePage(
+          gateway: local!,
+          policy: policy!,
+          favorites: favorites,
+          chooseProcesses: chooseRunningProcesses,
+          sample: [
+            for (final r in _sourceRows())
+              if (r['request'] != null && _matchesRow(r))
+                {...r, 'processName': processName(r)},
+          ],
+        ),
+      ),
+    );
+    if (mounted) await loadFavorites();
+  }
+
+  Future<void> _saveFavorite(Json item) async {
+    if (remote || policy == null || !_matchesRow(item)) return;
+    final id = item['id'] as String;
+    final name = await _chooseCaptureGroup(
+      context,
+      workspace.favorites[id],
+      workspace.favorites.values,
+    );
+    if (!mounted ||
+        name == null ||
+        remote ||
+        viewID != id ||
+        _visibleRow(id) == null) {
+      return;
+    }
+    try {
+      await _workspaceCall({'action': 'favorite', 'id': id, 'group': name});
+      await loadFavorites();
+      if (mounted) notify(name.isEmpty ? '已取消收藏' : '已收藏至「$name」');
+    } catch (e) {
+      if (mounted) notify(e.toString().replaceFirst('Exception: ', ''));
+    }
+  }
+
   Future<dynamic> _workspaceCall([Json? request]) => local!.read(
     '/procs/workspace',
     method: request == null ? 'GET' : 'POST',
@@ -349,15 +411,7 @@ extension _CaptureToolbox on _Desk {
                 label: const Text('项目方案'),
               ),
               TextButton.icon(
-                onPressed: policy == null
-                    ? null
-                    : () => Navigator.push<void>(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              _ArchivePage(gateway: local!, policy: policy!),
-                        ),
-                      ),
+                onPressed: policy == null ? null : () => _historyPage(),
                 icon: const Icon(Icons.history, size: 16),
                 label: const Text('本地历史'),
               ),
@@ -383,6 +437,22 @@ extension _CaptureToolbox on _Desk {
               workspace.order,
               (v) => update(() => workspace.order = v),
             ),
+            if (!remote)
+              TextButton.icon(
+                onPressed: policy == null
+                    ? null
+                    : () => _historyPage(favorites: true),
+                icon: const Icon(Icons.bookmarks_outlined, size: 16),
+                label: const Text('收藏夹'),
+              ),
+            if (view == 1 || view == 4)
+              TextButton.icon(
+                onPressed: data.isEmpty
+                    ? null
+                    : () => _showEndpointStats(context, data),
+                icon: const Icon(Icons.bar_chart, size: 16),
+                label: const Text('接口统计'),
+              ),
           ] else ...[
             TextButton(
               onPressed: () => update(() {
@@ -733,12 +803,28 @@ class _StreamMessagesState extends State<_StreamMessages> {
   }
 }
 
-class _CompareRequests extends StatelessWidget {
+class _CompareRequests extends StatefulWidget {
   const _CompareRequests(this.first, this.second);
   final Json first, second;
+  @override
+  State<_CompareRequests> createState() => _CompareRequestsState();
+}
+
+class _CompareRequestsState extends State<_CompareRequests> {
+  late final a = fields(widget.first), b = fields(widget.second);
+  late final differences = {
+    ...a.keys,
+    ...b.keys,
+  }.where((k) => a[k] != b[k]).toList();
+  String scope = '', query = '';
+  bool truncated = false;
   Map<String, String> fields(Json row) {
     final result = <String, String>{};
     void visit(String path, dynamic value, int depth) {
+      if (result.length >= 10000) {
+        truncated = true;
+        return;
+      }
       if (depth < 50 && value is Map && value.isNotEmpty) {
         for (final e in value.entries) {
           final key = e.key
@@ -773,13 +859,22 @@ class _CompareRequests extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final a = fields(first), b = fields(second);
-    final changed = {
-      ...a.keys,
-      ...b.keys,
-    }.where((key) => a[key] != b[key]).toList();
+    final first = widget.first, second = widget.second;
+    final split = MediaQuery.sizeOf(context).width >= 720;
+    final changed = differences
+        .where(
+          (k) =>
+              k.startsWith(scope) &&
+              (query.isEmpty ||
+                  k.toLowerCase().contains(query) ||
+                  a[k]?.toLowerCase().contains(query) == true ||
+                  b[k]?.toLowerCase().contains(query) == true),
+        )
+        .toList();
     final int ta = first['duration'] ?? 0, tb = second['duration'] ?? 0;
     final delta = tb - ta;
+    final size =
+        (second['response']?['size'] ?? 0) - (first['response']?['size'] ?? 0);
     return Scaffold(
       appBar: AppBar(title: const Text('请求对比')),
       body: SafeArea(
@@ -802,343 +897,96 @@ class _CompareRequests extends StatelessWidget {
               ),
               space,
               Text(
-                'B 相对 A  ${delta > 0 ? '+' : ''}$delta ms  ·  ${changed.length} 处内容差异',
+                'B 相对 A  ${delta > 0 ? '+' : ''}$delta ms  ·  响应 ${size > 0 ? '+' : ''}$size B  ·  ${changed.length} / ${differences.length} 处差异',
                 style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              if (truncated)
+                const Text('仅对比每条会话前 10000 个字段', style: TextStyle(color: red)),
+              space,
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      decoration: const InputDecoration(
+                        hintText: '搜索字段或值',
+                        prefixIcon: Icon(Icons.search),
+                      ),
+                      onChanged: (s) =>
+                          setState(() => query = s.trim().toLowerCase()),
+                    ),
+                  ),
+                  gap,
+                  DropdownButton<String>(
+                    value: scope,
+                    onChanged: (s) => setState(() => scope = s!),
+                    items: [
+                      for (final v in const ['', '请求', '响应'])
+                        DropdownMenuItem(
+                          value: v,
+                          child: Text(v.isEmpty ? '全部差异' : v),
+                        ),
+                    ],
+                  ),
+                ],
               ),
               space,
               divider,
               Expanded(
-                child: ListView.builder(
-                  itemCount: changed.length,
-                  itemBuilder: (_, i) {
-                    final key = changed[i];
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        space,
-                        Text(key, style: compact),
-                        SelectableText(
-                          'A   ${a[key] ?? '（缺失）'}',
-                          style: mono.copyWith(color: mint),
-                        ),
-                        SelectableText(
-                          'B   ${b[key] ?? '（缺失）'}',
-                          style: mono.copyWith(color: cyan),
-                        ),
-                        space,
-                        divider,
-                      ],
-                    );
-                  },
-                ),
+                child: changed.isEmpty
+                    ? const Center(child: Text('没有匹配的差异', style: compact))
+                    : ListView.builder(
+                        itemCount: changed.length,
+                        itemBuilder: (_, i) {
+                          final key = changed[i];
+                          final left = SelectableText(
+                            'A   ${a[key] ?? '（缺失）'}',
+                            style: mono.copyWith(color: mint),
+                          );
+                          final right = SelectableText(
+                            'B   ${b[key] ?? '（缺失）'}',
+                            style: mono.copyWith(color: cyan),
+                          );
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              space,
+                              Row(
+                                children: [
+                                  Expanded(child: Text(key, style: compact)),
+                                  IconButton(
+                                    tooltip: '复制此项差异',
+                                    icon: const Icon(Icons.copy, size: 16),
+                                    onPressed: () => _copyField(
+                                      context,
+                                      '$key\nA   ${a[key] ?? '（缺失）'}\nB   ${b[key] ?? '（缺失）'}',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (split)
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(child: left),
+                                    gap,
+                                    Expanded(child: right),
+                                  ],
+                                )
+                              else ...[
+                                left,
+                                right,
+                              ],
+                              space,
+                              divider,
+                            ],
+                          );
+                        },
+                      ),
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ArchivePage extends StatefulWidget {
-  const _ArchivePage({required this.gateway, required this.policy});
-  final Gateway gateway;
-  final CaptureFilter policy;
-  @override
-  State<_ArchivePage> createState() => _ArchivePageState();
-}
-
-class _ArchivePageState extends State<_ArchivePage> {
-  bool busy = false, enabled = false;
-  String issue = '';
-  DateTimeRange? period;
-  List<Json> rows = [];
-  int page = 1, total = 0, size = 30;
-  late CaptureFilter policy = widget.policy;
-  Json get range => {
-    if (period != null) ...{
-      'from': period!.start.millisecondsSinceEpoch,
-      'until': DateTime(
-        period!.end.year,
-        period!.end.month,
-        period!.end.day + 1,
-      ).millisecondsSinceEpoch,
-    },
-  };
-  String date(DateTime dt) => dt.toIso8601String().substring(0, 10);
-  String get label =>
-      period == null ? '全部日期' : '${date(period!.start)} 至 ${date(period!.end)}';
-  Future<Json> call([Json? req]) async => await widget.gateway.read(
-    '/procs/workspace',
-    method: req == null ? 'GET' : 'POST',
-    body: req,
-  );
-  @override
-  void initState() {
-    super.initState();
-    reload();
-  }
-
-  Future<void> reload([Json? action]) async {
-    if (!mounted || busy) return;
-    setState(() {
-      busy = true;
-      issue = '';
-    });
-    try {
-      if (action != null) await call(action);
-      final prefs = await call();
-      final latest = CaptureFilter.fromJson(
-        await widget.gateway.read('/procs/filters'),
-      );
-      final data = await call({'action': 'list', ...range, 'page': page});
-      if (!mounted) return;
-      setState(() {
-        enabled = prefs['enabled'] == true;
-        issue = prefs['warning'] ?? '';
-        total = data['total'];
-        size = data['size'];
-        policy = latest;
-        rows = (data['rows'] as List)
-            .cast<Json>()
-            .where((r) => r['unavailable'] == true || policy.matches(r))
-            .toList();
-      });
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          issue = '$e';
-          rows = [];
-        });
-      }
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Future<bool> confirm(String title, String description, String verb) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: Text(title),
-          content: Text(description),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(c),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(c, true),
-              child: Text(verb),
-            ),
-          ],
-        ),
-      ) ??
-      false;
-  Future<void> chooseDates() async {
-    final dates = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(1970),
-      lastDate: DateTime.now(),
-      initialDateRange: period,
-      helpText: '选择存档日期',
-      cancelText: '取消',
-      saveText: '应用',
-      confirmText: '确定',
-    );
-    if (!mounted || dates == null) return;
-    period = dates;
-    page = 1;
-    await reload();
-  }
-
-  Future<void> detail(Json item) async {
-    try {
-      final latest = CaptureFilter.fromJson(
-        await widget.gateway.read('/procs/filters'),
-      );
-      final data = await call({'action': 'read', 'key': item['key']});
-      if (!mounted) return;
-      if (!latest.matches(data)) {
-        await reload();
-        return;
-      }
-      await openCaptureJson(context, {
-        ...data,
-        'request': _messageJson(data['request']),
-        if (data['response'] != null)
-          'response': _messageJson(data['response']),
-      });
-    } catch (e) {
-      if (mounted) setState(() => issue = '$e');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final pages = total == 0 ? 1 : (total / size).ceil();
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('本地历史'),
-        actions: [
-          IconButton(
-            onPressed: busy ? null : () => reload(),
-            icon: const Icon(Icons.refresh),
-            tooltip: '刷新',
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SwitchListTile(
-              value: enabled,
-              title: const Text('加密保存 HTTP 会话'),
-              subtitle: const Text(
-                '只保存开启后的会话。关闭后停止写入，已保存记录保留至手动清理。',
-                style: compact,
-              ),
-              onChanged: busy
-                  ? null
-                  : (v) async {
-                      if (v &&
-                          !await confirm(
-                            '开启本地存档？',
-                            '保存后续抓包中的 HTTP 请求和响应，包括地址、请求头、正文预览，可能含登录凭据。存档由本机密钥加密。过滤策略只影响显示，不限制存档内容。',
-                            '开启存档',
-                          )) {
-                        return;
-                      }
-                      await reload({'action': 'enable', 'enabled': v});
-                    },
-            ),
-            Wrap(
-              spacing: 6,
-              children: [
-                TextButton.icon(
-                  onPressed: busy ? null : chooseDates,
-                  icon: const Icon(Icons.date_range, size: 18),
-                  label: Text(label),
-                ),
-                if (period != null)
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () {
-                            period = null;
-                            page = 1;
-                            reload();
-                          },
-                    child: const Text('全部日期'),
-                  ),
-                TextButton(
-                  onPressed: busy || total == 0
-                      ? null
-                      : () async {
-                          final request = <String, dynamic>{
-                            'action': 'clean',
-                            'until': DateTime.now().millisecondsSinceEpoch + 1,
-                            ...range,
-                          };
-                          if (!await confirm(
-                            '永久清理记录？',
-                            '将删除$label内全部存档（当前 $total 条），包括过滤策略隐藏的记录，无法恢复。',
-                            '清理',
-                          )) {
-                            return;
-                          }
-                          page = 1;
-                          await reload(request);
-                        },
-                  child: const Text('清理所选日期', style: TextStyle(color: red)),
-                ),
-              ],
-            ),
-            if (issue.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.all(8),
-                child: Text(issue, style: const TextStyle(color: red)),
-              ),
-            if (busy) const LinearProgressIndicator(minHeight: 2),
-            divider,
-            Expanded(
-              child: rows.isEmpty
-                  ? Center(
-                      child: Text(
-                        busy
-                            ? '读取本地存档…'
-                            : total == 0
-                            ? '没有历史记录'
-                            : '本页没有符合过滤策略的会话',
-                        style: compact,
-                      ),
-                    )
-                  : ListView.builder(
-                      itemCount: rows.length,
-                      itemBuilder: (_, i) {
-                        final r = rows[i];
-                        final at = DateTime.fromMillisecondsSinceEpoch(r['at'])
-                            .toString()
-                            .substring(0, 19);
-                        if (r['unavailable'] == true) {
-                          return ListTile(
-                            title: const Text('记录损坏或密钥不可用'),
-                            subtitle: Text(at),
-                          );
-                        }
-                        return ListTile(
-                          leading: Text(
-                            r['request']['method'],
-                            style: const TextStyle(color: mint),
-                          ),
-                          title: Text(
-                            r['request']['url'],
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            '$at   ·   ${r['duration']} ms   ·   ${r['response']?['status'] ?? r['status']}',
-                            style: compact,
-                          ),
-                          onTap: () => detail(r),
-                        );
-                      },
-                    ),
-            ),
-            divider,
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                IconButton(
-                  onPressed: page <= 1 || busy
-                      ? null
-                      : () {
-                          page--;
-                          reload();
-                        },
-                  icon: const Icon(Icons.chevron_left),
-                  tooltip: '上一页',
-                ),
-                Flexible(
-                  child: Text(
-                    '$page / $pages 页 · 共 $total 条 · 本页显示 ${rows.length} 条',
-                    style: compact,
-                  ),
-                ),
-                IconButton(
-                  onPressed: page >= pages || busy
-                      ? null
-                      : () {
-                          page++;
-                          reload();
-                        },
-                  icon: const Icon(Icons.chevron_right),
-                  tooltip: '下一页',
-                ),
-              ],
-            ),
-          ],
         ),
       ),
     );

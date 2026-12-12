@@ -64,6 +64,26 @@ class _ConfigMock extends Gateway {
         };
       case '/procs/nodes':
         return <String, dynamic>{};
+      case '/procs/rule-market':
+        if (method == 'GET') {
+          return <Json>[
+            {
+              'id': 'apple',
+              'name': 'Apple 服务',
+              'description': 'Apple 服务和内容分发域名',
+              'behavior': 'domain',
+              'url': 'https://example.invalid/apple.txt',
+            },
+          ];
+        }
+        if (fail != null) throw Exception(fail);
+        return <String, dynamic>{
+          'market': 'apple',
+          'name': 'Apple 服务',
+          'behavior': 'domain',
+          'type': 'inline',
+          'payload': ['+.example.test', 'example.invalid'],
+        };
       case '/procs/dns-test':
         return {
           'domain': (body as Json)['domain'],
@@ -138,6 +158,147 @@ Future<void> _tab(WidgetTester t, String s) =>
 Future<void> _press(WidgetTester t, String s) => _tap(t, find.text(s).last);
 
 void main() {
+  testWidgets(
+    'Real node cards and strategy board hide credential-shaped labels',
+    (t) async {
+      final api = _ConfigMock();
+      const bad = 'https://user:mock-secret@test.invalid:443';
+      api.active['proxies'] = <Json>[
+        {
+          'name': bad,
+          'type': 'http',
+          'server': 'user:mock-secret@test.invalid',
+          'port': 443,
+        },
+        {
+          'name': '東京 測試 🇯🇵',
+          'type': 'http',
+          'server': 'test.invalid',
+          'port': 443,
+        },
+        {
+          'name': 'VLESS 00000000-0000-4000-8000-000000000001',
+          'type': 'vless',
+          'server': 'test.invalid',
+          'port': 443,
+        },
+      ];
+      api.active['proxy-groups'].single['proxies'] = [bad];
+      await _start(t, 1440, mock: api);
+      await _tab(t, '节点');
+      expect(find.text('東京 測試 🇯🇵'), findsOneWidget);
+      expect(find.text('已隐藏敏感名称'), findsNWidgets(2));
+      expect(find.textContaining('mock-secret'), findsNothing);
+      await _tab(t, '策略组');
+      await _press(t, '编排策略组');
+      expect(find.textContaining('mock-secret'), findsNothing);
+      expect(find.textContaining('00000000-0000-4000'), findsNothing);
+      expect(find.textContaining('已隐藏敏感名称'), findsWidgets);
+      expect(api.active['proxy-groups'].single['proxies'], [bad]);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('Market failures preserve snapshots and changes stay in draft', (
+    t,
+  ) async {
+    final api = _ConfigMock();
+    api.active['rule-providers'] = <Json>[
+      {
+        'market': 'apple',
+        'name': 'Apple 服务',
+        'behavior': 'domain',
+        'type': 'inline',
+        'payload': ['old.test'],
+      },
+    ];
+    await _start(t, 360, mock: api);
+    await _tab(t, '规则');
+    await _press(t, '规则市场');
+    api.fail = 'mock-secret';
+    await _press(t, '检查变化');
+    expect(find.textContaining('已保留原有规则'), findsOneWidget);
+    expect(find.textContaining('mock-secret'), findsNothing);
+    api.fail = null;
+    await _press(t, '检查变化');
+    expect(find.textContaining('增加 2 条 · 移除 1 条'), findsOneWidget);
+    await _press(t, '加入草稿');
+    expect(api.requests, isEmpty);
+    await _press(t, '预检');
+    expect(api.requests.single['changes']['rule-providers'].single['payload'], [
+      '+.example.test',
+      'example.invalid',
+    ]);
+    expect(api.active['rule-providers'].single['payload'], ['old.test']);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'Automatic node dimensions and nested board reject cycles on a phone',
+    (t) async {
+      final api = _ConfigMock();
+      api.active['proxies'].add(<String, dynamic>{
+        'name': '线路-JP01',
+        'type': 'http',
+        'server': 'one.test',
+        'port': 1234,
+      });
+      await _start(t, 360, mock: api);
+      await _tab(t, '策略组');
+      await _press(t, '自动分组');
+      expect(find.text('日本 · 1'), findsOneWidget);
+      await _press(t, '延迟');
+      expect(find.text('未测速 · 2'), findsOneWidget);
+      await _press(t, '可用性');
+      expect(find.text('未测速 · 2'), findsOneWidget);
+      await _press(t, '协议');
+      await _press(t, '生成 2 个组');
+      await _press(t, '编排策略组');
+      await _tap(t, find.byKey(const ValueKey('member:协议 · HTTP')));
+      await _tap(t, find.byTooltip('加入 原始策略'));
+      await t.enterText(find.byType(TextField).last, '原始策略');
+      await t.pumpAndSettle();
+      await _tap(t, find.byKey(const ValueKey('member:原始策略')));
+      await _tap(t, find.byTooltip('加入 协议 · HTTP'));
+      expect(find.textContaining('会形成循环引用'), findsOneWidget);
+      await t.pump(const Duration(seconds: 3));
+      await _tap(t, find.byTooltip('查看嵌套关系'));
+      expect(find.text('嵌套关系'), findsOneWidget);
+      await _press(t, '关闭');
+      await _press(t, '保存编排到草稿');
+      await _press(t, '预检');
+      final List groups = api.requests.single['changes']['proxy-groups'];
+      expect(groups.first['proxies'], ['测试节点', '协议 · HTTP']);
+      expect(groups.last['proxies'], ['线路-JP01']);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('Desktop drag adds a member without altering active profile', (
+    t,
+  ) async {
+    final api = await _start(t, 1440);
+    await _tab(t, '策略组');
+    await _press(t, '编排策略组');
+    final source = find.byKey(const ValueKey('member:DIRECT'));
+    final destination = find.byKey(const ValueKey('target:原始策略'));
+    final drag = await t.startGesture(t.getCenter(source));
+    await drag.moveBy(const Offset(40, 0));
+    await t.pump();
+    await drag.moveTo(t.getCenter(destination));
+    await t.pump();
+    await drag.up();
+    await t.pumpAndSettle();
+    await _press(t, '保存编排到草稿');
+    await _press(t, '预检');
+    expect(api.requests.single['changes']['proxy-groups'].single['proxies'], [
+      '测试节点',
+      'DIRECT',
+    ]);
+    expect(api.active['proxy-groups'].single['proxies'], ['测试节点']);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
   testWidgets(
     'Development and custom templates retain draft order and never activate implicitly',
     (t) async {

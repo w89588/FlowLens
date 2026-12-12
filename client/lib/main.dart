@@ -27,8 +27,14 @@ part 'changes.dart';
 part 'route_details.dart';
 part 'maintenance.dart';
 part 'node_tests.dart';
+part 'network_health.dart';
+part 'mihomo_market.dart';
+part 'mihomo_board.dart';
 part 'resident.dart';
 part 'capture_panel.dart';
+part 'capture_archive.dart';
+part 'capture_preview.dart';
+part 'config_doctor.dart';
 part 'capture_workspace.dart';
 part 'windows.dart';
 
@@ -143,6 +149,7 @@ const pages = [
   '设备联动',
   '设置',
   'HTTPS 调试',
+  '网络诊断',
 ];
 const icons = [
   Icons.insights_rounded,
@@ -154,6 +161,7 @@ const icons = [
   Icons.devices_rounded,
   Icons.settings_outlined,
   Icons.https_outlined,
+  Icons.monitor_heart_outlined,
 ];
 const views = ['连接', 'HTTP', 'WebSocket', '流式', '已标记'];
 const paths = [
@@ -213,6 +221,7 @@ class _Desk extends State<Workbench> {
       if (remote) view = 1;
       await refresh();
       if (!mounted) return;
+      if (widget.captureOnly && !remote) unawaited(loadFavorites());
       initResident();
       timer = Timer.periodic(
         const Duration(milliseconds: 1500),
@@ -290,6 +299,20 @@ class _Desk extends State<Workbench> {
     generation++;
   }
 
+  Future<void> openNetworkHealth({String? host, String? node}) async {
+    if (remote || local == null) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => NetworkHealthPage(
+          gateway: local!,
+          initialHost: host,
+          initialNode: node,
+        ),
+      ),
+    );
+  }
+
   void selectPage(int i) {
     if (i == 0 && !widget.captureOnly) {
       openCapture();
@@ -297,6 +320,10 @@ class _Desk extends State<Workbench> {
     }
     if (remote && ![0, 3, 4, 6].contains(i)) {
       notify('请先切回本机');
+      return;
+    }
+    if (i == 9) {
+      openNetworkHealth();
       return;
     }
     setState(() {
@@ -459,7 +486,15 @@ class _Desk extends State<Workbench> {
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 children: [
-                  for (final i in [2, 1, 0, httpsPage, 6, 7]) ...[
+                  for (final i in [
+                    2,
+                    1,
+                    if (!remote) 9,
+                    0,
+                    httpsPage,
+                    6,
+                    7,
+                  ]) ...[
                     if (i == 2 || i == 0 || i == 6)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(13, 15, 0, 8),

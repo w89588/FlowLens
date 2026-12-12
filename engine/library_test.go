@@ -85,7 +85,7 @@ func TestLibraryMigrationAndFailures(t *testing.T) {
 func TestLibraryMergeRefreshHistory(t *testing.T) {
 	e := &Engine{home: t.TempDir(), profile: Profile{YAML: editorFixture, Overrides: map[string]any{"ipv6": false}}, library: newLibrary()}
 	current := libYAML
-	fetch := func(context.Context, string) (string, error) { return current, nil }
+	fetch := func(context.Context, string) (downloadedProfile, error) { return downloadedProfile{YAML: current}, nil }
 	call := func(c libraryRequest) map[string]any { return testLibCall(t, e, c, false, fetch) }
 	call(libraryRequest{Action: "create", Name: "来源", URL: "https://example.test/lib-private", Auto: true})
 	source := e.library.Entries[1].ID
@@ -146,9 +146,9 @@ func TestLibraryMergeRefreshHistory(t *testing.T) {
 }
 func TestLibraryConcurrentUpdate(t *testing.T) {
 	e := &Engine{home: t.TempDir(), profile: Profile{YAML: DefaultProfile}, library: newLibrary()}
-	testLibCall(t, e, libraryRequest{Action: "create", Name: "过期", URL: "https://example.test"}, true, func(context.Context, string) (string, error) {
+	testLibCall(t, e, libraryRequest{Action: "create", Name: "过期", URL: "https://example.test"}, true, func(context.Context, string) (downloadedProfile, error) {
 		testLibCall(t, e, libraryRequest{Action: "rename", ID: e.library.Active, Name: "最新"}, false, nil)
-		return libYAML, nil
+		return downloadedProfile{YAML: libYAML}, nil
 	})
 	if len(e.library.Entries) != 1 || e.library.Entries[0].Name != "最新" {
 		t.Fatal("late download overwrote a newer change")

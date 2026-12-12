@@ -71,13 +71,13 @@ enum _QuickRoute {
 }
 
 const _regions = {
-  '香港': r'(?i)香港|港区|Hong[ -]?Kong|\bHK\b|🇭🇰',
-  '台湾': r'(?i)台湾|台北|Taiwan|Taipei|\bTW\b|🇹🇼',
-  '日本': r'(?i)日本|东京|大阪|Japan|Tokyo|Osaka|\bJP\b|🇯🇵',
-  '新加坡': r'(?i)新加坡|狮城|Singapore|\bSG\b|🇸🇬',
-  '美国': r'(?i)美国|美國|United States|\bUSA?\b|🇺🇸',
-  '韩国': r'(?i)韩国|首尔|Korea|Seoul|\bKR\b|🇰🇷',
-  '英国': r'(?i)英国|伦敦|London|\b(UK|GB)\b|🇬🇧',
+  '香港': r'(?i)香港|港[区區]|Hong[ -]?Kong|(^|[^a-z])HK([^a-z]|$)|🇭🇰',
+  '台湾': r'(?i)[台臺][湾灣北]|Taiwan|Taipei|(^|[^a-z])TW([^a-z]|$)|🇹🇼',
+  '日本': r'(?i)日本|[东東]京|大阪|Japan|Tokyo|Osaka|(^|[^a-z])JP([^a-z]|$)|🇯🇵',
+  '新加坡': r'(?i)新加坡|[狮獅]城|Singapore|(^|[^a-z])SG([^a-z]|$)|🇸🇬',
+  '美国': r'(?i)美[国國]|United States|(^|[^a-z])USA?([^a-z]|$)|🇺🇸',
+  '韩国': r'(?i)[韩韓][国國]|首[尔爾]|Korea|Seoul|(^|[^a-z])KR([^a-z]|$)|🇰🇷',
+  '英国': r'(?i)英[国國]|[伦倫]敦|London|(^|[^a-z])(UK|GB)([^a-z]|$)|🇬🇧',
 };
 
 bool _wouldCycle(List<Json> groups, String name, List<String> members) {
@@ -293,7 +293,11 @@ extension _RoutingActions on _MihomoState {
                             contentPadding: EdgeInsets.zero,
                             title: Text(item['name']),
                             subtitle: Text(
-                              '${editable ? '本地' : '来源'} · ${item['behavior']} · ${item['type'] == 'inline' && editable ? '${lines.length} 条' : item['type']}',
+                              '${item['market'] != null
+                                  ? '规则市场'
+                                  : editable
+                                  ? '本地'
+                                  : '来源'} · ${item['behavior']} · ${item['type'] == 'inline' && editable ? '${lines.length} 条' : item['type']}',
                               style: compact,
                             ),
                             trailing: editable

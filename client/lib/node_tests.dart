@@ -1,9 +1,62 @@
 part of 'main.dart';
 
+// A provider may accidentally use the entire share link as a node label.
+// Keep the raw identity for selection and matching, never for presentation.
+final _sensitiveNode = RegExp(
+  r'://|%3a%2f%2f|[^:\s]+:[^\s]+@|(?:password|passwd|token|uuid|secret|authorization|api[_-]?key)\s*[:=]|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[\x00-\x1f\u202a-\u202e\u2066-\u2069]',
+  caseSensitive: false,
+);
+String _nodeDisplayName(String name) =>
+    name.length > 256 || _sensitiveNode.hasMatch(name) ? '已隐藏敏感名称' : name;
+
+final _regionTests = {
+  for (final tag in _regions.entries)
+    tag.key: RegExp(tag.value.replaceFirst('(?i)', ''), caseSensitive: false),
+};
+
+enum _NodeDimension {
+  region('地区'),
+  protocol('协议'),
+  latency('延迟'),
+  availability('可用性');
+
+  const _NodeDimension(this.label);
+  final String label;
+
+  String bucket(String name, String type, int? delay) {
+    switch (this) {
+      case region:
+        for (final tag in _regionTests.entries) {
+          if (tag.value.hasMatch(name)) return tag.key;
+        }
+        return '其他地区';
+      case protocol:
+        if (type.isEmpty) return '未知协议';
+        return _nodeTypes[type.toLowerCase()] ?? type;
+      case latency:
+        return switch (delay) {
+          null => '未测速',
+          < 0 => '超时',
+          <= 100 => '≤ 100 ms',
+          <= 250 => '101–250 ms',
+          _ => '> 250 ms',
+        };
+      case availability:
+        return delay == null
+            ? '未测速'
+            : delay >= 0
+            ? '可用'
+            : '超时';
+    }
+  }
+}
+
 class _BatchTest {
   int generation = 0, done = 0, total = 0;
   bool sorted = false, hideFailed = false, running = false;
   String search = '';
+  _NodeDimension? dimension;
+  String? category;
   void cancel() {
     generation++;
     running = false;
@@ -11,12 +64,33 @@ class _BatchTest {
 }
 
 extension _NodeTests on _Desk {
+  bool _isTestNode(String name) =>
+      !const {
+        'DIRECT',
+        'PASS',
+        'REJECT',
+        'COMPATIBLE',
+        'REJECT-DROP',
+        'GLOBAL',
+      }.contains(name) &&
+      nodes[name]?['all'] == null;
+
+  bool _matchesCategory(String name) {
+    final facet = batch.dimension;
+    return facet == null ||
+        batch.category == null ||
+        (_isTestNode(name) &&
+            facet.bucket(name, nodes[name]?['type'] ?? '', speeds[name]) ==
+                batch.category);
+  }
+
   List<String> listedNodes(Json group) {
     final items = (group['all'] as List)
         .cast<String>()
         .where(
           (name) =>
               (!batch.hideFailed || speeds[name] != -1) &&
+              _matchesCategory(name) &&
               name.toLowerCase().contains(batch.search.toLowerCase()),
         )
         .toList();
@@ -63,20 +137,25 @@ extension _NodeTests on _Desk {
   }
 
   Widget batchControls(List<MapEntry<String, dynamic>> groups) {
-    final names = <String>{
+    final available = <String>{
       for (final g in groups)
         for (final n in (g.value['all'] as List).cast<String>())
-          if (!const {
-                'DIRECT',
-                'PASS',
-                'REJECT',
-                'COMPATIBLE',
-                'REJECT-DROP',
-              }.contains(n) &&
-              nodes[n]?['all'] == null &&
+          if (_isTestNode(n) &&
               n.toLowerCase().contains(batch.search.toLowerCase()))
             n,
     };
+    final names = available.where(_matchesCategory).toSet();
+    final categories = <String, int>{};
+    if (batch.dimension != null) {
+      for (final name in available) {
+        final key = batch.dimension!.bucket(
+          name,
+          nodes[name]?['type'] ?? '',
+          speeds[name],
+        );
+        categories[key] = (categories[key] ?? 0) + 1;
+      }
+    }
     return box([
       TextFormField(
         initialValue: batch.search,
@@ -86,6 +165,47 @@ extension _NodeTests on _Desk {
         ),
         onChanged: (s) => update(() => batch.search = s.trim()),
       ),
+      space,
+      Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          for (final facet in _NodeDimension.values)
+            ChoiceChip(
+              label: Text(facet.label),
+              selected: batch.dimension == facet,
+              onSelected: (yes) => update(() {
+                batch.dimension = yes ? facet : null;
+                batch.category = null;
+              }),
+            ),
+        ],
+      ),
+      if (batch.dimension != null) ...[
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            ChoiceChip(
+              label: Text('全部 ${available.length}'),
+              selected: batch.category == null,
+              onSelected: (_) => update(() => batch.category = null),
+            ),
+            for (final entry in categories.entries)
+              ChoiceChip(
+                label: Text('${entry.key} · ${entry.value}'),
+                selected: batch.category == entry.key,
+                onSelected: (yes) =>
+                    update(() => batch.category = yes ? entry.key : null),
+              ),
+          ],
+        ),
+        Text(switch (batch.dimension!) {
+          _NodeDimension.region => '地区由节点名称推断。',
+          _NodeDimension.protocol => '显示内核识别到的协议。',
+          _ => '按本次运行中的最近一次测速结果划分。',
+        }, style: compact),
+      ],
       space,
       Wrap(
         spacing: 8,

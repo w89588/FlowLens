@@ -57,13 +57,13 @@ func (e *Engine) libraryView(applied bool) map[string]any {
 		}
 		items = append(items, map[string]any{
 			"id": x.ID, "name": x.Name, "updated": x.Updated, "history": len(x.History),
-			"subscription": p.URL != "", "auto": p.Auto, "sources": sources, "linked": linked, "problem": x.problem,
+			"subscription": p.URL != "", "usage": p.Usage, "follow": p.Follow, "auto": p.Auto, "sources": sources, "linked": linked, "problem": x.problem,
 		})
 	}
 	return map[string]any{"revision": l.Revision, "active": l.Active, "entries": items, "applied": applied}
 }
 
-type fetchProfile func(context.Context, string) (string, error)
+type fetchProfile func(context.Context, string) (downloadedProfile, error)
 
 var staleLibrary = errors.New("配置库已变更，请刷新列表后再试")
 
@@ -78,7 +78,7 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 		return nil, staleLibrary
 	}
 	x := l.find(r.ID)
-	creating := r.Action == "create" || r.Action == "merge"
+	creating := r.Action == "create" || r.Action == "merge" || r.Action == "clone"
 	if x == nil && r.Action != "create" {
 		return nil, errors.New("配置不存在")
 	}
@@ -95,18 +95,18 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 
 	// Downloading can take seconds. Don't block capture or edits, and refuse
 	// to replace an item if anything was changed during the request.
-	download := func(url string) (string, error) {
+	download := func(url string) (downloadedProfile, error) {
 		e.mu.Unlock()
 		body, err := fetch(ctx, url)
 		e.mu.Lock()
 		if err != nil {
-			return "", err
+			return downloadedProfile{}, err
 		}
 		if ctx.Err() != nil {
-			return "", errors.New("更新已取消")
+			return downloadedProfile{}, errors.New("更新已取消")
 		}
 		if e.library.Revision != l.Revision {
-			return "", staleLibrary
+			return downloadedProfile{}, staleLibrary
 		}
 		return body, nil
 	}
@@ -132,6 +132,9 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 			return libraryDiff(p, version.Profile), nil
 		}
 		p, sources, reason = version.Profile, version.Sources, "回滚"
+	case "clone":
+		// Independent scene. Do not schedule a second automatic download by default.
+		p.Auto = false
 	case "create":
 		endpoint := strings.TrimSpace(r.URL)
 		if (endpoint == "") == (strings.TrimSpace(r.YAML) == "") {
@@ -143,7 +146,7 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 			if err != nil {
 				return nil, err
 			}
-			p.YAML = text
+			p.YAML, p.Usage, p.Follow = text.YAML, text.Usage, true
 		}
 	case "refresh", "auto":
 		if p.URL == "" {
@@ -154,7 +157,10 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 			if err != nil {
 				return nil, err
 			}
-			p.YAML, reason = text, "更新订阅"
+			if err := p.updateSubscription(text); err != nil {
+				return nil, err
+			}
+			reason = "更新订阅"
 		} else {
 			p.Auto, reason = r.Auto, "更改自动更新"
 		}
@@ -204,7 +210,7 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 	} else if reason != "" {
 		old := x.profile(active)
 		x.problem = ""
-		if !sameValue(old, p) || !slices.Equal(x.Sources, sources) {
+		if !sameRouting(old, p) || !slices.Equal(x.Sources, sources) {
 			x.remember(old, reason)
 			x.Sources = sources
 			if x.ID == l.Active {
@@ -225,6 +231,11 @@ func (e *Engine) libraryCommand(ctx context.Context, r libraryRequest, fetch fet
 			}
 		} else if r.Action == "refresh" {
 			x.Updated = time.Now().UnixMilli()
+			if x.ID == l.Active {
+				active = p
+			} else {
+				x.Saved = &p
+			}
 		}
 	}
 	if err := e.saveLibrary(active, l); err != nil {

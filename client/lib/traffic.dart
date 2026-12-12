@@ -626,82 +626,103 @@ extension _Traffic on _Desk {
         ? mint
         : cyan;
     final tint = workspace.marked[keyFor(r)];
-    return Material(
-      color: keyFor(r) == viewID
-          ? selected
-          : tint?.withValues(alpha: .12) ?? ink,
-      child: InkWell(
-        onLongPress: () => toggleRow(r),
-        onTap: () => workspace.multi ? toggleRow(r) : pickRow(r),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            border: Border(
-              left: tint == null
-                  ? BorderSide.none
-                  : BorderSide(color: tint, width: 4),
-              bottom: const BorderSide(color: line),
+    final hasRoute = view == 0 || view == 1 || view == 4;
+    return GestureDetector(
+      onSecondaryTapUp: hasRoute && !workspace.multi
+          ? (v) => showRouteMenu(r, v.globalPosition)
+          : null,
+      child: Material(
+        color: keyFor(r) == viewID
+            ? selected
+            : tint?.withValues(alpha: .12) ?? ink,
+        child: InkWell(
+          onLongPress: () => toggleRow(r),
+          onTap: () => workspace.multi ? toggleRow(r) : pickRow(r),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              border: Border(
+                left: tint == null
+                    ? BorderSide.none
+                    : BorderSide(color: tint, width: 4),
+                bottom: const BorderSide(color: line),
+              ),
             ),
-          ),
-          child: Row(
-            children: [
-              if (workspace.multi)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Icon(
-                    workspace.selected.contains(keyFor(r))
-                        ? Icons.check_box
-                        : Icons.check_box_outline_blank,
-                    size: 18,
-                    color: mint,
+            child: Row(
+              children: [
+                if (workspace.multi)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Icon(
+                      workspace.selected.contains(keyFor(r))
+                          ? Icons.check_box
+                          : Icons.check_box_outline_blank,
+                      size: 18,
+                      color: mint,
+                    ),
+                  ),
+                SizedBox(
+                  width: 73,
+                  child: Text(
+                    method.toUpperCase(),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                    ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              SizedBox(
-                width: 73,
-                child: Text(
-                  method.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: color,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        target,
+                        style: const TextStyle(fontSize: 13, color: white),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        sub,
+                        style: compact,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
-                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      target,
-                      style: const TextStyle(fontSize: 13, color: white),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                if (stars.contains(r['id']))
+                  const Icon(Icons.star, size: 15, color: Colors.amber),
+                if (!remote && workspace.favorites.containsKey(r['id']))
+                  const Icon(Icons.bookmark, size: 15, color: mint),
+                const SizedBox(width: 6),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: mobile ? 65 : 110),
+                  child: Text(
+                    code,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: compact.copyWith(color: bad ? red : muted),
+                  ),
+                ),
+                if (mobile && hasRoute && !workspace.multi)
+                  Builder(
+                    builder: (c) => IconButton(
+                      tooltip: '路由操作',
+                      icon: const Icon(Icons.more_vert, size: 18),
+                      onPressed: () => showRouteMenu(
+                        r,
+                        (c.findRenderObject() as RenderBox).localToGlobal(
+                          Offset.zero,
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      sub,
-                      style: compact,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              if (stars.contains(r['id']))
-                const Icon(Icons.star, size: 15, color: Colors.amber),
-              const SizedBox(width: 6),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: mobile ? 65 : 110),
-                child: Text(
-                  code,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: compact.copyWith(color: bad ? red : muted),
-                ),
-              ),
-            ],
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -914,6 +935,43 @@ extension _Traffic on _Desk {
         if (isHttp)
           Wrap(
             children: [
+              TextButton.icon(
+                onPressed: () => _openCapturePreview(
+                  context,
+                  r,
+                  gateway: remote ? null : local,
+                  revision: detailsVersion,
+                  latest: () {
+                    if (!mounted ||
+                        viewID != id ||
+                        detail.isEmpty ||
+                        _visibleRow(id) == null ||
+                        !_matchesRow(detail)) {
+                      return null;
+                    }
+                    return detail;
+                  },
+                ),
+                icon: const Icon(Icons.vertical_split_outlined, size: 18),
+                label: Text(wide ? '并排查看' : '报文预览'),
+              ),
+              if (!remote)
+                TextButton.icon(
+                  onPressed: () async {
+                    await _saveFavorite(r);
+                    if (mounted && viewID == id) rebuildSheet?.call(() {});
+                  },
+                  icon: Icon(
+                    workspace.favorites.containsKey(id)
+                        ? Icons.bookmark
+                        : Icons.bookmark_border,
+                    size: 18,
+                  ),
+                  label: Text(
+                    workspace.favorites[id] ?? '收藏到分组',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               TextButton.icon(
                 onPressed: () => compose(id),
                 icon: const Icon(Icons.replay, size: 18),

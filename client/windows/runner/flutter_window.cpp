@@ -68,7 +68,8 @@ bool FlutterWindow::OnCreate() {
         }
         const bool pem = call.method_name() == "openPem";
         const bool backup = call.method_name() == "openBackup";
-        if (!pem && !backup && call.method_name() != "openArchive") {
+        const bool qr = call.method_name() == "openNodeQr";
+        if (!pem && !backup && !qr && call.method_name() != "openArchive") {
           result->NotImplemented();
           return;
         }
@@ -78,12 +79,13 @@ bool FlutterWindow::OnCreate() {
         picker.hwndOwner = GetHandle();
         picker.lpstrFilter = pem
             ? L"PEM files (*.crt;*.pem;*.key;*.cer)\0*.crt;*.pem;*.key;*.cer\0All files\0*.*\0\0"
+            : qr ? L"QR image (*.png;*.jpg;*.jpeg)\0*.png;*.jpg;*.jpeg\0\0"
             : backup ? L"Procs Backup (*.procs)\0*.procs\0\0"
                      : L"HTTP Archive (*.har)\0*.har\0All files\0*.*\0\0";
         picker.lpstrFile = buffer.data();
         picker.nMaxFile = static_cast<DWORD>(buffer.size());
         picker.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-        if (pem || backup) picker.Flags |= OFN_DONTADDTORECENT;
+        if (pem || backup || qr) picker.Flags |= OFN_DONTADDTORECENT;
         if (GetOpenFileNameW(&picker)) {
           result->Success(flutter::EncodableValue(Utf8FromUtf16(buffer.data())));
         } else if (CommDlgExtendedError() != 0) {

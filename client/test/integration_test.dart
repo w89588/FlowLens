@@ -27,7 +27,7 @@ void main() {
         expect(status['https']['enabled'], false);
         expect(status['preferredPort'], 17891);
         expect(status['startup'], isA<bool>());
-        expect((await g.read('/procs/report'))['version'], '0.8.0');
+        expect((await g.read('/procs/report'))['version'], '0.9.0');
         expect((await g.read('/procs/app-update'))['stage'], 'idle');
         expect(
           (await g.liveEvents().first.timeout(
@@ -65,6 +65,25 @@ rules:
         });
         final profile = await g.read('/procs/config');
         expect(profile['rules'][4], 'GEOIP,PRIVATE,DIRECT,no-resolve');
+        final checked = await g.post('/procs/config', {
+          'revision': profile['revision'],
+          'changes': <String, dynamic>{},
+          'checkOnly': true,
+          'inspect': true,
+        });
+        expect(checked['valid'], true);
+        final simulation = await g.post('/procs/config', {
+          'revision': profile['revision'],
+          'changes': <String, dynamic>{},
+          'checkOnly': true,
+          'sample': {'host': 'c.test', 'port': 443, 'trace': true},
+        });
+        expect(simulation['simulation']['matched'], 3);
+        expect(simulation['simulation']['chain'], ['SELECT', 'DIRECT']);
+        expect(
+          (await g.read('/procs/config'))['revision'],
+          profile['revision'],
+        );
         final changes = {
           'revision': profile['revision'],
           'changes': {

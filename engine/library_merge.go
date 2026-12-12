@@ -104,7 +104,7 @@ func mergeProfiles(primary, extra Profile) (Profile, error) {
 		return Profile{}, problem
 	}
 	primary.YAML = string(data)
-	primary.URL, primary.Auto = "", false
+	primary.URL, primary.Auto, primary.Follow, primary.Usage = "", false, false, nil
 	primary.Selections = maps.Clone(primary.Selections)
 	return primary, nil
 }

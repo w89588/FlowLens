@@ -199,6 +199,15 @@ extension _Controls on _Desk {
 
   Future<void> editProfile({bool subscription = false}) async {
     try {
+      if (!subscription &&
+          !await confirm(
+            '打开高级 YAML？',
+            '原始配置可能包含订阅凭据、节点密码和密钥。请确保屏幕没有共享或录制。',
+            '显示原文',
+          )) {
+        return;
+      }
+      if (!mounted || remote) return;
       final Json p = await api.read('/procs/profile');
       if (!mounted) return;
       final v = await form(
@@ -209,7 +218,7 @@ extension _Controls on _Desk {
         long: {'YAML'},
         secret: {'HTTPS 订阅地址'},
         hint: subscription
-            ? '请只使用可信来源。验证失败会保留原来的配置。'
+            ? '接受可信的 Clash YAML、分享链接列表或 Base64 订阅。验证失败会保留原来的配置。'
             : '粘贴完整 Clash YAML。此处显示原始配置，保存会清除可视化覆盖项并解除定时订阅。端口和 TUN 由 Procs 管理。',
         action: subscription ? '下载并应用' : '验证并应用',
       );
@@ -227,6 +236,7 @@ extension _Controls on _Desk {
       if (!mounted) return;
       await perform(() async {
         await api.post(subscription ? '/procs/refresh' : '/procs/profile', {
+          if (p['revision'] != null) 'revision': p['revision'],
           'profile': {
             if (subscription) ...{
               'url': v['HTTPS 订阅地址'].trim(),
@@ -288,7 +298,7 @@ extension _Controls on _Desk {
             children: [
               Expanded(
                 child: Text(
-                  g.key,
+                  _nodeDisplayName(g.key),
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
@@ -321,7 +331,7 @@ extension _Controls on _Desk {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    n,
+                                    _nodeDisplayName(n),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -378,6 +388,14 @@ extension _Controls on _Desk {
   }
 
   Widget settings() => pageBody([
+    if (!remote)
+      ListTile(
+        leading: const Icon(Icons.monitor_heart_outlined, color: mint),
+        title: const Text('网络诊断'),
+        subtitle: const Text('检查连接、对比节点和查看应用流量', style: compact),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: openNetworkHealth,
+      ),
     heading('网络入口'),
     box([
       ListTile(

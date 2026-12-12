@@ -101,12 +101,19 @@ class _LibraryPageState extends State<LibraryPage> {
       ) ??
       false;
 
-  Future<void> edit({Json? item, bool merge = false}) async {
+  Future<void> edit({
+    Json? item,
+    bool merge = false,
+    bool clone = false,
+  }) async {
+    var sceneKey = 0;
     final create = item == null;
     String name = create
         ? ''
         : merge
         ? '${item['name']} · 合并'
+        : clone
+        ? '${item['name']} · 副本'
         : item['name'];
     var source = '', url = '';
     var automatic = false, subscription = false;
@@ -135,6 +142,8 @@ class _LibraryPageState extends State<LibraryPage> {
                   ? 'create'
                   : merge
                   ? 'merge'
+                  : clone
+                  ? 'clone'
                   : 'rename',
               'name': name.trim(),
               if (!create) 'id': item['id'],
@@ -154,6 +163,8 @@ class _LibraryPageState extends State<LibraryPage> {
                   ? '新增配置'
                   : merge
                   ? '合并为新配置'
+                  : clone
+                  ? '复制为新场景'
                   : '重命名',
             ),
             content: SizedBox(
@@ -163,7 +174,29 @@ class _LibraryPageState extends State<LibraryPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (clone) ...[
+                      const Text(
+                        '复制当前配置和本地修改。新场景独立保存，默认关闭自动更新，不影响当前连接。',
+                        style: compact,
+                      ),
+                      space,
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final option in ['家庭', '办公', '开发调试', '出差'])
+                            ActionChip(
+                              label: Text(option),
+                              onPressed: () => update(() {
+                                name = option;
+                                sceneKey++;
+                              }),
+                            ),
+                        ],
+                      ),
+                      space,
+                    ],
                     TextFormField(
+                      key: ValueKey(sceneKey),
                       initialValue: name,
                       onChanged: (s) => name = s,
                       maxLength: 64,
@@ -415,6 +448,9 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<void> action(Json item, String action) async {
     final name = item['name'];
     switch (action) {
+      case 'clone':
+        await edit(item: item, clone: true);
+        return;
       case 'rename':
         await edit(item: item);
         return;
@@ -502,6 +538,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 tooltip: '管理 ${item['name']}',
                 onSelected: (v) => action(item, v),
                 itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'clone', child: Text('复制为新场景')),
                   const PopupMenuItem(value: 'rename', child: Text('重命名')),
                   if (entries.length > 1)
                     const PopupMenuItem(value: 'merge', child: Text('合并为新配置')),
@@ -515,6 +552,8 @@ class _LibraryPageState extends State<LibraryPage> {
             ],
           ),
           Text('$kind  ·  ${time(item['updated'])}', style: compact),
+          if (sub && item['usage'] is Json)
+            _SubscriptionUsage(data: item['usage']),
           if (sources.isNotEmpty) Text(sources.join('  +  '), style: compact),
           if (sub)
             Row(

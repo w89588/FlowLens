@@ -4,6 +4,7 @@ const _miGroups = 'proxy-groups';
 const _defaultTestUrl = 'https://www.gstatic.com/generate_204';
 const _miSections = ['概览', '节点', '策略组', '规则', 'DNS', '网络'];
 const _miNames = {
+  'follow': '订阅更新策略',
   'local-proxies': '本地节点',
   'rule-providers': '本地规则集',
   _miGroups: '策略组',
@@ -36,6 +37,7 @@ String _miName(String s) =>
 extension _MihomoView on _Desk {
   Widget mihomoProfiles() => _Mihomo(
     gateway: local!,
+    delays: speeds,
     draft: mihomoDraft,
     confirm: confirm,
     notify: notify,
@@ -110,7 +112,10 @@ class _MihomoDraft {
   Json request({required bool check, bool reset = false}) => {
     'revision': base!['revision'],
     'checkOnly': check,
-    'changes': reset ? <String, dynamic>{} : changes,
+    'changes': reset
+        ? <String, dynamic>{}
+        : (Json.of(changes)..remove('follow')),
+    if (!reset && changes.containsKey('follow')) 'follow': changes['follow'],
     if (reset) 'reset': true,
   };
 }
@@ -118,6 +123,7 @@ class _MihomoDraft {
 class _Mihomo extends StatefulWidget {
   const _Mihomo({
     required this.gateway,
+    required this.delays,
     required this.draft,
     required this.source,
     required this.confirm,
@@ -127,6 +133,7 @@ class _Mihomo extends StatefulWidget {
     required this.onApplied,
   });
   final Gateway gateway;
+  final Map<String, int> delays;
   final _MihomoDraft draft;
   final String? mode;
   final Future<void> Function(bool) source;
@@ -320,7 +327,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
     setState(() => busy = false);
     if (!await widget.confirm(
       reset ? '恢复来源设置？' : '预检通过，应用修改？',
-      '$summary\n\n$reason${data['subscription'] == true ? '\n保留现有订阅与更新设置。' : ''}\n正在使用的连接可能需要重建。',
+      '$summary\n\n$reason${data['subscription'] == true ? '\n保留现有订阅地址。' : ''}\n正在使用的连接可能需要重建。',
       reset ? '恢复设置' : '确认应用',
     )) {
       return;
@@ -768,7 +775,13 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                   gap,
                   Expanded(
                     child: Text(
-                      subscribed ? '订阅配置' : '本地配置',
+                      (cfg['profileName'] ?? '').isEmpty
+                          ? subscribed
+                                ? '订阅配置'
+                                : '本地配置'
+                          : cfg['profileName'],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
@@ -801,9 +814,35 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                     icon: const Icon(Icons.auto_fix_high, size: 18),
                     label: const Text('快速配置'),
                   ),
+                  OutlinedButton.icon(
+                    onPressed: inspectDraft,
+                    icon: const Icon(Icons.fact_check_outlined, size: 18),
+                    label: const Text('配置体检'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: simulateDraft,
+                    icon: const Icon(Icons.alt_route, size: 18),
+                    label: const Text('分流模拟'),
+                  ),
                   ...sourceActions(),
                 ],
               ),
+              if (subscribed) ...[
+                if (cfg['usage'] is Json)
+                  _SubscriptionUsage(data: cfg['usage']),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('跟随订阅更新', style: TextStyle(fontSize: 14)),
+                  subtitle: Text(
+                    cfg['follow'] == true
+                        ? '更新时合并来源的新规则、策略组和域名解析策略，保留本地修改。'
+                        : '编辑过的规则、策略组和域名解析策略列表保持固定。',
+                    style: compact,
+                  ),
+                  value: cfg['follow'] == true,
+                  onChanged: (v) => mutate(() => draft.edit('follow', v)),
+                ),
+              ],
               if (draft.quickGroup != null &&
                   groups.contains(draft.quickGroup)) ...[
                 space,
@@ -1001,6 +1040,11 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
               icon: const Icon(Icons.content_paste, size: 18),
               label: const Text('批量导入'),
             ),
+            IconButton(
+              tooltip: Platform.isAndroid ? '扫码导入节点' : '从二维码图片导入',
+              icon: const Icon(Icons.qr_code_scanner),
+              onPressed: () => importNodes(qr: true),
+            ),
           ],
         ),
         space,
@@ -1011,7 +1055,9 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
               ? empty(
                   Icons.hub_outlined,
                   filter.isEmpty ? '暂无节点' : '没有匹配项',
-                  filter.isEmpty ? '导入订阅，也可以在高级 YAML 里添加节点。' : '请更换搜索词。',
+                  filter.isEmpty
+                      ? '支持分享链接、Base64 订阅内容、二维码和 Clash 节点列表。'
+                      : '请更换搜索词。',
                   action: filter.isEmpty
                       ? Wrap(spacing: 8, children: sourceActions())
                       : null,
@@ -1027,7 +1073,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                         : p['type'].toString().toUpperCase();
                     final desc = provider
                         ? '${p['type']}${(p['interval'] ?? 0) > 0 ? ' · 每 ${p['interval']} 秒刷新' : ''}'
-                        : '${p['server'] ?? '—'}${p['port'] == null ? '' : ':${p['port']}'}';
+                        : '${_nodeDisplayName(p['server'] ?? '—')}${p['port'] == null ? '' : ':${p['port']}'}';
                     return ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(
@@ -1036,7 +1082,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                         color: provider ? cyan : mint,
                       ),
                       title: Text(
-                        p['name'],
+                        _nodeDisplayName(p['name']),
                         style: const TextStyle(fontSize: 14),
                       ),
                       subtitle: Text(
@@ -1200,7 +1246,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
           pieces.length >= 2 &&
           (_ruleTypes.containsKey(pieces.first));
       final String title = p != null
-          ? p['name']
+          ? _nodeDisplayName(p['name'])
           : simple
           ? pieces.first == 'MATCH'
                 ? '其余所有流量'
@@ -1209,7 +1255,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
       final info = p != null
           ? '${_miTypes[p['type']] ?? p['type']} · ${_strings(p['proxies']).length} 个成员 · ${_strings(p['use']).length} 个提供方${_autoGroup(p) ? ' · 自动收集' : ''}'
           : simple
-          ? '${_ruleTypes[pieces.first]} → ${pieces[pieces.last == 'no-resolve' ? pieces.length - 2 : pieces.length - 1]}'
+          ? '${_ruleTypes[pieces.first]} → ${_nodeDisplayName(pieces[pieces.last == 'no-resolve' ? pieces.length - 2 : pieces.length - 1])}'
           : '高级规则';
       final failed = badTab == draft.tab && badRow == i;
       return Material(
@@ -1325,7 +1371,23 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
           style: compact,
         ),
         space,
-        if (!isGroup)
+        if (isGroup)
+          Wrap(
+            spacing: 6,
+            children: [
+              TextButton.icon(
+                onPressed: openBoard,
+                icon: const Icon(Icons.account_tree_outlined, size: 17),
+                label: const Text('编排策略组'),
+              ),
+              TextButton.icon(
+                onPressed: autoGroups,
+                icon: const Icon(Icons.auto_awesome_motion_outlined, size: 17),
+                label: const Text('自动分组'),
+              ),
+            ],
+          )
+        else
           Wrap(
             spacing: 4,
             children: [
@@ -1333,6 +1395,11 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
                 onPressed: manageSets,
                 icon: const Icon(Icons.library_books_outlined, size: 17),
                 label: const Text('规则集'),
+              ),
+              TextButton.icon(
+                onPressed: openRuleMarket,
+                icon: const Icon(Icons.storefront_outlined, size: 17),
+                label: const Text('规则市场'),
               ),
               TextButton.icon(
                 onPressed: reviewRules,
@@ -1762,13 +1829,13 @@ class _GroupEditorState extends State<_GroupEditor> {
                   gap,
                   Expanded(
                     child: Text(
-                      names[i],
+                      _nodeDisplayName(names[i]),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   IconButton(
-                    tooltip: '移除 ${names[i]}',
+                    tooltip: '移除 ${_nodeDisplayName(names[i])}',
                     onPressed: () => setState(() => names.removeAt(i)),
                     icon: const Icon(Icons.close, size: 17),
                   ),
@@ -1791,7 +1858,7 @@ class _GroupEditorState extends State<_GroupEditor> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _input('策略组名称', name, (s) => name = s),
+          _input('策略组名称', _nodeDisplayName(name), (s) => name = s),
           space,
           Wrap(
             spacing: 7,
@@ -1999,7 +2066,7 @@ class _MemberPickerState extends State<_MemberPicker> {
                   final on = selectedNames.contains(item.key);
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text(item.key),
+                    title: Text(_nodeDisplayName(item.key)),
                     subtitle: Text(item.value, style: compact),
                     trailing: Icon(
                       widget.single
@@ -2198,7 +2265,10 @@ class _RuleEditorState extends State<_RuleEditor> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('使用出口'),
-                subtitle: Text(target, style: mono.copyWith(color: mint)),
+                subtitle: Text(
+                  _nodeDisplayName(target),
+                  style: mono.copyWith(color: mint),
+                ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: choose,
               ),

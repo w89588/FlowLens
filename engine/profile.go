@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -29,7 +28,9 @@ type Profile struct {
 	Selections map[string]string `json:"selections,omitempty"`
 	// Keep the imported subscription byte-for-byte; visual edits are applied
 	// separately to each download of the same subscription.
-	Overrides map[string]any `json:"overrides,omitempty"`
+	Follow    bool               `json:"follow,omitempty"`
+	Usage     *SubscriptionUsage `json:"usage,omitempty"`
+	Overrides map[string]any     `json:"overrides,omitempty"`
 }
 
 func parseProfile(text string) (*config.Config, error) {
@@ -149,7 +150,7 @@ func (e *Engine) applyLibrary(p Profile, persist bool, library *profileLibrary) 
 func (e *Engine) save(p Profile) error {
 	l := e.copyLibrary()
 	entry := l.find(l.Active)
-	if !sameValue(e.profile, p) {
+	if !sameRouting(e.profile, p) {
 		reason := "修改配置"
 		if e.profile.URL != "" && p.URL == e.profile.URL && p.YAML != e.profile.YAML {
 			reason = "更新订阅"
@@ -161,38 +162,52 @@ func (e *Engine) save(p Profile) error {
 	}
 	return e.saveLibrary(p, l)
 }
-func (e *Engine) refresh(ctx context.Context, p Profile) error {
+func (e *Engine) refresh(ctx context.Context, p Profile, revision string) error {
 	e.mu.Lock()
 	start := e.copyLibrary().Revision
 	e.mu.Unlock()
-	text, err := e.fetchSubscription(ctx, p.URL)
+	if revision != "" && start != revision {
+		return staleLibrary
+	}
+	download, err := e.fetchSubscription(ctx, p.URL)
 	if err != nil {
 		return err
 	}
-	p.YAML = text
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.library.Revision != start {
 		return errors.New("下载期间配置已变更，请重新刷新")
 	}
-	p.Overrides = nil
 	if p.URL == e.profile.URL {
-		p.Overrides = e.profile.Overrides
-		p.Selections = maps.Clone(e.profile.Selections)
+		auto := p.Auto
+		p = e.profile
+		p.Auto = auto
+	} else {
+		p = Profile{URL: p.URL, Auto: p.Auto, Follow: true}
+	}
+	if err = p.updateSubscription(download); err != nil {
+		return err
+	}
+	if sameRouting(e.profile, p) {
+		if err = e.save(p); err != nil {
+			return err
+		}
+		e.profile = p
+		return nil
 	}
 	return e.apply(p, true)
 }
 
-func (e *Engine) fetchSubscription(ctx context.Context, endpoint string) (string, error) {
+func (e *Engine) fetchSubscription(ctx context.Context, endpoint string) (downloadedProfile, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-		return "", errors.New("只接受 HTTPS 订阅地址")
+		return downloadedProfile{}, errors.New("只接受 HTTPS 订阅地址")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
-		return "", errors.New("订阅地址无效")
+		return downloadedProfile{}, errors.New("订阅地址无效")
 	}
 	req.Header.Set("User-Agent", "Clash.Meta/Procs")
 	t := &http.Transport{DialContext: e.maintenanceDial}
@@ -205,20 +220,26 @@ func (e *Engine) fetchSubscription(ctx context.Context, endpoint string) (string
 	}}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", errors.New("订阅下载失败，请检查网络和证书")
+		return downloadedProfile{}, errors.New("订阅下载失败，请检查网络和证书")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("订阅返回 HTTP %d", resp.StatusCode)
+		return downloadedProfile{}, fmt.Errorf("订阅返回 HTTP %d", resp.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 12<<20+1))
 	if err != nil {
-		return "", errors.New("订阅内容读取失败")
+		return downloadedProfile{}, errors.New("订阅内容读取失败")
 	}
 	if len(b) > 12<<20 {
-		return "", errors.New("订阅内容超过 12 MiB")
+		return downloadedProfile{}, errors.New("订阅内容超过 12 MiB")
 	}
-	return string(b), nil
+	if _, ok := shareContent(string(b)); ok {
+		b, err = subscriptionNodesYAML(b)
+		if err != nil {
+			return downloadedProfile{}, err
+		}
+	}
+	return downloadedProfile{YAML: string(b), Usage: parseUsage(resp.Header.Values("Subscription-Userinfo"), time.Now())}, nil
 }
 
 func choose(group, name string) error {

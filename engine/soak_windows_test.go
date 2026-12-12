@@ -1,0 +1,106 @@
+//go:build windows && procs_soak
+
+package engine
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// Opt-in local exercise. Never use a system proxy, a remote service, a real
+// profile or a certificate store. Keep the rate bounded for laptop runs.
+func TestLocalCaptureSoak(t *testing.T) {
+	e, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if err = e.start(0, false); err != nil {
+		t.Fatal(err)
+	}
+	if err = e.setCapture(Capture{Mode: "all"}); err != nil {
+		t.Fatal(err)
+	}
+	p := archivePolicy{Mode: "matched", Filter: displayFilters{"paths": {"/allowed/"}}}
+	if _, err = e.workspaceCommand(workspaceRequest{Action: "enable", Enabled: true, Policy: &p}); err != nil {
+		t.Fatal(err)
+	}
+	proxy, _ := url.Parse("http://127.0.0.1:" + strconv.Itoa(int(e.proxyPort.Load())))
+	tr := &http.Transport{Proxy: http.ProxyURL(proxy), DisableKeepAlives: true}
+	defer tr.CloseIdleConnections()
+	cli := &http.Client{Transport: tr, Timeout: 5 * time.Second}
+	body := strings.Repeat("x", 2048)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) }))
+	defer server.Close()
+	var ok, failed atomic.Int64
+	report := func() {
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		t.Logf("ok=%d failed=%d heapMiB=%.1f goroutines=%d capture=%v", ok.Load(), failed.Load(), float64(m.HeapAlloc)/(1<<20), runtime.NumGoroutine(), e.captureWorkspace.archiveStatus())
+	}
+	report()
+	const workers, rounds = 8, 300
+	var wg sync.WaitGroup
+	for id := range workers {
+		wg.Go(func() {
+			pace := time.NewTicker(200 * time.Millisecond)
+			defer pace.Stop()
+			kind := "denied"
+			if id%2 == 0 {
+				kind = "allowed"
+			}
+			for n := range rounds {
+				<-pace.C
+				resp, problem := cli.Get(fmt.Sprintf("%s/%s/%d/%d", server.URL, kind, id, n))
+				if problem != nil {
+					failed.Add(1)
+					continue
+				}
+				count, problem := io.Copy(io.Discard, resp.Body)
+				resp.Body.Close()
+				if problem != nil || count != 2048 || resp.StatusCode != 200 {
+					failed.Add(1)
+				} else {
+					ok.Add(1)
+				}
+			}
+		})
+	}
+	for range 5 {
+		time.Sleep(10 * time.Second)
+		report()
+	}
+	wg.Wait()
+	deadline := time.Now().Add(8 * time.Second)
+	for e.captureWorkspace.stats.written.Load() < workers*rounds/2 && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	report()
+	for _, term := range []string{"/denied/", "/allowed/"} {
+		view, problem := e.workspaceCommand(workspaceRequest{Action: "list", Search: term})
+		if problem != nil {
+			t.Fatal(problem)
+		}
+		want := 0
+		if term == "/allowed/" {
+			want = workers * rounds / 2
+		}
+		if count := view.(map[string]any)["total"]; count != want {
+			t.Errorf("archive count for %s is %v, expected %d", term, count, want)
+		}
+	}
+	if failed.Load() != 0 || ok.Load() != workers*rounds || e.captureWorkspace.stats.failed.Load() != 0 {
+		t.Fatal("loopback traffic or archive failed")
+	}
+}
