@@ -1,4 +1,4 @@
-# 流镜 FlowLens 0.14.0
+# 流镜 FlowLens 0.15.0
 
 FlowLens 在主窗口配置 Mihomo，另开抓包工作台进行授权网络调试。Windows 使用 Flutter 窗口和随附的 Go 内核进程，Android 把同一套 Go 内核编入应用。无需另行安装 FlClash 或 Sniffy。
 

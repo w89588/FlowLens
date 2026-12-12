@@ -49,7 +49,7 @@ class _UpdateMock extends Gateway {
   }
 }
 
-const _apk = 'FlowLens-0.14.1-android-arm64.apk';
+const _apk = 'FlowLens-0.15.0-android-arm64-test.apk';
 final _digest = 'ab' * 32;
 
 class _AndroidUpdateMock extends _UpdateMock {
@@ -57,7 +57,7 @@ class _AndroidUpdateMock extends _UpdateMock {
     status.addAll({
       'target': 'android-arm64',
       'current': '0.14.0',
-      'version': '0.14.1',
+      'version': '0.15.0',
       'stage': stage,
       'automatic': true,
       'viaGH': false,
@@ -138,6 +138,7 @@ Future<_AndroidUpdateMock> _openAndroid(
 
 Future<_AndroidUpdateMock> _downloadAndroid(WidgetTester t) async {
   final api = await _openAndroid(t);
+  expect(find.textContaining('这是测试签名版本'), findsOneWidget);
   await _press(t, '下载并安装');
   expect(api.calls, isEmpty);
   expect(api.native, isEmpty);
@@ -286,10 +287,7 @@ void main() {
       await t.pumpWidget(const SizedBox());
     });
 
-    for (final name in <String?>[
-      null,
-      'FlowLens-0.14.1-android-arm64-test.apk',
-    ]) {
+    for (final name in <String?>[null, 'FlowLens-0.15.0-android-arm64.apk']) {
       final reason = name == null
           ? 'failed package verification'
           : 'mismatched file name';
