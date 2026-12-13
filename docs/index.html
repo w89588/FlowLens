@@ -85,8 +85,8 @@
             <span class="titlebar" aria-hidden="true"><img src="images/logo.png" alt="">FlowLens<span></span></span>
             <img src="images/dashboard.png" width="2040" height="1275" fetchpriority="high" alt="放大查看 Windows 仪表盘和最近连接" data-en-alt="Enlarge the Windows dashboard and recent connections">
           </a>
-          <a class="phone zoom" href="images/traffic.png">
-            <img src="images/traffic.png" width="820" height="1708" alt="放大查看 Android 应用流量统计" data-en-alt="Enlarge traffic by app on Android">
+          <a class="phone zoom" href="images/dashboard-android.png">
+            <img src="images/dashboard-android.png" width="820" height="1708" alt="放大查看 Android 仪表盘和实时速率" data-en-alt="Enlarge the Android dashboard and live transfer rates">
           </a>
         </div>
       </div>
@@ -99,36 +99,72 @@
       </div>
       <div class="showcase">
         <div class="choices">
-          <a href="images/capture.png" aria-current="true">
+          <a href="#preview-capture" aria-current="true">
             <svg aria-hidden="true"><use href="#trace"/></svg>
             <span><strong data-en="Inspect requests">抓包调试</strong>
               <span data-en="Capture traffic by app or domain. Compare HTTP requests, responses and timing alongside the matched routing rule.">指定应用或域名抓包，对照命中规则，查看 HTTP 请求、响应和各阶段耗时。</span>
             </span>
           </a>
-          <a href="images/topology.png">
+          <a href="#preview-topology">
             <svg aria-hidden="true"><use href="#branch"/></svg>
             <span><strong data-en="Follow the route">策略拓扑</strong>
               <span data-en="Expand nested Mihomo groups to find the selected outbound node and count active connections on that path.">逐层展开 Mihomo 策略组，查看当前选中的节点和这条路径上的活跃连接数。</span>
             </span>
           </a>
-          <a href="images/traffic.png">
+          <a href="#preview-traffic">
             <svg aria-hidden="true"><use href="#bars"/></svg>
             <span><strong data-en="Track bandwidth">流量统计</strong>
               <span data-en="Break down uploads and downloads by app, domain or node. Review daily usage over the last 30 days.">按应用、域名或节点拆分上传和下载用量，回看最近 30 天的每日流量。</span>
             </span>
           </a>
-          <a href="images/health.png">
+          <a href="#preview-health">
             <svg aria-hidden="true"><use href="#heart"/></svg>
             <span><strong data-en="Node health">节点健康</strong>
               <span data-en="Compare latency and availability over time to tell a brief slowdown from a recurring problem.">对照延迟、可用率和探测次数，判断节点是偶尔变慢，还是持续不稳定。</span>
             </span>
           </a>
         </div>
-        <div class="stage">
-          <a class="zoom" href="images/capture.png">
-            <img src="images/capture.png" loading="lazy" width="2040" height="1275" alt="抓包调试" data-en-alt="Inspect requests">
-            <svg aria-hidden="true"><use href="#expand"/></svg>
-          </a>
+        <div class="pairs">
+          <div class="stage" id="preview-capture">
+            <a class="zoom" href="images/capture.png">
+              <span aria-hidden="true"><svg><use href="#windows"/></svg>Windows<svg><use href="#expand"/></svg></span>
+              <img src="images/capture.png" width="2040" height="1275" loading="lazy" alt="Windows · 抓包工作台" data-en-alt="Windows · Capture workbench">
+            </a>
+            <a class="zoom" href="images/capture-android.png">
+              <span aria-hidden="true"><svg><use href="#android"/></svg>Android<svg><use href="#expand"/></svg></span>
+              <img src="images/capture-android.png" width="820" height="1708" loading="lazy" alt="Android · 抓包工作台" data-en-alt="Android · Capture workbench">
+            </a>
+          </div>
+          <div class="stage" id="preview-topology">
+            <a class="zoom" href="images/topology-windows.png">
+              <span aria-hidden="true"><svg><use href="#windows"/></svg>Windows<svg><use href="#expand"/></svg></span>
+              <img src="images/topology-windows.png" width="2040" height="1275" loading="lazy" alt="Windows · 策略拓扑" data-en-alt="Windows · Routing topology">
+            </a>
+            <a class="zoom" href="images/topology.png">
+              <span aria-hidden="true"><svg><use href="#android"/></svg>Android<svg><use href="#expand"/></svg></span>
+              <img src="images/topology.png" width="820" height="1708" loading="lazy" alt="Android · 策略拓扑" data-en-alt="Android · Routing topology">
+            </a>
+          </div>
+          <div class="stage" id="preview-traffic">
+            <a class="zoom" href="images/traffic-windows.png">
+              <span aria-hidden="true"><svg><use href="#windows"/></svg>Windows<svg><use href="#expand"/></svg></span>
+              <img src="images/traffic-windows.png" width="2040" height="1275" loading="lazy" alt="Windows · 流量统计" data-en-alt="Windows · Traffic statistics">
+            </a>
+            <a class="zoom" href="images/traffic.png">
+              <span aria-hidden="true"><svg><use href="#android"/></svg>Android<svg><use href="#expand"/></svg></span>
+              <img src="images/traffic.png" width="820" height="1708" loading="lazy" alt="Android · 流量统计" data-en-alt="Android · Traffic statistics">
+            </a>
+          </div>
+          <div class="stage" id="preview-health">
+            <a class="zoom" href="images/health-windows.png">
+              <span aria-hidden="true"><svg><use href="#windows"/></svg>Windows<svg><use href="#expand"/></svg></span>
+              <img src="images/health-windows.png" width="2040" height="1275" loading="lazy" alt="Windows · 节点健康" data-en-alt="Windows · Node health">
+            </a>
+            <a class="zoom" href="images/health.png">
+              <span aria-hidden="true"><svg><use href="#android"/></svg>Android<svg><use href="#expand"/></svg></span>
+              <img src="images/health.png" width="820" height="1708" loading="lazy" alt="Android · 节点健康" data-en-alt="Android · Node health">
+            </a>
+          </div>
         </div>
       </div>
     </section>

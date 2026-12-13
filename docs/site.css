@@ -143,24 +143,29 @@ h1 em { color: var(--sea); font-style: normal; }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 36px; }
 h2 { font-size: clamp(30px, 2.85vw, 42px); line-height: 1.25; letter-spacing: -.04em; }
 .heading p, .notes, .example p { color: var(--muted); font-size: 14px; }
-.showcase { display: grid; grid-template-columns: 33% 61%; justify-content: space-between; align-items: center; }
-.choices a { display: flex; gap: 17px; align-items: flex-start; padding: 21px 15px 21px 22px; border-left: 3px solid var(--line); }
+.showcase { display: grid; grid-template-columns: 29% 68%; justify-content: space-between; align-items: center; }
+.choices a { display: flex; gap: 14px; align-items: flex-start; padding: 14px 8px 14px 18px; border-left: 3px solid var(--line); }
 .choices svg { margin-top: .26em; width: 23px; height: 23px; color: #607a81; }
 .choices strong { display: block; margin-bottom: 5px; font-size: 19px; font-weight: 650; }
 .choices span span { display: block; color: var(--muted); font-size: 15px; line-height: 1.72; }
 .choices a[aria-current] { background: linear-gradient(90deg,#ecfaf6,transparent); border-color: var(--sea); }
 .choices a[aria-current] strong, .choices a[aria-current] svg, .choices a:hover svg { color: var(--sea); }
-.stage {
-  position: relative;
+.caption { display: none; }
+.pairs { display: grid; gap: 20px; }
+.stage:not([hidden]) {
+  display: grid;
+  /* Match screenshot heights while preserving each platform's aspect ratio. */
+  grid-template-columns: minmax(0, 3.33fr) minmax(0, 1fr);
+  gap: 3%;
+  padding: 2.5% 3% 3.5%;
   border-radius: 22px;
   background: linear-gradient(130deg, #edf7f6, #e9f1fc);
-  overflow: hidden;
 }
-.stage a { display: grid; place-items: center; aspect-ratio: 1.43; padding: 5%; }
-.stage img { width: 100%; border-radius: 10px; box-shadow: var(--shadow); }
-.stage .portrait { width: 32%; }
-.stage svg { position: absolute; top: 14px; right: 14px; width: 35px; height: 35px; padding: 8px; background: white; border-radius: 50%; box-shadow: 0 2px 9px #21374318; }
-
+.stage span { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 15px; font-weight: 620; }
+.stage svg:first-child { color: var(--sea); }
+.stage svg:last-child { margin-left: auto; width: 16px; height: 16px; }
+.stage img { width: 100%; border-radius: 9px; box-shadow: var(--shadow); }
+.stage a:hover { transform: translateY(-3px); }
 
 /* Guide, downloads and image viewer */
 #start, footer { background: var(--mist); }
@@ -213,11 +218,14 @@ html:has(dialog[open]) { overflow: hidden; }
   .wrap { width: 91%; }
   .intro { grid-template-columns: 42% 58%; }
   .button { padding-inline: 17px; }
-  .showcase { grid-template-columns: 36% 60%; }
-  .choices a { gap: 12px; padding: 12px 0 12px 15px; }
-  .choices span span { font-size: 14px; }
-  .stage a { aspect-ratio: 1.28; }
-  .stage .portrait { width: 36%; }
+  .showcase { grid-template-columns: 100%; }
+  .choices { display: grid; grid-template-columns: repeat(4, 1fr); align-items: stretch; }
+  .choices a { justify-content: center; align-items: center; padding: 10px 3px; gap: 8px; border: none; border-bottom: 2px solid var(--line); }
+  .choices a[aria-current] { background: linear-gradient(0deg,#edf9f6,transparent); }
+  .choices svg { margin: 0; width: 19px; }
+  .choices strong { font-size: 16px; margin: 0; }
+  .choices span span { display: none; }
+  .caption { display: block; margin: 16px 0 20px; color: var(--muted); font-size: 15px; line-height: 1.8; }
 }
 @media (max-width: 900px) {
   :root { scroll-padding-top: 66px; }
@@ -237,10 +245,6 @@ html:has(dialog[open]) { overflow: hidden; }
   .devices { width: 100%; }
   .phone { width: 25%; right: 0; }
   .guide { grid-template-columns: 47% 49%; }
-  .showcase { grid-template-columns: 39% 58%; }
-  .choices strong { font-size: 17px; }
-  .choices a { padding-block: 10px; }
-  .choices svg { width: 19px; }
   .downloads { gap: 12px; }
   .downloads h3 { font-size: 19px; }
   .downloads span { font-size: 14px; gap: 6px; }
@@ -251,7 +255,7 @@ html:has(dialog[open]) { overflow: hidden; }
   .wrap { width: min(90%, 575px); }
   .navigation { flex-wrap: wrap; height: auto; padding-top: 7px; }
   nav { order: 3; width: 100%; justify-content: space-between; gap: 8px; }
-  .intro, .guide, .showcase, .downloads { grid-template-columns: 100%; }
+  .intro, .guide, .downloads { grid-template-columns: 100%; }
   .intro { text-align: center; padding-block: 42px 70px; gap: 46px; }
   .hero::before { mask-image: linear-gradient(0deg, black, transparent 70%); }
   .waves { top: 39%; height: 61%; }
@@ -269,16 +273,12 @@ html:has(dialog[open]) { overflow: hidden; }
   .heading { margin-bottom: 22px; flex-wrap: wrap; gap: 7px; }
   h2 { font-size: 27px; }
   .heading p { font-size: 13px; }
-  .choices { display: grid; grid-template-columns: repeat(4, 1fr); align-items: stretch; margin-bottom: 18px; }
-  .choices a { text-align: center; display: block; padding: 10px 3px; border: none; border-bottom: 2px solid var(--line); }
-  .choices a[aria-current] { background: linear-gradient(0deg,#edf9f6,transparent); }
+  .choices a { text-align: center; display: block; }
   .choices strong { font-size: 14px; line-height: 1.4; margin: 4px 0 0; }
-  .choices span span { display: none; }
-  .caption { margin-top: 16px; color: var(--muted); font-size: 15px; line-height: 1.8; }
-  .stage { border-radius: 15px; }
-  .stage a { aspect-ratio: 1.11; padding: 3%; }
-  .stage .portrait { width: 42%; }
-  .stage svg { top: 7px; right: 7px; }
+  .stage:not([hidden]) { grid-template-columns: 100%; gap: 24px; padding: 16px 4% 22px; border-radius: 16px; }
+  .stage a + a { padding-top: 16px; border-top: 1px solid #19323a1c; }
+  .stage a + a img { width: min(64%, 212px); margin-inline: auto; }
+  .stage span { margin-bottom: 10px; font-size: 14px; }
   .guide { gap: 27px; }
   li { font-size: 15px; gap: 10px; }
   .downloads a { padding: 22px; }
@@ -296,9 +296,6 @@ html:has(dialog[open]) { overflow: hidden; }
   .platforms { gap: 8px; font-size: 11px; }
   .platforms a { padding-left: 8px; }
   .lead p { font-size: 14px; }
-}
-@media (min-width: 761px) {
-  .caption { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   :root { scroll-behavior: auto; }

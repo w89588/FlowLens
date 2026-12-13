@@ -34,12 +34,11 @@ for (let i = 0; i < 24; i++) {
 }
 
 const choices = document.querySelectorAll(".choices a");
-const preview = document.querySelector(".stage .zoom");
-const screenImage = preview.querySelector("img");
+const previews = document.querySelectorAll(".pairs .stage");
 const caption = document.createElement("p");
 caption.className = "caption";
 caption.setAttribute("aria-live", "polite");
-preview.parentElement.after(caption);
+document.querySelector(".choices").after(caption);
 
 function selectFeature(link) {
   for (const item of choices) {
@@ -47,17 +46,22 @@ function selectFeature(link) {
     else item.removeAttribute("aria-current");
   }
   caption.textContent = link.querySelector("span span").textContent;
-  preview.href = link.href;
-  screenImage.src = link.href;
-  screenImage.alt = link.querySelector("strong").textContent;
-  screenImage.classList.toggle("portrait", link !== choices[0]);
+  for (const preview of previews) preview.hidden = preview.id !== link.hash.slice(1);
+}
+function restoreFeature() {
+  const current = Array.from(choices).find(link => link.hash === location.hash);
+  if (current) selectFeature(current);
 }
 selectFeature(choices[0]);
+restoreFeature();
+window.addEventListener("hashchange", restoreFeature);
 for (const link of choices) {
   link.addEventListener("click", event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     selectFeature(link);
+    history.replaceState(null, "", link.hash);
+    languageLink();
   });
 }
 
