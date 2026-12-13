@@ -87,7 +87,12 @@ if ($Target -ne 'android') {
     }
     $productVersion = (Get-Item -LiteralPath "$dir\FlowLens.exe").VersionInfo.ProductVersion
     if ($productVersion -ne $release.Flutter) { throw "Unexpected Flutter release version $productVersion. Expected $($release.Flutter)." }
-    Copy-Item 'LICENSE','NOTICE.md','README.md','LICENSES' $dir -Recurse -Force
+    Copy-Item 'LICENSE','LICENSES','NOTICE.md','README.md','README_EN.md','CONTRIBUTING.md' $dir -Recurse -Force
+    $images = Join-Path $dir 'docs/images'
+    New-Item -ItemType Directory -Force -Path $images | Out-Null
+    foreach ($image in 'logo','dashboard','capture','topology','traffic','health') {
+        Copy-Item -LiteralPath "docs/images/$image.png" -Destination $images -Force
+    }
     Compress-Archive -Path $dir -DestinationPath "$dir.zip" -CompressionLevel Fastest -Force
     if (!$Inno) { $Inno = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" }
     if (Test-Path $Inno) {

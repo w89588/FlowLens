@@ -4,7 +4,19 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Ship the same license texts as the desktop package without copying them into source control.
+val noticeAssets = layout.buildDirectory.dir("generated/flowlensNotices").get().asFile
+val syncNotices = tasks.register<Sync>("syncFlowLensNotices") {
+    from(rootProject.file("../..")) {
+        include("LICENSE", "NOTICE.md", "LICENSES/*.txt")
+        into("licenses")
+    }
+    into(noticeAssets)
+}
+tasks.named("preBuild") { dependsOn(syncNotices) }
+
 android {
+    sourceSets.getByName("main").assets.srcDir(noticeAssets)
     buildFeatures { buildConfig = true }
     namespace = "dev.procs.app"
     compileSdk = 37

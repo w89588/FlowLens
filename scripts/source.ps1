@@ -6,8 +6,12 @@ New-Item -ItemType Directory -Force -Path dist | Out-Null
 . "$PSScriptRoot/version.ps1"
 $release = Get-ProcsVersion -ProjectRoot $root
 $source = "$root\dist\$($release.BaseName)-source.zip"
-$files = git -c core.quotepath=false ls-files --cached --others --exclude-standard -- .gitattributes .gitignore go.mod go.sum LICENSE LICENSES NOTICE.md README.md client cmd engine internal mobile patches scripts
+$files = git -c core.quotepath=false ls-files --cached --others --exclude-standard -- .gitattributes .gitignore go.mod go.sum LICENSE LICENSES NOTICE.md README.md README_EN.md CONTRIBUTING.md client cmd engine internal mobile patches scripts
 if ($LASTEXITCODE -ne 0 -or !$files) { throw 'Cannot list project files' }
+# Only publish the screenshots selected for the repository.
+$images = git -c core.quotepath=false ls-files --cached -- 'docs/images/*.png'
+if ($LASTEXITCODE -ne 0 -or !$images) { throw 'Cannot list README images' }
+$files += $images
 $stream = [IO.File]::Open($source,'Create','Write')
 $archive = [IO.Compression.ZipArchive]::new($stream,'Create')
 try {
