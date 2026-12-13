@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/metacubex/mihomo/listener/mixed"
+	"github.com/metacubex/mihomo/listener/sing_tun"
 )
 
 type fakeProxy struct {
@@ -64,6 +65,108 @@ func fakeWindowsEngine(t *testing.T) (*Engine, *fakeProxy, previousProxy) {
 	e := &Engine{home: t.TempDir(), listener: &mixed.Listener{}, platform: platformState{proxy: f}}
 	e.proxyPort.Store(17891)
 	return e, f, previous
+}
+
+func TestIndependentEntryAPI(t *testing.T) {
+	e, store, prior := fakeWindowsEngine(t)
+	e.listener = &mockMixedListener{address: "127.0.0.1:17891"}
+	e.resident.prefs.Remember = true
+	tun := &sing_tun.Listener{}
+	e.platform.tun = tun
+	post := func(name string, enabled bool, code int) {
+		t.Helper()
+		localDashboardCall(t, e, "/procs/"+name, "POST", fmt.Sprintf(`{"enabled":%t}`, enabled), false, code)
+	}
+	store.fail = "ProxyEnable"
+	post("system", true, 400)
+	if e.platform.tun != tun || e.platform.system || !reflect.DeepEqual(store.state, prior) {
+		t.Fatal("a failed system toggle changed the tunnel or registry")
+	}
+	store.fail = ""
+	post("system", true, 200)
+	if e.platform.tun != tun || e.resident.prefs.Entry != "both" || e.resident.prefs.Fingerprint != prior.fingerprint() {
+		t.Fatal("system toggle lost TUN or captured the wrong fingerprint")
+	}
+	local := e.healthOverview()["local"].(entryReport)
+	if local.Entry != "系统代理 + TUN" || local.Conflict || local.Proxy != "FlowLens 已接管" {
+		t.Fatal(local)
+	}
+	post("system", false, 200)
+	if e.platform.tun != tun || e.resident.prefs.Entry != "tun" || !reflect.DeepEqual(store.state, prior) {
+		t.Fatal("disabling system disturbed TUN or failed to restore Windows")
+	}
+	post("system", true, 200)
+	writes := len(store.writes)
+	post("tun", false, 200)
+	if e.tunActive() || !e.platform.system || e.resident.prefs.Entry != "system" || len(store.writes) != writes {
+		t.Fatal("disabling TUN changed Windows")
+	}
+	e.managingService = true // prevent any access to a real adapter
+	post("tun", true, 400)
+	if e.tunActive() || !e.platform.system || e.resident.prefs.Entry != "system" || len(store.writes) != writes {
+		t.Fatal("TUN unavailability dropped the system proxy")
+	}
+	post("system", false, 200)
+	if e.resident.prefs.Entry != "manual" || e.listener == nil || !reflect.DeepEqual(store.state, prior) {
+		t.Fatal("manual proxy was stopped")
+	}
+}
+
+func TestDualEntryResumeAndServiceLoss(t *testing.T) {
+	e, store, prior := fakeWindowsEngine(t)
+	e.resident.prefs = residentPrefs{Remember: true, Running: true, Entry: "both", Port: 17891, Fingerprint: prior.fingerprint()}
+	e.managingService = true
+	if err := e.resumeRemembered(); err == nil || !e.platform.system || !strings.Contains(err.Error(), "TUN 恢复失败") {
+		t.Fatal("expected partial restoration", err)
+	}
+	writes := len(store.writes)
+	e.tunDisconnected()
+	if !e.resident.retry || !strings.Contains(e.resident.message, "系统代理仍在运行") {
+		t.Fatal("lost retry for missing TUN")
+	}
+	if err := e.resumeRemembered(); err == nil || !strings.Contains(err.Error(), "正在管理") || len(store.writes) != writes {
+		t.Fatal("retry must only attempt the missing TUN", err)
+	}
+	thirdParty := "other.invalid:8123"
+	store.state.Values["ProxyServer"] = &thirdParty
+	if err := e.resumeRemembered(); err == nil || !strings.Contains(err.Error(), "无法确认") || len(store.writes) != writes {
+		t.Fatal("retry without ownership", err)
+	}
+	e.platform.tun = &sing_tun.Listener{}
+	e.reconcileSystem()
+	if e.resident.retry || e.platform.system || !e.tunActive() || len(store.writes) != writes ||
+		e.resident.prefs.Entry != "tun" || e.resident.prefs.Fingerprint != "" || !strings.Contains(e.resident.message, "TUN 仍在运行") {
+		t.Fatal("external proxy change disturbed TUN or granted future takeover")
+	}
+}
+
+func TestDualEntryResumeRetriesOnlySystem(t *testing.T) {
+	e, store, prior := fakeWindowsEngine(t)
+	e.resident.prefs = residentPrefs{Remember: true, Running: true, Entry: "both", Port: 17891, Fingerprint: prior.fingerprint()}
+	tun := &sing_tun.Listener{}
+	e.platform.tun = tun
+	store.fail = "ProxyEnable"
+	if err := e.resumeRemembered(); err == nil || !strings.Contains(err.Error(), "TUN 仍在运行") || e.platform.tun != tun || e.platform.system {
+		t.Fatal("system failure dropped the working TUN", err)
+	}
+	store.fail = ""
+	if err := e.resumeRemembered(); err != nil || e.platform.tun != tun || !e.platform.system {
+		t.Fatal("retry replaced the working TUN", err)
+	}
+}
+
+func TestDualEntryStopReleasesTunDuringProxyRecovery(t *testing.T) {
+	e, store, _ := fakeWindowsEngine(t)
+	if err := e.setSystem(true); err != nil {
+		t.Fatal(err)
+	}
+	e.platform.tun = &sing_tun.Listener{}
+	e.resident.prefs = e.networkPrefs(residentPrefs{Remember: true})
+	store.fail = "ProxyServer"
+	if err := e.trackResident("/procs/stop", e.stopNetwork()); err == nil || e.tunActive() ||
+		e.listener == nil || !e.resident.recovery || !e.resident.stopPending || e.resident.prefs.Running {
+		t.Fatal("failed cleanup left TUN running or lost recovery state", err)
+	}
 }
 
 func TestResidentRestoreRetry(t *testing.T) {

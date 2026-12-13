@@ -120,7 +120,7 @@ class _NavigationStub extends Stub {
 // These controls must never touch the host registry, VPN or HTTP client.
 class NetworkStub extends Stub {
   final changes = <String>[];
-  String mode = 'manual';
+  bool system = false, tun = false;
   bool startup = false, running = false, denied = false;
   int port = 17891;
   @override
@@ -134,8 +134,8 @@ class NetworkStub extends Stub {
         'port': running ? port : 0,
         'preferredPort': port,
         'mode': 'rule',
-        'system': mode == 'system',
-        'tun': mode == 'tun',
+        'system': system,
+        'tun': tun,
         'startup': startup,
       };
     }
@@ -150,9 +150,14 @@ class NetworkStub extends Stub {
         case '/procs/start':
           expect(cmd['port'], port);
           running = true;
-        case '/procs/entry':
+        case '/procs/system':
+          system = cmd['enabled'];
+        case '/procs/tun':
           if (denied) throw Exception('模拟权限不足');
-          mode = cmd['mode'];
+          tun = cmd['enabled'];
+        case '/procs/entry':
+          expect(cmd['mode'], 'manual');
+          system = tun = false;
         default:
           fail('Unexpected control request');
       }
@@ -298,8 +303,8 @@ void main() {
     expect(api.running, isFalse);
     await click('手动代理');
     await click('系统代理');
-    await click('启动并切换');
-    expect(api.mode, 'system');
+    await click('启动并开启');
+    expect(api.system, isTrue);
     api.denied = true;
     await click('系统代理');
     await click('虚拟网卡 TUN');
@@ -308,17 +313,21 @@ void main() {
     api.denied = false;
     await click('系统代理');
     await click('虚拟网卡 TUN');
-    expect(find.text('TUN'), findsOneWidget);
-    expect(find.text('系统代理'), findsNothing);
-    await click('TUN');
-    await click('仅本机端口');
+    expect(find.text('系统代理 + TUN'), findsOneWidget);
+    expect(api.tun && api.system, isTrue);
+    await click('系统代理 + TUN');
+    expect(find.byIcon(Icons.check_box), findsNWidgets(2));
+    await click('仅代理端口');
     expect(find.text('手动代理'), findsOneWidget);
     expect(api.changes, [
       '/procs/startup',
       '/procs/startup',
       '/procs/port',
       '/procs/start',
-      ...List.filled(4, '/procs/entry'),
+      '/procs/system',
+      '/procs/tun',
+      '/procs/tun',
+      '/procs/entry',
     ]);
     await t.pumpWidget(const SizedBox());
   }, skip: !Platform.isWindows);
@@ -366,7 +375,7 @@ void main() {
       await t.tap(find.text('手动代理'));
       await t.pumpAndSettle();
       expect(find.text('虚拟网卡 TUN'), findsOneWidget);
-      await t.tap(find.text('仅本机端口'));
+      await t.tap(find.text('仅代理端口'));
       await t.pumpAndSettle();
       for (final i in [1, 6, 7, 8, 2, 0]) {
         if (width < 750) {

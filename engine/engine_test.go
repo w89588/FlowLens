@@ -75,6 +75,7 @@ rules:
 		b, _ := io.ReadAll(r.Body)
 		return string(b)
 	}
+	t.Run("concurrent-inbounds", func(t *testing.T) { testConcurrentInbounds(t, e, call) })
 	for _, mode := range []string{"off", "all", "scope"} {
 		if err = e.setCapture(Capture{Mode: mode, Hosts: []string{"route.test"}}); err != nil {
 			t.Fatal(err)

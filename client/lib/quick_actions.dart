@@ -100,11 +100,19 @@ extension _QuickActions on _Desk {
         ),
         _QuickItem(
           '代理',
-          '切换网络入口',
-          '手动代理、系统代理或 TUN',
+          '管理网络入口',
+          Platform.isWindows ? '系统代理和 TUN 可同时开启' : '手动代理或 TUN',
           Icons.lan_outlined,
           networkEntry,
         ),
+        if (running)
+          _QuickItem(
+            '代理',
+            '复制本机代理地址',
+            '127.0.0.1:$actualPort',
+            Icons.copy_rounded,
+            copyProxyAddress,
+          ),
         _QuickItem('工具', '打开抓包工作台', '独立调试窗口', Icons.open_in_new, openCapture),
         _QuickItem(
           '工具',

@@ -222,11 +222,7 @@ extension _ResidentControls on _Desk {
         entries.add(menu.item('打开抓包窗口', openCapture));
         entries.add([]);
         entries.add(menu.item(running ? '停止代理' : '启动代理', startStop));
-        final current = status['tun'] == true
-            ? 'tun'
-            : status['system'] == true
-            ? 'system'
-            : 'manual';
+        final selected = entryChoices;
         entries.add(
           menu.group('网络入口', [
             for (final pair in [
@@ -235,10 +231,10 @@ extension _ResidentControls on _Desk {
               ('tun', '虚拟网卡 TUN'),
             ])
               menu.item(pair.$2, () async {
-                if (!running) await _showResident();
-                if (!mounted || remote || working || current == pair.$1) return;
-                await chooseEntry(pair.$1);
-              }, checked: current == pair.$1),
+                if (!running && pair.$1 != 'manual') await _showResident();
+                if (!mounted || remote || working) return;
+                await changeEntry(pair.$1, !selected[pair.$1]!);
+              }, checked: selected[pair.$1]!),
           ]),
         );
         entries.add(
@@ -379,7 +375,7 @@ extension _ResidentControls on _Desk {
                 if (v &&
                     !await confirm(
                       '允许自动恢复网络入口？',
-                      '以后打开 FlowLens、登录自启或内核重启时，将恢复上次运行的本机代理，并按上次选择启用系统代理或 TUN。关闭前手动停止代理，下次将保持停止。Windows 代理设置变化时不会自动接管。',
+                      '以后打开 FlowLens、登录自启或内核重启时，将恢复本机代理、系统代理和 TUN 各自的运行状态。手动停止后，下次仍保持停止。Windows 代理设置变化时不会自动接管。',
                       '允许恢复',
                     )) {
                   return;

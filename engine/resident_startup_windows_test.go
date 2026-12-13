@@ -14,7 +14,7 @@ import (
 const residentCommand = `"D:\Apps\FlowLens.exe"`
 
 func TestResidentLoginSnapshot(t *testing.T) {
-	for _, entry := range []string{"manual", "system", "tun", "stopped"} {
+	for _, entry := range []string{"manual", "system", "tun", "both", "stopped"} {
 		t.Run(entry, func(t *testing.T) {
 			e, store, prior := fakeWindowsEngine(t)
 			k := &testStartupStore{}
@@ -26,15 +26,16 @@ func TestResidentLoginSnapshot(t *testing.T) {
 			e.https.Enabled = true
 			e.capture.Store(&Capture{Mode: "all"})
 			switch entry {
-			case "system":
+			case "system", "both":
 				if err := e.setSystem(true); err != nil {
 					t.Fatal(err)
 				}
-			case "tun":
-				e.platform.tun = &sing_tun.Listener{}
 			case "stopped":
 				e.listener = nil
 				e.proxyPort.Store(0)
+			}
+			if entry == "tun" || entry == "both" {
+				e.platform.tun = &sing_tun.Listener{}
 			}
 			if err := e.configureStartupValue(k, residentCommand, true); err != nil {
 				t.Fatal(err)

@@ -553,6 +553,7 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
       ? '${(n / 1024).toStringAsFixed(1)} KB/s'
       : '${(n / 1048576).toStringAsFixed(1)} MB/s';
   int port = 17891;
+  int get actualPort => running ? status['port'] as int : port;
   bool get lan =>
       running ? status['lan'] == true : status['preferredLan'] == true;
   Future<void> changeLan(bool enabled) async {

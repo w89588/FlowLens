@@ -1833,7 +1833,12 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
           ),
         ],
       ]),
-      Text('系统代理和 TUN 在主窗口顶部切换，端口与局域网访问在设置中管理。', style: context.fl.compact),
+      Text(
+        Platform.isWindows
+            ? '在仪表盘分别开关系统代理和 TUN，可同时使用。在设置中管理端口与局域网访问。'
+            : '在仪表盘开启 TUN，在设置中管理端口与局域网访问。',
+        style: context.fl.compact,
+      ),
       space,
       OutlinedButton.icon(
         onPressed: () => Navigator.of(context).push(

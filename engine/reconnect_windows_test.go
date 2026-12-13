@@ -40,7 +40,7 @@ func TestReconnectWindowsDefaults(t *testing.T) {
 }
 
 func TestReconnectRequiresConsentAndUnchangedOwnership(t *testing.T) {
-	for _, entry := range []string{"system", "tun"} {
+	for _, entry := range []string{"system", "tun", "both"} {
 		e, store, prior := fakeWindowsEngine(t)
 		e.listener = nil
 		now := time.Now()

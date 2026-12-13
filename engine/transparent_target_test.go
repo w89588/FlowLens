@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +20,66 @@ import (
 	"github.com/metacubex/mihomo/tunnel"
 	"github.com/mintfog/sniffy/capture/types"
 )
+
+// Feed a transparent TCP connection into the same Mihomo handler used by
+// sing-tun while an HTTP proxy request is in flight. No host route changes.
+func testConcurrentInbounds(t *testing.T, e *Engine, call func(string) string) {
+	var count atomic.Int32
+	arrived := make(chan struct{}, 2)
+	release := make(chan struct{})
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if count.Add(1) <= 2 {
+			arrived <- struct{}{}
+			<-release
+		}
+		io.WriteString(w, r.URL.Path)
+	}))
+	defer origin.Close()
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	e.health.clearRecent()
+	defer e.health.clearRecent()
+	httpBody := make(chan string, 1)
+	go func() { httpBody <- call(origin.URL + "/proxy") }()
+	addr := netip.MustParseAddrPort(origin.Listener.Addr().String())
+	md := &C.Metadata{Type: C.TUN, NetWork: C.TCP, SrcIP: netip.MustParseAddr("192.0.2.5"), SrcPort: 24301,
+		DstIP: addr.Addr(), DstPort: addr.Port(), Process: "sample.exe"}
+	client, inbound := net.Pipe()
+	defer client.Close()
+	client.SetDeadline(time.Now().Add(6 * time.Second))
+	go tunnel.Tunnel.HandleTCPConn(inbound, md)
+	if _, err := fmt.Fprintf(client, "GET /tun HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", addr); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		select {
+		case <-arrived:
+		case <-time.After(4 * time.Second):
+			t.Fatal("concurrent requests did not reach the local origin")
+		}
+	}
+	_, rows := e.health.dashboardConnections()
+	kinds := map[string]int{}
+	for _, row := range rows {
+		kinds[row.Inbound+"/"+row.Network]++
+	}
+	if len(rows) != 2 || kinds["HTTP/TCP"] != 1 || kinds["TUN/TCP"] != 1 {
+		t.Fatalf("unexpected inbounds %v", kinds)
+	}
+	unblock()
+	resp, err := http.ReadResponse(bufio.NewReader(client), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil || string(b) != "/tun" || <-httpBody != "/proxy" || count.Load() != 2 {
+		t.Fatal("response crossed inbounds or origin received duplicate traffic", err)
+	}
+	if _, n := e.app.Service.Sessions(1, 10); n != 0 {
+		t.Fatalf("unexpected capture, got %d sessions", n)
+	}
+}
 
 // Reproduce an Android app connecting to an IP with its own HTTP Host.
 // The hostname is deliberately unresolvable outside that app.

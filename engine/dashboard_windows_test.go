@@ -87,6 +87,7 @@ func TestDashboardBoundedRecent(t *testing.T) {
 			Rule: "DomainSuffix", RulePayload: "hidden-value",
 		}
 		if i == 7 {
+			info.Metadata.Type, info.Metadata.NetWork = C.TUN, C.UDP
 			info.Metadata.Host = "https://user:hidden-value@example.test/path"
 			info.Metadata.DstIP = netip.MustParseAddr("192.0.2.1")
 			info.Chain = append(info.Chain, "user:hidden-value@node", "https://host.invalid/key?token=hidden-value")
@@ -97,6 +98,9 @@ func TestDashboardBoundedRecent(t *testing.T) {
 	}
 	h.join("inner", &statistic.TrackerInfo{Metadata: &C.Metadata{Type: C.INNER, Process: "FlowLens", Host: "hidden-value"}})
 	active, rows := h.dashboardConnections()
+	if len(rows) < 2 || rows[0].Inbound != "TUN" || rows[0].Network != "UDP" || rows[1].Inbound != "HTTP" {
+		t.Fatalf("wrong inbound or transport: %+v", rows)
+	}
 	if active != 8 || len(rows) != 6 || rows[0].Time != now.Add(7*time.Second).UnixMilli() || rows[0].Bytes != 10 || rows[1].Host != "site-6.test" || rows[5].Host != "site-2.test" || rows[0].Process != "app.exe" || rows[1].Rule != "DomainSuffix" || !slices.Equal(rows[1].Chain, []string{"Node", "Primary"}) {
 		t.Fatalf("invalid projection: %+v", rows)
 	}

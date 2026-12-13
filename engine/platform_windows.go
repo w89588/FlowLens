@@ -72,9 +72,21 @@ func (e *Engine) setTun(on bool) error {
 			}
 			_ = l.Close()
 			e.platform.tun = nil
-			e.resident.message = "TUN 服务连接已断开，已释放虚拟网卡。请检查服务并重新选择入口。"
-			e.resident.retry = e.resident.prefs.Remember && e.resident.prefs.Entry == "tun"
+			e.tunDisconnected()
 		}()
 	}
 	return nil
+}
+
+func (e *Engine) tunDisconnected() {
+	r := &e.resident
+	r.message = "TUN 服务已断开，已释放虚拟网卡。"
+	if e.platform.system {
+		r.message += "系统代理仍在运行。"
+	}
+	want, _ := parseEntry(r.prefs.Entry)
+	r.retry = r.prefs.Remember && r.prefs.Running && want.tun && want.system == e.platform.system && !r.stopPending && !r.recovery
+	if !r.retry {
+		r.message += "请检查服务并重新开启 TUN。"
+	}
 }

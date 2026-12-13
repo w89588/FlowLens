@@ -227,11 +227,8 @@ func (e *Engine) start(port int, lan bool) error {
 	}
 }
 func (e *Engine) stopNetwork() error {
-	if err := e.setSystem(false); err != nil {
-		return err
-	}
-	if err := e.setTun(false); err != nil {
-		e.warning = err.Error()
+	if err := e.switchEntry("manual"); err != nil {
+		// Leave the local listener alive until Windows proxy cleanup succeeds.
 		return err
 	}
 	_ = e.setCapture(Capture{Mode: "off"})
@@ -528,17 +525,9 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	case "/procs/stop":
 		err = e.stopNetwork()
 	case "/procs/system":
-		if cmd.Enabled {
-			err = e.switchEntry("system")
-		} else {
-			err = e.setSystem(false)
-		}
+		err = e.setEntryEnabled("system", cmd.Enabled)
 	case "/procs/tun":
-		if cmd.Enabled {
-			err = e.switchEntry("tun")
-		} else {
-			err = e.setTun(false)
-		}
+		err = e.setEntryEnabled("tun", cmd.Enabled)
 	case "/procs/entry":
 		err = e.switchEntry(cmd.Mode)
 	case "/procs/startup":

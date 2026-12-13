@@ -48,6 +48,8 @@ type dashboardGroup struct {
 
 type dashboardConnection struct {
 	Host    string   `json:"host"`
+	Inbound string   `json:"inbound"`
+	Network string   `json:"network"`
 	Process string   `json:"process"`
 	Rule    string   `json:"rule"`
 	Chain   []string `json:"chain"`
@@ -82,6 +84,7 @@ func dashboardConnectionOf(info *statistic.TrackerInfo) dashboardConnection {
 		process = "已隐藏"
 	}
 	r := dashboardConnection{
+		Inbound: strings.ToUpper(m.Type.String()), Network: strings.ToUpper(m.NetWork.String()),
 		Host: host, Process: dashboardLabel(process), Rule: dashboardLabel(info.Rule),
 		Time: info.Start.UnixMilli(), Bytes: info.UploadTotal.Load() + info.DownloadTotal.Load(),
 		Chain: make([]string, 0, min(len(info.Chain), 12)),

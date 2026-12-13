@@ -43,7 +43,7 @@ void main() {
         expect(overview['connections'], 0);
         expect(overview['recent'], isEmpty);
         await g.post('/procs/theme', {'mode': 'dark'});
-        expect((await g.read('/procs/report'))['version'], '0.15.1');
+        expect((await g.read('/procs/report'))['version'], '0.15.2');
         expect((await g.read('/procs/app-update'))['stage'], 'idle');
         final broker = await g.read('/procs/tun-service');
         expect(broker['tun'], isFalse);
@@ -247,9 +247,38 @@ rules:
         await g.post('/procs/start', {'port': 0});
         final active = await g.read('/procs/status');
         expect(active['port'], greaterThan(0));
+        expect(await g.list('/procs/history'), isEmpty);
+        // Verify the packaged mixed listener reports the actual inbound,
+        // independently of Windows proxy settings and packet capture.
+        final origin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final client = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 4)
+          ..findProxy = (_) => 'PROXY 127.0.0.1:${active['port']}';
+        var requests = 0;
+        origin.listen((request) async {
+          requests++;
+          request.response.write('local-ok');
+          await request.response.close();
+        });
+        try {
+          final request = await client.get('127.0.0.1', origin.port, '/probe');
+          final response = await request.close().timeout(
+            const Duration(seconds: 6),
+          );
+          expect(await utf8.decoder.bind(response).join(), 'local-ok');
+          expect(requests, 1);
+          final recent = (await g.read('/procs/dashboard'))['recent'] as List;
+          expect(recent, hasLength(1));
+          expect(recent.single['inbound'], 'HTTP');
+          expect(recent.single['network'], 'TCP');
+          expect(await g.list('/api/sessions'), isEmpty);
+        } finally {
+          client.close(force: true);
+          await origin.close(force: true);
+        }
         expect(await g.list('/api/breakpoints'), isEmpty);
         expect(await g.list('/api/plugins'), isNotEmpty);
-        expect(await g.list('/procs/history'), isEmpty);
+        expect((await g.read('/procs/status'))['capture']['mode'], 'off');
         await g.post('/procs/stop');
         expect((await g.read('/procs/status'))['port'], 0);
         // Persist the preference with the listener stopped. Do not expose a

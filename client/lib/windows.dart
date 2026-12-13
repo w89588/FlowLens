@@ -144,70 +144,91 @@ extension _WindowControls on _Desk {
     await api.post(running ? '/procs/stop' : '/procs/start', {'port': port});
   });
 
+  bool entryActive(String name) => name == 'manual'
+      ? status['system'] != true && status['tun'] != true
+      : status[name] == true;
+
+  Map<String, bool> get entryChoices => {
+    for (final name in ['manual', 'system', 'tun']) name: entryActive(name),
+  };
+
+  String get entryLabel =>
+      switch ((entryActive('system'), entryActive('tun'))) {
+        (true, true) => '系统代理 + TUN',
+        (true, false) => '系统代理',
+        (false, true) => 'TUN',
+        _ => '手动代理',
+      };
+
   Future<void> networkEntry() async {
     if (remote || working) return;
-    final current = status['tun'] == true
-        ? 'tun'
-        : status['system'] == true
-        ? 'system'
-        : 'manual';
+    final selected = entryChoices;
     final choice = await showDialog<String>(
       context: context,
       builder: (c) => SimpleDialog(
-        title: const Text('选择网络入口'),
+        title: const Text('网络入口'),
         children: [
           for (final option in [
-            ('manual', '仅本机端口', '应用手动连接 HTTP / SOCKS 代理，不接管系统网络。'),
+            ('manual', '仅代理端口', '关闭网络接管，保留 HTTP / SOCKS 端口和局域网设置。'),
             if (Platform.isWindows)
               ('system', '系统代理', '让使用 Windows 系统代理的应用通过 FlowLens 连接。'),
             (
               'tun',
               '虚拟网卡 TUN',
               Platform.isWindows
-                  ? '接管 TCP 和 UDP。在“设置 → TUN 系统服务”中安装服务，或以管理员身份启动。'
+                  ? '按路由接管 TCP 和 UDP。需要 TUN 系统服务或管理员权限。'
                   : '使用系统 VPN，需在手机上确认授权。',
             ),
           ])
             ListTile(
               leading: Icon(
-                current == option.$1
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_off,
+                selected[option.$1]!
+                    ? Icons.check_box
+                    : Icons.check_box_outline_blank,
                 color: context.fl.primary,
               ),
               title: Text(option.$2),
               subtitle: Text(option.$3, style: context.fl.compact),
               onTap: () => Navigator.pop(c, option.$1),
             ),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-            child: Text('切换将停用原入口。停止代理会释放网络接管。', style: context.fl.compact),
-          ),
+          if (Platform.isWindows)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+              child: Text(
+                '系统代理和 TUN 可同时开启。应用绕过系统代理时，连接仍可能经过 TUN。',
+                style: context.fl.compact,
+              ),
+            ),
         ],
       ),
     );
-    if (!mounted || choice == null || choice == current) return;
-    await chooseEntry(choice);
+    if (!mounted || choice == null) return;
+    await changeEntry(choice, !selected[choice]!);
   }
 
-  Future<void> chooseEntry(String choice) async {
-    if (remote || working || !mounted) return;
-    if (!running) {
+  Future<void> changeEntry(String choice, bool enabled) async {
+    if (!mounted || remote || working || entryActive(choice) == enabled) return;
+    if (choice == 'manual' && !enabled) return;
+    if (!running && enabled && choice != 'manual') {
       if (!await confirm(
             '先启动代理？',
-            '将启动端口 $port 并切换至 ${choice == 'tun' ? 'TUN' : '系统代理'}。',
-            '启动并切换',
+            '将启动端口 $port 并开启${choice == 'tun' ? ' TUN' : '系统代理'}。',
+            '启动并开启',
           ) ||
-          !mounted) {
+          !mounted ||
+          remote ||
+          working) {
         return;
       }
       if (!running) await startStop();
-      if (!mounted || !running) return;
+      if (!mounted || remote || !running || entryActive(choice)) return;
     }
     if (Platform.isAndroid) {
-      await toggleVPN(choice == 'tun');
+      await toggleVPN(choice == 'tun' && enabled);
+    } else if (choice == 'manual') {
+      await command('/procs/entry', {'mode': 'manual'});
     } else {
-      await command('/procs/entry', {'mode': choice});
+      await command('/procs/$choice', {'enabled': enabled});
     }
   }
 
@@ -215,11 +236,7 @@ extension _WindowControls on _Desk {
     final cap = status['capture']?['profileId'] != null
         ? '应用抓包'
         : {'off': '未抓包', 'all': '全局抓包', 'scope': '指定抓包'}[capture] ?? '未抓包';
-    final entry = status['tun'] == true
-        ? 'TUN'
-        : status['system'] == true
-        ? '系统代理'
-        : '手动代理';
+    final entry = entryLabel;
     final only = widget.captureOnly;
     return Container(
       height: mobile ? 62 : 72,
@@ -231,7 +248,10 @@ extension _WindowControls on _Desk {
           final available =
               (box.maxWidth - 48 * actions.length) / textFactor.clamp(1, 2);
           final dense = available < 610;
-          final compactSection = dense && actions.isNotEmpty;
+          final compactSection =
+              dense &&
+              (actions.isNotEmpty ||
+                  entryActive('system') && entryActive('tun'));
           return Row(
             children: [
               if (only && ModalRoute.of(context)?.isFirst == false)
@@ -310,7 +330,7 @@ extension _WindowControls on _Desk {
                   ),
                 ],
               ] else if (compactSection) ...[
-                if (available >= 350)
+                if (available >= 350 || actions.isEmpty)
                   IconButton(
                     tooltip: only ? cap : entry,
                     onPressed: working

@@ -517,13 +517,13 @@ extension _Controls on _Desk {
       ListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('HTTP / SOCKS 端口'),
-        trailing: Text('$port', style: mono),
+        trailing: Text('$actualPort', style: mono),
         subtitle: Text(
-          running ? '停止代理后可修改' : '下次启动时沿用此端口',
+          running ? '点击复制本机代理地址，停止代理后可修改' : '下次启动时沿用此端口',
           style: context.fl.compact,
         ),
         onTap: running
-            ? null
+            ? copyProxyAddress
             : () async {
                 final v = await form('监听端口', {'端口': '$port'});
                 if (v == null) return;

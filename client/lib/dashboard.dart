@@ -21,6 +21,10 @@ class _LiveSummary {
   void observe(Json status, Json? snapshot) {
     final now = DateTime.now();
     final nextPort = status['port'] as int? ?? 0;
+    if (nextPort != port) {
+      data = null;
+      stale = false;
+    }
     if (nextPort != port ||
         last != null && now.difference(last!).inSeconds > 5) {
       upload.clear();
@@ -343,14 +347,9 @@ extension _Dashboard on _Desk {
   }
 
   Widget _proxyStatus(Json summary, double width) {
-    final entry = status['tun'] == true
-        ? 'TUN'
-        : status['system'] == true
-        ? '系统代理'
-        : '手动代理';
+    final entry = entryLabel;
     final title = running ? '代理运行中' : '代理已停止';
     final active = running ? colors.online : colors.muted;
-    final actualPort = running ? status['port'] : port;
     final dark = colors.dark;
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final compact = width < 390;
@@ -452,7 +451,10 @@ extension _Dashboard on _Desk {
                             ),
                           ),
                           if (!scaled)
-                            Text('端口 $actualPort', style: colors.compact),
+                            if (running)
+                              _copyPort()
+                            else
+                              Text('端口 $port', style: colors.compact),
                         ],
                       ),
                     ],
@@ -688,7 +690,7 @@ extension _Dashboard on _Desk {
   Widget _entry(bool tun, double width) {
     final enabled = status[tun ? 'tun' : 'system'] == true;
     final title = tun ? '虚拟网卡' : '系统代理';
-    final caption = tun ? 'TUN' : '端口 $port';
+    final caption = tun ? 'TUN' : '端口 $actualPort';
     final small = width < 212;
     return _surface(
       Row(
@@ -720,7 +722,7 @@ extension _Dashboard on _Desk {
               value: enabled,
               onChanged: working
                   ? null
-                  : (v) => chooseEntry(v ? (tun ? 'tun' : 'system') : 'manual'),
+                  : (v) => changeEntry(tun ? 'tun' : 'system', v),
             ),
           ),
         ],
@@ -743,6 +745,44 @@ extension _Dashboard on _Desk {
     ),
   );
 
+  Future<void> copyProxyAddress({String? lanIP}) async {
+    if (remote || !running || working) return;
+    if (lanIP != null &&
+        (!lan || liveSummary.stale || liveSummary.data?['lanIP'] != lanIP)) {
+      notify('局域网地址已变化，请刷新仪表盘后重试');
+      return;
+    }
+    final address = '${lanIP ?? '127.0.0.1'}:$actualPort';
+    try {
+      await Clipboard.setData(ClipboardData(text: address));
+      if (mounted) notify('已复制代理地址 $address');
+    } on PlatformException {
+      if (mounted) notify('无法写入剪贴板，请稍后重试');
+    }
+  }
+
+  Widget _copyPort({String? lanIP}) => Tooltip(
+    message: lanIP == null ? '复制本机代理地址' : '复制局域网代理地址',
+    child: InkWell(
+      borderRadius: BorderRadius.circular(6),
+      onTap: working ? null : () => copyProxyAddress(lanIP: lanIP),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('端口 $actualPort', style: colors.compact),
+              const SizedBox(width: 4),
+              Icon(Icons.copy_rounded, size: 13, color: colors.muted),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
   Widget _localIP(Json summary) {
     final ip = (summary['lanIP'] ?? '').toString();
     return _surface(
@@ -761,7 +801,16 @@ extension _Dashboard on _Desk {
           const SizedBox(height: 4),
           Row(
             children: [
-              Expanded(child: Text('局域网代理', style: colors.compact)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('局域网代理', style: colors.compact),
+                    if (running && lan && ip.isNotEmpty && !liveSummary.stale)
+                      _copyPort(lanIP: ip),
+                  ],
+                ),
+              ),
               Semantics(
                 label: '允许局域网连接',
                 child: Switch(
@@ -774,7 +823,7 @@ extension _Dashboard on _Desk {
           ),
         ],
       ),
-      tap: ip.isEmpty
+      tap: ip.isEmpty || liveSummary.stale
           ? null
           : () async {
               await Clipboard.setData(ClipboardData(text: ip));
@@ -901,10 +950,74 @@ extension _Dashboard on _Desk {
     ],
   );
 
+  Future<void> _connectionDetails(Json item) async {
+    final chain = _strings(item['chain']).map(_nodeDisplayName).toList();
+    final moment = DateTime.fromMillisecondsSinceEpoch(
+      item['time'] as int? ?? 0,
+    );
+    final details = [
+      ('目标', item['host'] as String? ?? ''),
+      ('应用', item['process'] as String? ?? ''),
+      ('入站类型', item['inbound'] as String? ?? ''),
+      ('传输协议', item['network'] as String? ?? ''),
+      ('命中规则', item['rule'] as String? ?? ''),
+      ('出口', chain.firstOrNull ?? ''),
+      if (chain.length > 1) ('策略路径', chain.reversed.join(' → ')),
+      ('流量', _metric(item['bytes'] ?? 0)),
+      ('开始时间', moment.toString().split('.').first),
+    ];
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('连接详情'),
+        scrollable: true,
+        content: SizedBox(
+          width: 410,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (name, value) in details)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 84,
+                        child: Text(name, style: c.fl.compact),
+                      ),
+                      Expanded(
+                        child: SelectableText(
+                          value.isEmpty ? '—' : value,
+                          style: const TextStyle(fontSize: 14),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              space,
+              Text(
+                '入站类型来自内核。HTTP、HTTPS 和 SOCKS 连接可能来自系统代理，也可能由应用手动指定端口。',
+                style: c.fl.compact,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _recent(Json summary, double width) {
     final records = _maps(summary['recent']).take(5).toList();
     final small =
         width < 480 || MediaQuery.textScalerOf(context).scale(14) > 17;
+    final showTime = !small && width >= 620;
     Widget cell(
       String value,
       int flex, {
@@ -947,17 +1060,60 @@ extension _Dashboard on _Desk {
         (item['time'] as int?) ?? 0,
       );
       final time = moment.toString().substring(11, 19);
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
-        child: Row(
-          children: [
-            if (!small) cell(time, 18, hint: true),
-            cell(host.isEmpty ? '—' : host, small ? 42 : 32),
-            if (!small)
-              cell(shortRule, 18, tooltip: rule.isEmpty ? null : rule),
-            cell(route, small ? 27 : 22),
-            cell(_metric(item['bytes'] ?? 0), small ? 24 : 17, align: true),
-          ],
+      final inbound = item['inbound'] as String? ?? '';
+      final network = item['network'] as String? ?? '';
+      final inboundDetail = [
+        inbound,
+        network,
+      ].where((s) => s.isNotEmpty).join(' · ');
+      final target = host.isEmpty ? '—' : host;
+      return InkWell(
+        onTap: () => _connectionDetails(item),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+          child: Row(
+            children: [
+              if (showTime) cell(time, 18, hint: true),
+              if (!small)
+                cell(
+                  inbound.isEmpty ? '—' : inbound,
+                  17,
+                  tooltip: inboundDetail.isEmpty ? null : inboundDetail,
+                ),
+              if (small)
+                Expanded(
+                  flex: 42,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 7),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          target,
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                        if (inbound.isNotEmpty)
+                          Text(
+                            inboundDetail,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: colors.compact,
+                          ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                cell(target, 32),
+              if (!small)
+                cell(shortRule, 18, tooltip: rule.isEmpty ? null : rule),
+              cell(route, small ? 27 : 22),
+              cell(_metric(item['bytes'] ?? 0), small ? 24 : 17, align: true),
+            ],
+          ),
         ),
       );
     }
@@ -966,7 +1122,7 @@ extension _Dashboard on _Desk {
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _blockTitle('最近连接', '查看全部', openCapture),
+          _blockTitle('最近连接', '抓包工作台', openCapture),
           Container(
             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
             decoration: BoxDecoration(
@@ -975,7 +1131,8 @@ extension _Dashboard on _Desk {
             ),
             child: Row(
               children: [
-                if (!small) cell('时间', 18, hint: true),
+                if (showTime) cell('时间', 18, hint: true),
+                if (!small) cell('入口', 17, hint: true),
                 cell('目标', small ? 42 : 32, hint: true),
                 if (!small) cell('规则', 18, hint: true),
                 cell('出口', small ? 27 : 22, hint: true),

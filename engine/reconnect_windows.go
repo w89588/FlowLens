@@ -232,7 +232,7 @@ func (e *Engine) watchLink(ctx context.Context) {
 
 func (e *Engine) canAutoResume() bool {
 	r := &e.resident
-	return r.prefs.Remember && r.prefs.Running && (r.prefs.Entry == "system" || r.prefs.Entry == "tun") &&
+	return r.prefs.Remember && r.prefs.Running && r.prefs.takesOver() &&
 		!r.portConflict && !r.displaced && !r.recovery && !r.stopPending && e.warning == "" && e.listener == nil && !e.tunActive() && !e.platform.system
 }
 

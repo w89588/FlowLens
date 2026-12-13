@@ -38,11 +38,16 @@ func (e *Engine) loadResident() {
 	}
 	var p residentPrefs
 	if err != nil || json.Unmarshal(b, &p) != nil || (p.Remember && p.RememberDisabled) || p.Port < 0 || p.Port > 65535 ||
-		(p.Entry != "" && p.Entry != "system" && p.Entry != "tun" && p.Entry != "manual") {
+		(p.Entry != "" && p.Entry != "manual" && !p.takesOver()) {
 		e.resident.message = "常驻设置读取失败，已禁用自动接管。请在设置中重新保存。"
 		return
 	}
 	e.resident.prefs = p
+}
+
+func (p residentPrefs) takesOver() bool {
+	s, _ := parseEntry(p.Entry)
+	return s.system || s.tun
 }
 
 func (e *Engine) storeResident(p residentPrefs) error {
@@ -65,11 +70,14 @@ func (e *Engine) networkPrefs(p residentPrefs) residentPrefs {
 	if p.Running {
 		// An explicit or automatically assigned port can differ from port.json.
 		p.Port = int(e.proxyPort.Load())
+		p.Entry = e.activeEntry().mode()
 		if e.platform.system {
-			p.Entry = "system"
+			// In both modes that own the proxy, compare against the settings
+			// from before takeover, never our own loopback endpoint.
 			p.Fingerprint = e.resident.systemFingerprint
-		} else if e.tunActive() {
-			p.Entry = "tun"
+		} else if e.tunActive() && !e.resident.displaced {
+			// Never adopt another program's new proxy as a trusted startup
+			// baseline while keeping an already running tunnel alive.
 			p.Fingerprint, _ = e.proxyFingerprint()
 		}
 	}
@@ -87,6 +95,7 @@ func (e *Engine) trackResident(path string, err error) error {
 	if err != nil {
 		if path == "/procs/stop" {
 			r.stopPending = true
+			r.recordError(err)
 			// Preserve the user's intent even when cleanup still needs a live
 			// loopback listener to recover the Windows proxy.
 			if r.prefs.Remember && r.prefs.Running {
@@ -104,6 +113,9 @@ func (e *Engine) trackResident(path string, err error) error {
 	r.portConflict = false
 	r.retry = false
 	r.stopPending = false
+	if (path == "/procs/tun" || path == "/procs/entry") && e.tunActive() && !e.platform.system {
+		r.displaced = false // the user explicitly chose the tunnel again
+	}
 	if r.prefs.Remember {
 		if path == "/procs/port" {
 			// A port change while an earlier restore is blocked supersedes
@@ -170,7 +182,7 @@ func (e *Engine) recoverNetwork() {
 	if !r.prefs.Remember || !r.prefs.Running || e.warning != "" {
 		return
 	}
-	if r.prefs.Entry == "system" || r.prefs.Entry == "tun" {
+	if r.prefs.takesOver() {
 		now := time.Now()
 		observed := readLink(false)
 		e.observeLink(now, observed, false)
@@ -204,11 +216,23 @@ func (e *Engine) resumeRemembered() error {
 	if !p.Remember || !p.Running {
 		return nil
 	}
-	if p.Entry == "system" || p.Entry == "tun" {
-		if e.platform.system || e.tunActive() {
-			return errors.New("网络入口已变化，请手动选择入口")
+	want, _ := parseEntry(p.Entry)
+	active := e.activeEntry()
+	if p.takesOver() {
+		if active.system || active.tun {
+			// Only resume a missing half of the remembered pair. Refuse
+			// stale retries on another port or after a manual mode change.
+			if p.Entry != "both" || active == want || e.resident.recovery || e.resident.displaced ||
+				p.Port != int(e.proxyPort.Load()) || e.listener == nil {
+				return errors.New("网络入口已变化，请手动选择入口")
+			}
 		}
-		if err := e.verifySystemResume(p); err != nil {
+		if active.system {
+			owned, err := e.checkSystemOwnership()
+			if err != nil || !owned || p.Fingerprint == "" || p.Fingerprint != e.resident.systemFingerprint {
+				return errors.New("无法确认 Windows 系统代理仍由 FlowLens 管理，已暂停恢复 TUN")
+			}
+		} else if err := e.verifySystemResume(p); err != nil {
 			return err
 		}
 	}
@@ -217,10 +241,30 @@ func (e *Engine) resumeRemembered() error {
 			return err
 		}
 	}
-	if p.Entry == "" || p.Entry == "manual" {
-		return nil
+	var systemErr, tunErr error
+	if want.system && !active.system {
+		systemErr = e.setEntryEnabled("system", true)
 	}
-	return e.switchEntry(p.Entry)
+	if want.tun && !active.tun {
+		// A failed registry write may have been rolled back. Recheck before
+		// restoring TUN independently, never during an incomplete recovery.
+		if systemErr != nil {
+			if e.resident.recovery || e.resident.displaced {
+				return systemErr
+			}
+			if err := e.verifySystemResume(p); err != nil {
+				return errors.Join(systemErr, err)
+			}
+		}
+		tunErr = e.setEntryEnabled("tun", true)
+	}
+	if tunErr != nil && e.platform.system {
+		return fmt.Errorf("系统代理仍在运行，TUN 恢复失败。%w", tunErr)
+	}
+	if systemErr != nil && e.tunActive() {
+		return fmt.Errorf("TUN 仍在运行，系统代理恢复失败。%w", systemErr)
+	}
+	return errors.Join(systemErr, tunErr)
 }
 
 func (e *Engine) verifySystemResume(p residentPrefs) error {
@@ -256,7 +300,13 @@ func (e *Engine) reconcileSystem() {
 	if err := e.setSystem(false); err != nil {
 		return
 	}
-	r.message = "检测到其他程序更改了系统代理，已保留其设置并切回手动入口。"
+	r.retry = false
+	r.message = "其他程序已更改系统代理，已保留其设置。"
+	if e.tunActive() {
+		r.message += "TUN 仍在运行。"
+	} else {
+		r.message += "已切回手动代理。"
+	}
 	if r.prefs.Remember {
 		_ = e.storeResident(e.networkPrefs(r.prefs))
 	}
@@ -291,7 +341,7 @@ func (e *Engine) retryResident() error {
 		return e.trackResident("/procs/entry", nil)
 	}
 	if r.retry {
-		if r.prefs.Entry == "system" || r.prefs.Entry == "tun" {
+		if r.prefs.takesOver() {
 			if err := e.checkResumeLink(readLink(e.tunActive())); err != nil {
 				r.recordError(err)
 				return err

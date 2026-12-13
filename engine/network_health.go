@@ -311,13 +311,16 @@ func (e *Engine) healthOverview() map[string]any {
 	s := entryReport{Entry: "已停止", Port: e.preferredPort, Listening: e.listener != nil, Mode: tunnel.Mode().String(), Settings: e.tunPrefs, Adapter: "未启用"}
 	if s.Listening {
 		s.Port = int(e.proxyPort.Load())
-		s.Entry = "手动代理"
 		s.LAN = e.lanActive()
-		if e.platform.system {
+		switch e.activeEntry().mode() {
+		case "both":
+			s.Entry = "系统代理 + TUN"
+		case "system":
 			s.Entry = "系统代理"
-		}
-		if e.tunActive() {
+		case "tun":
 			s.Entry = "TUN"
+		default:
+			s.Entry = "手动代理"
 		}
 	}
 	if e.warning != "" {

@@ -1,4 +1,6 @@
-import 'package:flutter/services.dart' show SystemChrome;
+import 'dart:io';
+
+import 'package:flutter/services.dart' show SystemChrome, SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:procs/gateway.dart';
@@ -7,7 +9,8 @@ import 'package:procs/main.dart';
 class DashboardEngine extends Gateway {
   DashboardEngine() : super(Uri.parse('http://127.0.0.1:1'), 'test');
   String theme = 'system', mode = 'rule';
-  bool lan = false, fail = false, tun = true;
+  bool lan = false, fail = false, tun = true, system = false, stale = false;
+  int port = 17891;
   int reads = 0;
   final calls = <String>[];
   @override
@@ -30,8 +33,12 @@ class DashboardEngine extends Gateway {
         case '/procs/mode':
           mode = args['mode'];
           break;
-        case '/procs/entry':
-          tun = args['mode'] == 'tun';
+        case '/procs/system':
+          if (fail) throw Exception('系统代理写入失败');
+          system = args['enabled'];
+          break;
+        case '/procs/tun':
+          tun = args['enabled'];
           break;
         default:
           throw StateError('unexpected POST $path');
@@ -41,20 +48,22 @@ class DashboardEngine extends Gateway {
     if (path == '/procs/status') {
       return <String, dynamic>{
         'mode': mode,
-        'port': 17891,
+        'port': port,
         'preferredPort': 17891,
         'lan': lan,
         'preferredLan': lan,
         'capture': <String, dynamic>{'mode': 'off'},
         'tun': tun,
+        'system': system,
         'theme': theme,
-        'version': '0.15.1',
+        'version': '0.15.2',
         'upload': 238843212,
         'download': 42,
       };
     }
     if (path == '/procs/dashboard') {
       reads++;
+      if (stale) throw Exception('模拟仪表盘暂时不可用');
       return <String, dynamic>{
         'uptime': 3723,
         'uploadTotal': 123456,
@@ -77,8 +86,11 @@ class DashboardEngine extends Gateway {
           {
             'time': 1772000000000,
             'host': 'sample.test',
+            'process': 'demo.exe',
+            'inbound': 'TUN',
+            'network': 'UDP',
             'rule': 'DomainSuffix',
-            'chain': ['DIRECT'],
+            'chain': ['DIRECT', 'https://test:secret@invalid.example'],
             'bytes': 2048,
           },
         ],
@@ -112,6 +124,83 @@ Future<void> tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets('Independent switches preserve the other entry and LAN', (
+    t,
+  ) async {
+    final g = DashboardEngine()..lan = true;
+    await start(t, g, const Size(1256, 820));
+    Finder toggle(String name) => find.byKey(ValueKey('entry-$name'));
+    void check(bool system, bool tun) {
+      expect(t.widget<Switch>(toggle('system')).value, system);
+      expect(t.widget<Switch>(toggle('tun')).value, tun);
+      expect(t.widget<Switch>(toggle('lan')).value, isTrue);
+    }
+
+    check(false, true);
+    g.fail = true;
+    await tap(t, toggle('system'));
+    check(false, true);
+    g.fail = false;
+    await tap(t, toggle('system'));
+    check(true, true);
+    expect(find.text('系统代理 + TUN'), findsOneWidget);
+    await tap(t, toggle('tun'));
+    check(true, false);
+    await tap(t, toggle('tun'));
+    check(true, true);
+    await tap(t, toggle('system'));
+    check(false, true);
+    await tap(t, toggle('tun'));
+    check(false, false);
+    expect(g.calls, [
+      '/procs/system',
+      '/procs/system',
+      '/procs/tun',
+      '/procs/tun',
+      '/procs/system',
+      '/procs/tun',
+    ]);
+    await t.pumpWidget(const SizedBox());
+  }, skip: !Platform.isWindows);
+
+  testWidgets('Copies live endpoints and suppresses a stale LAN address', (
+    t,
+  ) async {
+    final g = DashboardEngine()..port = 24444;
+    final clipboard = <String>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        clipboard.add(call.arguments['text'] as String);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await start(t, g, const Size(1256, 820));
+    final local = find.byTooltip('复制本机代理地址');
+    final lan = find.byTooltip('复制局域网代理地址');
+    expect(lan, findsNothing);
+    await tap(t, local);
+    g.lan = true;
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    await tap(t, lan);
+    expect(clipboard, ['127.0.0.1:24444', '192.168.100.150:24444']);
+    g.stale = true;
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    expect(lan, findsNothing);
+    g.port = 0;
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    expect(local, findsNothing);
+    expect(find.text('sample.test'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
   for (final size in [
     const Size(1280, 840),
     const Size(1024, 740),
@@ -128,6 +217,13 @@ void main() {
       expect(find.text('sample.test'), findsOneWidget);
       expect(find.textContaining('secret'), findsNothing);
       expect(find.text('已隐藏敏感名称'), findsOneWidget);
+      await tap(t, find.text('sample.test'));
+      expect(find.text('连接详情'), findsOneWidget);
+      for (final detail in ['TUN', 'UDP', 'demo.exe']) {
+        expect(find.text(detail, findRichText: true), findsWidgets);
+      }
+      expect(find.textContaining('secret', findRichText: true), findsNothing);
+      await tap(t, find.text('关闭'));
       expect(g.calls, isEmpty);
       expect(t.takeException(), isNull);
       await tap(t, find.text('全局'));

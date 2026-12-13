@@ -110,62 +110,91 @@ func (e *Engine) setPort(p int) error {
 	return nil
 }
 
-// Entry changes are serialized by Engine.mu, including legacy API clients.
-func (e *Engine) switchEntry(next string) error {
-	if e.resident.recovery {
-		if next != "manual" {
-			return errors.New("请先恢复 Windows 系统代理，再切换入口")
-		}
-		return e.setSystem(false)
-	}
-	current := "manual"
-	if e.platform.system {
-		current = "system"
-	}
-	if e.tunActive() {
-		current = "tun"
-	}
-	if next != "manual" && next != "system" && next != "tun" {
-		return errors.New("无效的网络入口")
-	}
-	if next == current {
-		return nil
-	}
-	if next != "manual" && e.listener == nil {
-		return errors.New("请先启动代理")
-	}
-	if next == "tun" {
-		if e.managingService {
-			return errors.New("正在管理 TUN 服务，请稍后再切换")
-		}
-		if err := checkTunAccess(); err != nil {
-			return err
-		}
-	}
-	return transitionEntry(current, next, e.setSystem, func(on bool) error {
-		if on && e.resident.recovery {
-			return errors.New("系统代理恢复尚未完成，已暂停启用 TUN")
-		}
-		return e.setTun(on)
-	})
+// Keep the three existing persisted values readable on upgrade. The mixed
+// listener and its LAN binding are independent of both takeover switches.
+type entryState struct{ system, tun bool }
+
+func (e *Engine) activeEntry() entryState {
+	return entryState{system: e.platform.system, tun: e.tunActive()}
 }
 
-func transitionEntry(current, next string, system, tun func(bool) error) error {
-	change := func(name string, on bool) error {
-		switch name {
-		case "system":
-			return system(on)
-		case "tun":
-			return tun(on)
+func (s entryState) mode() string {
+	switch {
+	case s.system && s.tun:
+		return "both"
+	case s.system:
+		return "system"
+	case s.tun:
+		return "tun"
+	default:
+		return "manual"
+	}
+}
+
+func parseEntry(mode string) (entryState, bool) {
+	s := entryState{system: mode == "system" || mode == "both", tun: mode == "tun" || mode == "both"}
+	return s, mode == "manual" || s.system || s.tun
+}
+
+// Engine.mu covers the read and the write. Never derive the other switch
+// from a possibly stale UI snapshot.
+func (e *Engine) setEntryEnabled(name string, on bool) error {
+	if on {
+		if e.resident.recovery {
+			return errors.New("请先恢复 Windows 系统代理，再开启网络入口")
 		}
+		if e.listener == nil {
+			return errors.New("请先启动代理")
+		}
+	}
+	switch name {
+	case "system":
+		return e.setSystem(on)
+	case "tun":
+		if on && e.managingService {
+			return errors.New("正在管理 TUN 服务，请稍后再切换")
+		}
+		return e.setTun(on)
+	default:
+		return errors.New("无效的网络入口")
+	}
+}
+
+// /entry sets an exact combination for the manual reset and older clients.
+// Add the requested entry before releasing a working one. A failed addition
+// must not disconnect the existing entry or touch its restoration journal.
+func (e *Engine) switchEntry(next string) error {
+	want, ok := parseEntry(next)
+	if !ok {
+		return errors.New("无效的网络入口")
+	}
+	return transitionEntry(e.activeEntry(), want, e.setEntryEnabled)
+}
+
+func transitionEntry(current, want entryState, set func(string, bool) error) error {
+	if !want.system && !want.tun {
+		// Also recover an interrupted proxy journal with no live system flag.
+		return errors.Join(set("system", false), set("tun", false))
+	}
+	if current == want {
 		return nil
 	}
-	if err := change(current, false); err != nil {
+	if current.system == want.system {
+		return set("tun", want.tun)
+	}
+	if current.tun == want.tun {
+		return set("system", want.system)
+	}
+	first, second, enableSecond := "system", "tun", want.tun
+	if !want.system {
+		first, second, enableSecond = "tun", "system", false
+	}
+	if err := set(first, true); err != nil {
 		return err
 	}
-	if err := change(next, true); err != nil {
-		if restore := change(current, true); restore != nil {
-			return fmt.Errorf("切换失败 %v，恢复原入口失败 %w", err, restore)
+	if err := set(second, enableSecond); err != nil {
+		if restore := set(first, false); restore != nil {
+			return fmt.Errorf("切换失败 %v，撤销新入口失败 %w", err, restore)
 		}
 		return err
 	}

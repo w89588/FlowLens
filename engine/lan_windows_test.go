@@ -97,14 +97,14 @@ func TestDashboardLocalPreferences(t *testing.T) {
 }
 
 func TestLANHandoffPreservesEntry(t *testing.T) {
-	for _, entry := range []string{"system", "tun", "manual"} {
+	for _, entry := range []string{"system", "tun", "both", "manual"} {
 		for _, stage := range []string{"ok", "tcp", "udp", "disk", "init"} {
 			t.Run(entry+"/"+stage, func(t *testing.T) {
 				e, system, _ := fakeWindowsEngine(t)
-				if entry == "system" {
+				if entry == "system" || entry == "both" {
 					e.platform.system = true
 				}
-				if entry == "tun" {
+				if entry == "tun" || entry == "both" {
 					e.platform.tun = &sing_tun.Listener{}
 				}
 				tun := e.platform.tun
@@ -155,7 +155,7 @@ func TestLANHandoffPreservesEntry(t *testing.T) {
 						t.Fatalf("failed to return to loopback: %v", err)
 					}
 				}
-				if e.platform.system != (entry == "system") || len(system.writes) != 0 || e.platform.tun != tun || e.capture.Load() != scope || !e.https.Enabled || e.dashboard.started != since || e.proxyPort.Load() != 17891 || e.addr != "127.0.0.1:30000" || e.apiPort.Load() != 30000 {
+				if e.activeEntry().mode() != entry || len(system.writes) != 0 || e.platform.tun != tun || e.capture.Load() != scope || !e.https.Enabled || e.dashboard.started != since || e.proxyPort.Load() != 17891 || e.addr != "127.0.0.1:30000" || e.apiPort.Load() != 30000 {
 					t.Fatal("listener update changed an independent subsystem")
 				}
 			})

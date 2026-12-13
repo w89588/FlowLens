@@ -15,28 +15,37 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-func TestExclusiveEntry(t *testing.T) {
+func TestEntryTransitions(t *testing.T) {
 	for _, tc := range []struct{ before, next, fail, expect string }{
 		{"manual", "system", "", "system:true"},
-		{"system", "tun", "", "system:false tun:true"},
-		{"tun", "system", "", "tun:false system:true"},
-		{"system", "tun", "tun:true", "system:false tun:true system:true"},
-		{"tun", "system", "system:true", "tun:false system:true tun:true"},
-		{"system", "tun", "system:false", "system:false"},
-		{"tun", "manual", "", "tun:false"},
+		{"manual", "both", "", "system:true tun:true"},
+		{"system", "both", "", "tun:true"},
+		{"tun", "both", "", "system:true"},
+		{"both", "both", "", ""},
+		{"both", "tun", "", "system:false"},
+		{"both", "system", "", "tun:false"},
+		{"both", "manual", "", "system:false tun:false"},
+		{"both", "manual", "system:false", "system:false tun:false"},
+		{"system", "both", "tun:true", "tun:true"},
+		{"tun", "both", "system:true", "system:true"},
+		{"system", "tun", "", "tun:true system:false"},
+		{"tun", "system", "", "system:true tun:false"},
+		{"manual", "both", "tun:true", "system:true tun:true system:false"},
+		{"system", "tun", "system:false", "tun:true system:false tun:false"},
+		{"tun", "system", "tun:false", "system:true tun:false system:false"},
 	} {
 		var calls []string
-		action := func(name string) func(bool) error {
-			return func(on bool) error {
-				call := fmt.Sprintf("%s:%t", name, on)
-				calls = append(calls, call)
-				if tc.fail == call {
-					return errors.New("failed")
-				}
-				return nil
+		action := func(name string, on bool) error {
+			call := fmt.Sprintf("%s:%t", name, on)
+			calls = append(calls, call)
+			if tc.fail == call {
+				return errors.New("failed")
 			}
+			return nil
 		}
-		err := transitionEntry(tc.before, tc.next, action("system"), action("tun"))
+		from, _ := parseEntry(tc.before)
+		to, _ := parseEntry(tc.next)
+		err := transitionEntry(from, to, action)
 		if (err != nil) != (tc.fail != "") || strings.Join(calls, " ") != tc.expect {
 			t.Errorf("%+v: %v %v", tc, calls, err)
 		}
@@ -63,7 +72,7 @@ func TestGeoRecovery(t *testing.T) {
 }
 
 func testPreferences(t *testing.T, e *Engine, request func(string, string, string, int) string) {
-	for _, path := range []string{"/procs/filters", "/procs/port", "/procs/config", "/procs/startup", "/procs/entry"} {
+	for _, path := range []string{"/procs/filters", "/procs/port", "/procs/config", "/procs/startup", "/procs/entry", "/procs/system", "/procs/tun"} {
 		request("POST", path, "{}", 401)
 		w := httptest.NewRecorder()
 		e.dispatch(w, httptest.NewRequest("POST", path, strings.NewReader("{}")), true)
@@ -89,6 +98,10 @@ func testPreferences(t *testing.T, e *Engine, request func(string, string, strin
 	}
 	request("POST", "/procs/entry", `{"mode":"tun"}`, 400)
 	request("POST", "/procs/entry", `{"mode":"system"}`, 400)
+	request("POST", "/procs/entry", `{"mode":"both"}`, 400)
+	request("POST", "/procs/entry", `{"mode":"unknown"}`, 400)
+	request("POST", "/procs/system", `{"enabled":true}`, 400)
+	request("POST", "/procs/tun", `{"enabled":true}`, 400)
 	for _, mode := range []bool{true, false} {
 		yaml := fmt.Sprintf(`mode: rule
 geodata-mode: %t
