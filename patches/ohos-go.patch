@@ -1,0 +1,126 @@
+--- a/src/cmd/internal/obj/x86/asm6.go
++++ b/src/cmd/internal/obj/x86/asm6.go
+@@ -5160,16 +5160,32 @@
+ 						// and a R_TLS_IE reloc. This all assumes the only tls variable we access
+ 						// is g, which we can't check here, but will when we assemble the second
+ 						// instruction.
+-						ab.rexflag = Pw | (regrex[p.To.Reg] & Rxr)
+-
+-						ab.Put2(0x8B, byte(0x05|(reg[p.To.Reg]<<3)))
++						// HarmonyOS emulator: the TLSDESC call returns the offset
++						// in AX. Exchange it with the destination to preserve AX
++						// across the resolver, including in register ABI wrappers.
++						dst := byte(p.To.Reg - REG_AX)
++						// R_PCREL is relative to the end of the entire
++						// instruction sequence, the CALL precedes the swap.
++						var tail int64
++						if dst != 0 {
++							tail = 2
++						}
++						swap := func() {
++							if dst != 0 {
++								ab.Put2(0x48 | dst>>3, 0x90 | dst&7)
++							}
++						}
++						swap()
++						ab.Put2(0xff, 0x15) // CALL *flowlensTLS(SB)
+ 						cursym.AddRel(ctxt, obj.Reloc{
+-							Type: objabi.R_TLS_IE,
++							Type: objabi.R_PCREL,
++							Sym:  ctxt.Lookup("flowlensTLS"),
+ 							Off:  int32(p.Pc + int64(ab.Len())),
+ 							Siz:  4,
+-							Add:  -4,
++							Add:  tail,
+ 						})
+ 						ab.PutInt32(0)
++						swap()
+ 
+ 					case objabi.Hplan9:
+ 						pp.From = obj.Addr{}
+--- a/src/runtime/cgo/callbacks.go
++++ b/src/runtime/cgo/callbacks.go
+@@ -125,3 +125,9 @@
+ 
+ //go:cgo_export_static _cgo_topofstack
+ //go:cgo_export_dynamic _cgo_topofstack
++
++//go:cgo_import_static flowlens_tls
++//go:linkname flowlens_tls flowlens_tls
++//go:linkname flowlensTLS flowlensTLS
++var flowlens_tls byte
++var flowlensTLS = &flowlens_tls
+--- a/src/runtime/runtime1.go
++++ b/src/runtime/runtime1.go
+@@ -66,7 +66,13 @@
+ 	return *(**byte)(add(unsafe.Pointer(argv), uintptr(i)*goarch.PtrSize))
+ }
+ 
++// HAP libraries have no process argv, envp or auxiliary vector in their
++// ELF constructor. Supply empty terminators for the normal auxv fallback.
++var hapName = [...]byte{'f','l','o','w','l','e','n','s',0}
++var hapArgv = [5]*byte{&hapName[0]}
++
+ func args(c int32, v **byte) {
++	c, v = 1, &hapArgv[0]
+ 	argc = c
+ 	argv = v
+ 	sysargs(c, v)
+--- a/src/runtime/tls_arm64.s
++++ b/src/runtime/tls_arm64.s
+@@ -8,7 +8,7 @@
+ #include "textflag.h"
+ #include "tls_arm64.h"
+ 
+-TEXT runtime·load_g(SB),NOSPLIT,$0
++TEXT runtime·load_g(SB),NOSPLIT|NOFRAME,$0
+ #ifndef GOOS_darwin
+ #ifndef GOOS_openbsd
+ #ifndef GOOS_windows
+@@ -18,18 +18,19 @@
+ #endif
+ #endif
+ 
+-	MRS_TPIDR_R0
+-#ifdef TLS_darwin
+-	// Darwin sometimes returns unaligned pointers
+-	AND	$0xfffffffffffffff8, R0
+-#endif
+-	MOVD	runtime·tls_g(SB), R27
++	// Preserve LR across the dynamic lookup. R0 is the returned
++	// offset, R27 is the thread pointer and assembler scratch.
++	MOVD.W	R30, -16(RSP)
++	MOVD	flowlensTLS(SB), R27
++	BL	(R27)
++	MOVD.P	16(RSP), R30
++	MRS	TPIDR_EL0, R27
+ 	MOVD	(R0)(R27), g
+ 
+ nocgo:
+ 	RET
+ 
+-TEXT runtime·save_g(SB),NOSPLIT,$0
++TEXT runtime·save_g(SB),NOSPLIT|NOFRAME,$0
+ #ifndef GOOS_darwin
+ #ifndef GOOS_openbsd
+ #ifndef GOOS_windows
+@@ -39,12 +40,13 @@
+ #endif
+ #endif
+ 
+-	MRS_TPIDR_R0
+-#ifdef TLS_darwin
+-	// Darwin sometimes returns unaligned pointers
+-	AND	$0xfffffffffffffff8, R0
+-#endif
+-	MOVD	runtime·tls_g(SB), R27
++	// Preserve LR across the dynamic lookup. R0 is the returned
++	// offset, R27 is the thread pointer and assembler scratch.
++	MOVD.W	R30, -16(RSP)
++	MOVD	flowlensTLS(SB), R27
++	BL	(R27)
++	MOVD.P	16(RSP), R30
++	MRS	TPIDR_EL0, R27
+ 	MOVD	g, (R0)(R27)
+ 
+ nocgo:

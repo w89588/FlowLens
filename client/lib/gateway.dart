@@ -61,6 +61,9 @@ class Gateway {
   final Process? worker;
   late final HttpClient client;
   bool get remote => pin.isNotEmpty;
+  bool get supportsMcp => Platform.isWindows && !remote;
+  bool get manualUpdates => Platform.isLinux;
+  static bool get desktop => Platform.isWindows || Platform.isLinux;
   static const platform = MethodChannel('dev.procs/core');
   static Future<Gateway> start({
     Directory? executableDir,
@@ -68,13 +71,17 @@ class Gateway {
   }) async {
     Process? worker;
     String info;
-    if (Platform.isWindows) {
+    if (desktop) {
       final exe = executableDir ?? File(Platform.resolvedExecutable).parent;
-      final runtime = executableDir == null
+      final runtime = Platform.isWindows && executableDir == null
           ? await platform.invokeMethod<String>('runtimeDirectory')
           : null;
       final directory = runtime ?? exe.path;
-      final core = File('$directory\\procs-core.exe');
+      final core = File(
+        Platform.isLinux
+            ? '$directory/procs-core'
+            : '$directory\\procs-core.exe',
+      );
       if (!await core.exists()) {
         throw Exception('未找到 FlowLens 内核，请重新运行安装程序或完整解压便携包。');
       }
@@ -84,7 +91,10 @@ class Gateway {
         workingDirectory: directory,
         environment: isolatedHome == null
             ? null
-            : {'APPDATA': isolatedHome.path},
+            : {
+                (Platform.isLinux ? 'XDG_CONFIG_HOME' : 'APPDATA'):
+                    isolatedHome.path,
+              },
       );
       final ready = Completer<String>();
       final errors = StringBuffer();
@@ -265,7 +275,7 @@ class Gateway {
     const limit = 2 * 1024 * 1024;
     const tooLarge = '单个 PEM 文件不能超过 2 MiB。';
     final Uint8List? data;
-    if (Platform.isWindows) {
+    if (desktop) {
       final path = await platform.invokeMethod<String>('openPem');
       if (path == null) return null;
       final file = File(path);
@@ -314,7 +324,7 @@ class Gateway {
   Future<Json?> importArchive() async {
     if (remote) throw StateError('请在本机导入');
     final Uint8List? data;
-    if (Platform.isWindows) {
+    if (desktop) {
       final path = await platform.invokeMethod<String>('openArchive');
       if (path == null) return null;
       final file = File(path);
@@ -353,7 +363,7 @@ class Gateway {
     return saveDownload(name, out);
   }
 
-  // There is deliberately no path argument. Windows supplies only the
+  // There is deliberately no path argument. Desktop hosts supply only the
   // interactive picker's result and Android supplies one granted document.
   Future<ProfileDocument?> pickProfile() async {
     if (remote || !base.isScheme('http') || base.host != '127.0.0.1') {
@@ -368,7 +378,7 @@ class Gateway {
         // Android's method codec may expose read-only platform memory.
         // Never modify or retain that buffer, even on a decoding failure.
         return ProfileDocument.decode(selected['name'], selected['bytes']);
-      } else if (Platform.isWindows && selected is String) {
+      } else if (desktop && selected is String) {
         final name = selected.split(RegExp(r'[/\\]')).last;
         ProfileDocument._format(name);
         final file = await File(selected).open();
@@ -428,6 +438,13 @@ class Gateway {
         'name': name,
         'data': out,
       }))!;
+    }
+    if (Platform.isLinux) {
+      final path = await platform.invokeMethod<String>('saveDownload', name);
+      if (path == null) throw const FileSystemException('已取消保存');
+      final file = await File(path).create(exclusive: true);
+      await file.writeAsBytes(out, flush: true);
+      return file.path;
     }
     final dir = Directory('${Platform.environment["USERPROFILE"]}\\Downloads');
     await dir.create(recursive: true);

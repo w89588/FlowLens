@@ -4,7 +4,7 @@
 
 <h1 align="center">FlowLens</h1>
 
-<p align="center">Open source proxy routing and network debugging for Windows and Android</p>
+<p align="center">Open source proxy routing and network debugging for Windows, Linux, Android and HarmonyOS</p>
 
 <p align="center">
   <a href="README.md">简体中文</a> · <strong>English</strong>
@@ -59,9 +59,20 @@ Open **Assets** on the [latest GitHub release](https://github.com/w89588/FlowLen
 | Windows x64 installer | `-windows-x64-setup.exe` | Run the installer. The optional system service lets you start TUN as a standard user. |
 | Windows x64 portable | `-windows-x64.zip` | Extract the entire archive and run `FlowLens.exe` alongside the bundled engine and libraries. TUN requires administrator privileges. |
 | Android 10+ · arm64 | `-android-arm64-test.apk` | Install the APK. Approve the system VPN prompt the first time you enable TUN. |
+| Linux x64 desktop | `-linux-x64.tar.gz` | Extract the full archive and run `./flowlens` on a GTK 3 desktop. |
+| HarmonyOS 5.0+ · arm64 | `-harmonyos-arm64-unsigned.hap` | Sign with a debug certificate and profile for the bundle and target device before installation. |
+| HarmonyOS · x64 emulator | `-harmonyos-x64-emulator.hap` | Install the unsigned debug HAP on an x86_64 DevEco Studio emulator. |
 | Source | `-source.zip` | Includes the project source, upstream revision pins, patches and build scripts. |
 
 Windows binaries are unsigned. The Android test build uses a development key. Verify downloads against `SHA256SUMS.txt` from the same release. Export an encrypted backup before upgrading. On Windows, turn off TUN and exit the previous version first. If you're upgrading from Procs, download FlowLens manually once.
+
+### First run on Linux and HarmonyOS
+
+Start the local proxy and set your test application's HTTP or SOCKS5 proxy to `127.0.0.1:17891`. Use the port shown on the dashboard. Remove the proxy setting from the test app before stopping FlowLens.
+
+- **Linux** requires GTK 3, OpenGL and Chinese fonts. Use an Ubuntu 22.04 or newer x64 desktop. The profile library, policy groups, connections, separate capture window and HAR import/export are available. Export the public CA and configure trust manually in the test client for HTTPS debugging. TUN requires `/dev/net/tun` and `CAP_NET_ADMIN` for the engine. There is no automatic elevation, system proxy control, login startup, network scene switching or MCP. Extract updates to a new directory.
+- **HarmonyOS developer preview** supports a foreground local proxy, profiles and policy groups. Under 配置 → 新增配置, load the direct example, paste Mihomo YAML/JSON or enter an HTTPS subscription. Save, then tap 应用 to activate. Capture is limited to HTTP requests for confirmed targets. HTTPS stays encrypted. System VPN, device pairing, MCP and persistent background execution are unavailable. See [Huawei debug signing](https://developer.huawei.com/consumer/cn/doc/app/agc-help-debug-overview-0000001955332054/).
+- **Storage** uses `$XDG_CONFIG_HOME/Procs` on Linux (default `~/.config/Procs`) and the application sandbox on HarmonyOS. The encryption key `settings.key` lives in that private directory. Access depends on OS account or app isolation. Keep the entire directory private.
 
 ## Getting started
 
@@ -100,7 +111,7 @@ The service exposes 16 read-only tools by default. Enable additional capabilitie
 
 ### Build from source
 
-On Windows x64, install PowerShell 7, Git, Go 1.27.3 and Flutter 3.50.1. Desktop builds require the Visual Studio 2022 Desktop development with C++ workload and CMake. Install Inno Setup 6.5+ to build the installer. Android builds require JDK 17, the Android SDK and the NDK. See the [contributing guide](CONTRIBUTING.md#english) for exact versions.
+On Windows x64, install PowerShell 7, Git, Go 1.27.3 and Flutter 3.50.1. Windows desktop builds require the Visual Studio 2022 Desktop development with C++ workload and CMake. Install Inno Setup 6.5+ to build the installer. Android builds require JDK 17, the Android SDK and the NDK. See the [contributing guide](CONTRIBUTING.md#english) for exact versions.
 
 ```powershell
 git clone https://github.com/w89588/FlowLens.git
@@ -110,7 +121,9 @@ pwsh -NoProfile -File scripts/build.ps1 -Target windows
 pwsh -NoProfile -File scripts/build.ps1 -Target android
 ```
 
-The first build fetches pinned dependencies, applies patches and runs tests. Outputs go to `dist/`. The Flutter UI lives in `client/` and the Go engine in `engine/`. Windows runs the engine as a separate process built from `cmd/procs/`. Android embeds it through `mobile/`.
+On Linux x64 run `bash scripts/build-linux.sh`. On Windows x64 install DevEco Studio 6.1.1 and run `pwsh -NoProfile -File scripts/build-harmony.ps1 -DevEco "D:\DevEco Studio"` with your installation path. The ArkUI project in `harmony/` connects to the Go engine through `cmd/flowlens-ohos/`. See the [build and testing guide](CONTRIBUTING.md).
+
+The first build fetches pinned dependencies and applies patches. Outputs go to `dist/`. The Flutter UI lives in `client/` and the Go engine in `engine/`. Windows and Linux run the engine as a separate process built from `cmd/procs/`. Android embeds it through `mobile/`.
 
 ## Collaborators
 

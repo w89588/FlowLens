@@ -5,7 +5,7 @@ const _mcpPath = '/procs/mcp';
 extension _McpSettings on _Desk {
   Future<void> openMcp({bool? enabled}) async {
     final g = local;
-    if (!Platform.isWindows || g == null || g.remote || remote || working) {
+    if (g == null || !g.supportsMcp || g.remote || remote || working) {
       return;
     }
     await perform(() async {
@@ -41,7 +41,7 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
   String get url => widget.gateway.base.resolve('/mcp').toString();
   bool get local {
     final g = widget.gateway;
-    return Platform.isWindows &&
+    return g.supportsMcp &&
         !g.remote &&
         g.base.isScheme('http') &&
         g.base.host == '127.0.0.1' &&

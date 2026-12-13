@@ -13,7 +13,7 @@ if (english) {
   document.documentElement.lang = "en";
   document.title = "FlowLens · Proxy routing and network debugging";
   document.querySelector('meta[name="description"]').content =
-    "Trace connections, inspect requests and track bandwidth with FlowLens, an open source proxy and network debugger for Windows and Android.";
+    "Trace connections, inspect requests and track bandwidth with FlowLens, an open source proxy and network debugger for Windows, Linux, Android and HarmonyOS.";
   language.lang = "zh-CN";
   language.querySelector("span").textContent = "简体中文";
   for (const el of document.querySelectorAll("[data-en]")) el.textContent = el.dataset.en;

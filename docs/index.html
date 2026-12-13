@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>流镜 FlowLens · 代理分流与网络调试</title>
-  <meta name="description" content="流镜 FlowLens 是面向 Windows 和 Android 的开源代理分流与网络调试工具。查看应用连接、命中规则与出口，按需调试 HTTP 和 HTTPS 请求。">
+  <meta name="description" content="流镜 FlowLens 是面向 Windows、Linux、Android 和 HarmonyOS 的开源代理分流与网络调试工具。查看应用连接、命中规则与出口，按需调试 HTTP 和 HTTPS 请求。">
   <meta name="theme-color" content="#f7fcfb">
   <meta property="og:title" content="流镜 FlowLens · 代理分流与网络调试">
-  <meta property="og:description" content="在 Windows 和 Android 上查看连接路径、统计流量，调试自己的应用。">
+  <meta property="og:description" content="在 Windows、Linux、Android 和 HarmonyOS 上查看连接路径、统计流量，调试自己的应用。">
   <meta property="og:type" content="website">
   <meta property="og:image" content="https://w89588.github.io/FlowLens/images/dashboard.png">
   <link rel="icon" type="image/png" href="images/logo.png">
@@ -24,6 +24,8 @@
     <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 1 1 1h14q1 0 1-1v-4"/></symbol>
     <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
     <symbol id="github" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 .6a11.7 11.7 0 0 0-3.7 22.8c.6.1.8-.25.8-.56v-2.2c-3.25.7-3.94-1.38-3.94-1.38-.53-1.36-1.3-1.72-1.3-1.72-1.07-.73.08-.72.08-.72 1.18.09 1.8 1.22 1.8 1.22 1.05 1.8 2.76 1.28 3.42.98.1-.76.41-1.28.75-1.57-2.6-.3-5.33-1.3-5.33-5.78a4.5 4.5 0 0 1 1.2-3.14c-.12-.3-.52-1.5.12-3.1 0 0 .98-.32 3.22 1.2a11.3 11.3 0 0 1 5.86 0c2.23-1.52 3.21-1.2 3.21-1.2.64 1.6.24 2.8.12 3.1a4.5 4.5 0 0 1 1.2 3.14c0 4.49-2.74 5.48-5.35 5.77.42.36.8 1.08.8 2.19v3.21c0 .32.2.68.81.56A11.7 11.7 0 0 0 12 .6Z"/></symbol>
+    <symbol id="desktop" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M6 8l2 2-2 2m5 0h5"/></symbol>
+    <symbol id="phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 5h4M11 19h2"/></symbol>
     <symbol id="windows" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M2 4.3 10.3 3v8.2H2zm9.8-1.5L22 1.3v9.9H11.8zM2 12.7h8.3V21L2 19.7zm9.8 0H22v10.1l-10.2-1.6z"/></symbol>
     <symbol id="android" viewBox="0 0 24 24"><path d="m5 4 2.6 4m11.4-4-2.6 4"/><path stroke="none" fill="currentColor" fill-rule="evenodd" d="M.4 18.5a11.6 11.6 0 0 1 23.2 0ZM6.7 15a1.13 1.13 0 1 0 0-2.26 1.13 1.13 0 1 0 0 2.26Zm10.6 0a1.13 1.13 0 1 0 0-2.26 1.13 1.13 0 1 0 0 2.26Z"/></symbol>
     <symbol id="trace" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
@@ -77,6 +79,8 @@
           <div class="platforms">
             <span><svg aria-hidden="true"><use href="#windows"/></svg>Windows x64</span>
             <span><svg aria-hidden="true"><use href="#android"/></svg>Android arm64</span>
+            <span><svg aria-hidden="true"><use href="#desktop"/></svg>Linux x64</span>
+            <span><svg aria-hidden="true"><use href="#phone"/></svg>HarmonyOS</span>
             <a href="https://github.com/w89588/FlowLens/blob/master/LICENSE">GPLv3</a>
           </div>
         </div>
@@ -217,9 +221,27 @@
           <p data-en="For 64-bit ARM devices running Android 10 or later. Run independently or pair with a PC.">支持 Android 10 及以上的 ARM64 设备，可独立运行或与电脑配对。</p>
           <span>arm64 · APK <small></small><svg aria-hidden="true"><use href="#down"/></svg></span>
         </a>
+        <a data-asset="linux-x64.tar.gz" href="https://github.com/w89588/FlowLens/releases/latest">
+          <svg aria-hidden="true"><use href="#desktop"/></svg>
+          <h3 data-en="Linux desktop">Linux 桌面版</h3>
+          <p data-en="Extract the archive on a GTK 3 desktop and run ./flowlens. Set the proxy in your test app.">在 GTK 3 桌面完整解压，运行 ./flowlens，在测试应用中设置代理。</p>
+          <span>x64 · TAR.GZ <small></small><svg aria-hidden="true"><use href="#down"/></svg></span>
+        </a>
+        <a data-asset="harmonyos-arm64-unsigned.hap" href="https://github.com/w89588/FlowLens/releases/latest">
+          <svg aria-hidden="true"><use href="#phone"/></svg>
+          <h3 data-en="HarmonyOS preview">HarmonyOS 真机预览</h3>
+          <p data-en="Unsigned debug build for HarmonyOS 5.0+. Sign for the target device first. Foreground local proxy only.">适用于 HarmonyOS 5.0 及以上。真机安装前须自行调试签名，支持前台本机代理。</p>
+          <span>arm64 · HAP <small></small><svg aria-hidden="true"><use href="#down"/></svg></span>
+        </a>
+        <a data-asset="harmonyos-x64-emulator.hap" href="https://github.com/w89588/FlowLens/releases/latest">
+          <svg aria-hidden="true"><use href="#desktop"/></svg>
+          <h3 data-en="HarmonyOS emulator">HarmonyOS 模拟器</h3>
+          <p data-en="Use an x86_64 DevEco Studio emulator to try profiles, routing and scoped HTTP capture.">在 DevEco Studio 的 x86_64 模拟器上体验配置切换、分流和指定 HTTP 抓包。</p>
+          <span>x64 · HAP <small></small><svg aria-hidden="true"><use href="#down"/></svg></span>
+        </a>
       </div>
       <div class="notes">
-        <p><span data-en="Windows builds are unsigned. The Android APK uses a development key. Verify downloads against">Windows 版本未签名，Android 使用开发签名。下载后请核对</span>
+        <p><span data-en="Windows and HarmonyOS builds are unsigned. The Android APK uses a development key. Verify downloads against">Windows 和 HarmonyOS 版本未签名，Android 使用开发签名。下载后请核对</span>
           <a data-asset="SHA256SUMS.txt" href="https://github.com/w89588/FlowLens/releases/latest">SHA256SUMS.txt</a>
         </p>
         <p class="fallback"><a href="https://github.com/w89588/FlowLens/releases/latest" data-en="Choose your file under Assets on GitHub Releases.">请在 GitHub 发布页的 Assets 中选择对应文件。</a></p>

@@ -1,3 +1,5 @@
+//go:build android || linux
+
 package engine
 
 import "net/http"

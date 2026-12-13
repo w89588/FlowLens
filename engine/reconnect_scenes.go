@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"time"
 )
@@ -216,7 +217,8 @@ func (e *Engine) sceneView() map[string]any {
 		items = append(items, map[string]any{"id": b.ID, "name": name, "profile": b.Profile, "kind": b.Kind, "manual": b.Manual, "missing": x == nil})
 	}
 	return map[string]any{
-		"enabled": s.prefs.Enabled, "version": s.version, "network": s.network, "kind": s.kind,
+		"supported": runtime.GOOS != "linux",
+		"enabled":   s.prefs.Enabled, "version": s.version, "network": s.network, "kind": s.kind,
 		"revision": e.library.Revision, "active": e.library.Active, "profiles": entries,
 		"items": items, "current": current, "damaged": s.damaged, "manual": s.manual,
 		"pending": s.pending != nil, "message": s.message,

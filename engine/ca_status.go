@@ -12,6 +12,7 @@ import (
 // DER contains the public root only. The Android UI passes it to the native
 // certificate store check, which runs under the device user's Android profile.
 type caReport struct {
+	Manual    bool      `json:"manual,omitempty"`
 	Android   bool      `json:"android,omitempty"`
 	Name      string    `json:"name"`
 	SHA256    string    `json:"sha256"`

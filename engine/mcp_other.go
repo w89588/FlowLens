@@ -1,8 +1,10 @@
+//go:build android || linux
+
 package engine
 
 import "net/http"
 
-// Android does not link the server, publish capabilities or claim any routes.
+// Non-Windows clients do not link the server, publish capabilities or claim any routes.
 type mcpState struct{}
 
 func (*Engine) closeMCP()                                         {}

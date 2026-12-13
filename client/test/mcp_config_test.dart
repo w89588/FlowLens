@@ -16,6 +16,8 @@ class _Engine extends Gateway {
     : super(Uri.parse(_origin), 'f' * 64, pin: remote ? 'paired' : '');
 
   final bool hasMcp;
+  @override
+  bool get supportsMcp => hasMcp && !remote;
   final changes = <bool>[];
   final permissions = <String>[];
   int revision = 1;

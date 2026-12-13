@@ -5,6 +5,10 @@
 *.dart text eol=lf
 *.kt text eol=lf
 *.ps1 text eol=lf
+*.sh text eol=lf
+*.ets text eol=lf
+*.S text eol=lf
+*.json5 text eol=lf
 *.bat text eol=crlf
 *.ico binary
 *.png binary

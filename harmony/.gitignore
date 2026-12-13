@@ -1,0 +1,14 @@
+/.hvigor/
+/.idea/
+/build/
+**/oh_modules/
+**/.cxx/
+**/build/
+**/.preview/
+**/.cache/
+/entry/libs/
+**/*.hap
+**/*.app
+**/*.p7b
+**/*.cer
+/entry/src/main/resources/rawfile/

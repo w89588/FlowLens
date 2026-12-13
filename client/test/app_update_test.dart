@@ -5,6 +5,9 @@ import 'package:procs/gateway.dart';
 import 'package:procs/main.dart';
 
 class _UpdateMock extends Gateway {
+  @override
+  bool get manualUpdates => false;
+
   _UpdateMock({bool paired = false})
     : super(
         Uri.parse('http://127.0.0.1:1'),

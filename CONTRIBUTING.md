@@ -10,11 +10,13 @@
 
 ## 准备环境
 
-建议从自己的 Fork 创建分支。在 Windows x64 上使用 PowerShell 7，从仓库根目录运行[构建命令](README.md#从源码构建)。构建脚本自动检查版本、准备上游代码并执行测试。Windows 打包集成测试会启动独立内核，请先退出正在运行的 FlowLens，避免单实例冲突。
+建议从自己的 Fork 创建分支。从仓库根目录运行[构建命令](README.md#从源码构建)。发布前同步 `client/pubspec.yaml`、`engine/version.go` 和 `harmony/AppScope/app.json5` 的应用版本和构建号。Windows 打包集成测试会启动独立内核，请先退出正在运行的 FlowLens，避免单实例冲突。
 
 | 目标 | 工具 |
 | --- | --- |
-| 共用 | Git、Go 1.27.3、Flutter 3.50.1 |
+| 共用 | Git、Go 1.27.3、PowerShell 7。Windows、Linux 和 Android 还需要 Flutter 3.50.1 |
+| Linux x64 | Ubuntu 22.04、clang、CMake、Ninja、pkg-config、libgtk-3-dev、libstdc++-12-dev、OpenGL 和中文字体 |
+| HarmonyOS arm64 / x86_64 | Windows x64 上的 DevEco Studio 6.1.1，内含 API 24 SDK、JBR、Node、ohpm、hvigor 和原生编译器 |
 | Windows x64 | Visual Studio 2022「使用 C++ 的桌面开发」、CMake。制作安装程序需 Inno Setup 6.5+ |
 | Android arm64 | JDK 17、Android SDK Platform 36 和 37、Build Tools 36.0.0 和 37.0.0、NDK 28.2.13676358。设置 `JAVA_HOME` 和 `ANDROID_HOME` |
 
@@ -38,11 +40,13 @@ Use example domains and synthetic data. Keep subscription URLs, profile stores, 
 
 ### Development environment
 
-Create a branch in your fork. Run the [build commands](README_EN.md#build-from-source) from the repository root in PowerShell 7 on Windows x64. The build checks versions, prepares upstream code and runs tests. Exit any running copy of FlowLens before a Windows build so the integration test can start its own instance of the engine.
+Create a branch in your fork. Run the [build commands](README_EN.md#build-from-source) from the repository root. Keep the app version and build number in sync across Flutter, Go and the HarmonyOS app manifest. Exit any running copy of FlowLens before a Windows build so the integration test can start its own instance of the engine.
 
 | Target | Tools |
 | --- | --- |
-| Both | Git, Go 1.27.3 and Flutter 3.50.1 |
+| Common | Git, Go 1.27.3 and PowerShell 7. Flutter 3.50.1 is also required for Windows, Linux and Android. |
+| Linux x64 | Ubuntu 22.04, clang, CMake, Ninja, pkg-config, libgtk-3-dev, libstdc++-12-dev, OpenGL and Chinese fonts |
+| HarmonyOS arm64 / x86_64 | DevEco Studio 6.1.1 on Windows x64 with the API 24 SDK, JBR, Node, ohpm, hvigor and native compiler |
 | Windows x64 | Visual Studio 2022 with Desktop development with C++, CMake and, for the installer, Inno Setup 6.5+ |
 | Android arm64 | JDK 17, Android SDK Platforms 36 and 37, Build Tools 36.0.0 and 37.0.0, and NDK 28.2.13676358. Set `JAVA_HOME` and `ANDROID_HOME`. |
 
@@ -71,6 +75,26 @@ flutter analyze --no-pub
 flutter test --no-pub
 Pop-Location
 ```
+
+### Linux x64
+
+运行 `bash scripts/build-linux.sh`，脚本准备上游代码、检查 Go、执行 Flutter 测试、构建 GTK 桌面程序并验证打包内核。若单独构建内核，先在 Linux 执行配套的 Go 测试，再传入 `--core /absolute/path/to/procs-core`。解压 tar.gz，在普通用户会话启动主窗口和独立抓包窗口，关闭主窗口后检查内核是否退出。
+
+Run `bash scripts/build-linux.sh` to prepare the pinned dependencies, check Go, run the Flutter tests, build GTK and exercise the packaged engine. For a split build, run the corresponding Go tests on Linux first, then pass `--core /absolute/path/to/procs-core`. Extract the tarball, open the dashboard and separate capture window as a regular user, then exit and check that the worker terminates.
+
+### HarmonyOS
+
+```powershell
+pwsh -NoProfile -File scripts/build-harmony.ps1 -DevEco "D:\DevEco Studio"
+```
+
+脚本在 `.tools/` 内单独准备 Go 1.27.3 副本，应用 `patches/ohos-go.patch` 后编译动态库。构建使用独立缓存和 `build/hap-*` 工程，不修改系统 Go 或使用本地签名。可用 `-Abi x86_64` 或 `-Abi arm64-v8a` 单独构建。升级 Go 时需重新审查线程本地存储和运行时初始化补丁。
+
+在 API 24 的专用 x86_64 模拟器安装 `dist/` 中的模拟器 HAP。启动 `dev.procs.flowlens` 的 `EntryAbility`，新增并应用直连示例，重启后核对配置。启动本机代理，用自己的测试应用发送 HTTP 请求，核对最近连接。指定测试主机并确认抓包，再次发送请求，检查会话、关闭抓包并停止代理。ARM64 真机测试需单独签名，不将证书、Profile 或私钥提交到仓库。
+
+The script patches a separate Go 1.27.3 tree under `.tools/`, uses an isolated cache and creates unsigned HAPs in independent `build/hap-*` projects. Pass `-Abi x86_64` or `-Abi arm64-v8a` to build one ABI. Review the dynamic TLS and runtime initialization changes in `patches/ohos-go.patch` when upgrading Go.
+
+Install the emulator HAP on a dedicated API 24 x86_64 emulator. Launch `dev.procs.flowlens` / `EntryAbility`, apply the direct example and restart to verify persistence. Start the proxy, send a test request through it, verify recent connections and explicitly select your test host for capture. Repeat the request, inspect the session and stop capture and proxying. Sign separately for physical devices. Keep private keys, profiles and signing files out of Git.
 
 ### Android arm64
 

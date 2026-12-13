@@ -72,7 +72,9 @@ void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(
     FlowLensApp(
-      captureOnly: Platform.isWindows && args.firstOrNull == 'capture',
+      captureOnly:
+          Gateway.desktop &&
+          (args.firstOrNull == 'capture' || args.firstOrNull == '--capture'),
     ),
   );
 }
@@ -172,6 +174,14 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
   _UpdateSession? updates;
   Future<void> openUpdatePage() async {
     if (remote || local == null || widget.captureOnly) return;
+    if (local!.manualUpdates) {
+      try {
+        await Gateway.platform.invokeMethod<void>('openReleasePage');
+      } catch (_) {
+        notify('无法打开浏览器，请在 GitHub 的 w89588/FlowLens 发布页下载新版。');
+      }
+      return;
+    }
     if (updates?.gateway != local) {
       updates?.dispose();
       updates = _UpdateSession(local!, onError: notify);

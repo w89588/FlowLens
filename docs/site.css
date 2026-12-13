@@ -106,7 +106,7 @@ h1 em { color: var(--sea); font-style: normal; }
 .primary:hover { background: #16515a; color: white; transform: translateY(-2px); }
 .secondary { border: 1px solid #cddfdd; background: #ffffffab; }
 .secondary:hover { background: white; border-color: #68b7ac; }
-.platforms { margin-top: 21px; gap: 18px; font-size: 13px; font-weight: 500; color: #526b71; }
+.platforms { flex-wrap: wrap; margin-top: 21px; gap: 10px 18px; font-size: 13px; font-weight: 500; color: #526b71; }
 .platforms span { gap: 6px; }
 .platforms svg { width: 16px; height: 16px; }
 .platforms a { border-left: 1px solid #b7cecd; padding-left: 17px; line-height: 1.1; }

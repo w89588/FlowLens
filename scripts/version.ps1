@@ -15,12 +15,19 @@ function Get-ProcsVersion {
     if (!$current.Success -or $current.Groups[1].Value -ne $version) {
         throw "engine/version.go must agree with client/pubspec.yaml ($version)"
     }
+    $harmony = (Get-Content -LiteralPath (Join-Path $ProjectRoot 'harmony/AppScope/app.json5') -Raw | ConvertFrom-Json).app
+    if ($harmony.versionName -ne $version -or $harmony.versionCode -ne $build) {
+        throw "HarmonyOS and Flutter versions must agree ($version+$build)"
+    }
     [pscustomobject]@{
         Version = $version
         Build = $build
         Flutter = "$version+$build"
         BaseName = "FlowLens-$version"
         Windows = "FlowLens-$version-windows-x64"
+        Linux = "FlowLens-$version-linux-x64.tar.gz"
+        HarmonyArm = "FlowLens-$version-harmonyos-arm64-unsigned.hap"
+        HarmonyEmulator = "FlowLens-$version-harmonyos-x64-emulator.hap"
         Android = "FlowLens-$version-android-arm64-test.apk"
     }
 }
@@ -30,7 +37,7 @@ function Write-ProcsChecksums {
     param([string]$ProjectRoot, $Release)
     $dir = Join-Path $ProjectRoot 'dist'
     $names = @("$($Release.Windows)-setup.exe", "$($Release.Windows).zip",
-        $Release.Android, "$($Release.BaseName)-source.zip")
+        $Release.Android, $Release.Linux, $Release.HarmonyArm, $Release.HarmonyEmulator, "$($Release.BaseName)-source.zip")
     $lines = foreach ($name in $names) {
         $file = Join-Path $dir $name
         if (Test-Path -LiteralPath $file -PathType Leaf) {

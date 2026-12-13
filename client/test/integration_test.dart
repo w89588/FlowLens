@@ -58,7 +58,8 @@ void main() {
   final binary = Platform.environment['PROCS_RELEASE_DIR'];
   final port = Platform.environment['PROCS_USB_LOCAL'];
   final code = Platform.environment['PROCS_USB_PIN'];
-  test('Packaged Windows core starts closed and stops on disconnect', () async {
+  final system = Platform.isLinux ? 'Linux' : 'Windows';
+  test('Packaged $system core starts closed and stops on disconnect', () async {
     final temp = await Directory.systemTemp.createTemp('procs-test-');
     try {
       final g = await Gateway.start(
@@ -69,8 +70,21 @@ void main() {
         final status = await g.read('/procs/status');
         expect(status['port'], 0);
         expect(status['capture']['mode'], 'off');
-        expect(status['mcp'], false);
-        await _checkMcp(g);
+        if (Platform.isWindows) {
+          expect(status['mcp'], false);
+          await _checkMcp(g);
+        } else {
+          expect(status.containsKey('mcp'), isFalse);
+          await expectLater(g.read('/procs/mcp'), throwsException);
+          await expectLater(
+            g.post('/procs/system', {'enabled': true}),
+            throwsException,
+          );
+          await expectLater(
+            Gateway.start(executableDir: Directory(binary), isolatedHome: temp),
+            throwsException,
+          );
+        }
         expect(status['system'], false);
         expect(status['tun'], false);
         expect(status['paired'], false);
@@ -94,13 +108,17 @@ void main() {
         expect(overview['connections'], 0);
         expect(overview['recent'], isEmpty);
         await g.post('/procs/theme', {'mode': 'dark'});
-        expect((await g.read('/procs/report'))['version'], '0.16.4');
+        expect((await g.read('/procs/report'))['version'], '0.17.0');
         expect((await g.read('/procs/app-update'))['stage'], 'idle');
-        final broker = await g.read('/procs/tun-service');
-        expect(broker['tun'], isFalse);
-        expect(broker['busy'], isFalse);
-        expect(broker['service']['manageable'], isFalse);
-        expect(broker['service']['message'], contains('便携版'));
+        if (Platform.isWindows) {
+          final broker = await g.read('/procs/tun-service');
+          expect(broker['tun'], isFalse);
+          expect(broker['busy'], isFalse);
+          expect(broker['service']['manageable'], isFalse);
+          expect(broker['service']['message'], contains('便携版'));
+        } else {
+          await expectLater(g.read('/procs/tun-service'), throwsException);
+        }
         expect(
           (await g.liveEvents().first.timeout(
             const Duration(seconds: 5),

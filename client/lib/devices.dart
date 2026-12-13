@@ -11,7 +11,7 @@ extension _Devices on _Desk {
         space,
         FilledButton(onPressed: disconnect, child: const Text('断开并返回本机')),
       ])
-    else if (Platform.isWindows) ...[
+    else if (Gateway.desktop) ...[
       box([
         heading('同一局域网'),
         Text(
@@ -254,7 +254,11 @@ extension _Devices on _Desk {
   Future<void> connectUSB() async {
     final v = await form(
       '使用 USB 连接',
-      {'手机上的配对码': '', 'ADB 路径': 'adb.exe', '设备序列号（可选）': ''},
+      {
+        '手机上的配对码': '',
+        'ADB 路径': Platform.isLinux ? 'adb' : 'adb.exe',
+        '设备序列号（可选）': '',
+      },
       action: '配对',
       hint: '如已连接多台设备，请填写目标序列号。',
     );
@@ -298,7 +302,7 @@ extension _Devices on _Desk {
   }
 
   void disconnect() {
-    if (Platform.isWindows && widget.gateway == null) {
+    if (Gateway.desktop && widget.gateway == null) {
       unawaited(captureWindow.close());
     }
     device?.close();

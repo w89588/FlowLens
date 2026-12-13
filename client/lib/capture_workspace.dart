@@ -133,7 +133,7 @@ extension _CaptureToolbox on _Desk {
       for (final row in _sourceRows())
         if (_matchesRow(row)) processName(row),
     }..remove('');
-    if (!remote && Platform.isWindows) {
+    if (!remote && Gateway.desktop) {
       try {
         final result = await _workspaceCall({'action': 'processes'});
         choices.addAll((result as List).cast<String>());
@@ -155,7 +155,7 @@ extension _CaptureToolbox on _Desk {
               .toList();
           return AlertDialog(
             insetPadding: const EdgeInsets.all(16),
-            title: Text(!remote && Platform.isWindows ? '选择运行进程' : '选择已观察到的应用'),
+            title: Text(!remote && Gateway.desktop ? '选择运行进程' : '选择已观察到的应用'),
             content: SizedBox(
               width: 520,
               height: 440,

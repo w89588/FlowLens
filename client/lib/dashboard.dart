@@ -99,7 +99,7 @@ extension _Dashboard on _Desk {
               ),
             ),
           ),
-          if (Platform.isWindows && !mobile && scale < 1.35)
+          if (Gateway.desktop && !mobile && scale < 1.35)
             TextButton.icon(
               onPressed: working ? null : () => quickActions(),
               icon: const Icon(Icons.bolt_rounded, size: 19),

@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-// A second Windows UI process owns its own Flutter runtime. It attaches to
+// A second desktop UI process owns its own Flutter runtime. It attaches to
 // the already running core via an inherited pipe, never starting another one.
 class _CaptureWindow {
   Process? child;
@@ -81,7 +81,7 @@ class _CaptureWindow {
 extension _WindowControls on _Desk {
   Future<void> openCapture() async {
     if (!mounted || local == null || widget.captureOnly) return;
-    if (Platform.isWindows && widget.gateway == null) {
+    if (Gateway.desktop && widget.gateway == null) {
       try {
         await captureWindow.open(local!, device);
       } catch (_) {
@@ -177,6 +177,8 @@ extension _WindowControls on _Desk {
               '虚拟网卡 TUN',
               Platform.isWindows
                   ? '按路由接管 TCP 和 UDP。需要 TUN 系统服务或管理员权限。'
+                  : Platform.isLinux
+                  ? '需要 /dev/net/tun 和内核的 CAP_NET_ADMIN 权限。'
                   : '使用系统 VPN，需在手机上确认授权。',
             ),
           ])

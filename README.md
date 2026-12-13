@@ -4,7 +4,7 @@
 
 <h1 align="center">流镜 FlowLens</h1>
 
-<p align="center">面向 Windows 和 Android 的开源代理分流与网络调试工具</p>
+<p align="center">面向 Windows、Linux、Android 和 HarmonyOS 的开源代理分流与网络调试工具</p>
 
 <p align="center">
   <strong>简体中文</strong> · <a href="README_EN.md">English</a>
@@ -31,7 +31,7 @@
 - **配置分流**　按域名、进程或 Android 包名选择出口。应用规则前可以对比草稿与当前配置，试运行超时后自动回退。
 - **排查网络**　展开策略组查看实际路径，按应用、域名或节点统计流量，对照 DNS、延迟和可用率定位问题。
 - **调试接口**　按范围抓包，比较会话，设置断点或 Mock 响应。支持 WebSocket、SSE、gRPC 消息查看和 HAR 导入导出。
-- **跨设备协作**　手机可独立运行，也可以通过局域网或 USB 与电脑配对，在电脑上查看手机会话。
+- **跨设备协作**　Android 手机可独立运行，也可以通过局域网或 USB 与电脑配对，在电脑上查看手机会话。
 
 ## 软件截图
 
@@ -59,9 +59,20 @@
 | Windows x64 安装版 | `-windows-x64-setup.exe` | 运行安装向导。需要以普通用户身份启用 TUN 时，可选装系统服务。 |
 | Windows x64 便携版 | `-windows-x64.zip` | 完整解压后运行 `FlowLens.exe`。保留同目录内核和运行库，启用 TUN 需要管理员权限。 |
 | Android 10+ · arm64 | `-android-arm64-test.apk` | 在设备上安装 APK，首次开启 TUN 时确认系统 VPN 授权。 |
+| Linux x64 桌面 | `-linux-x64.tar.gz` | 在带 GTK 3 的桌面环境完整解压，在解压目录运行 `./flowlens`。 |
+| HarmonyOS 5.0+ · arm64 | `-harmonyos-arm64-unsigned.hap` | 真机开发包，使用匹配包名和设备的调试证书与 Profile 签名后安装。 |
+| HarmonyOS · x64 模拟器 | `-harmonyos-x64-emulator.hap` | 在 DevEco Studio 的 x86_64 模拟器安装未签名调试包。 |
 | 源码 | `-source.zip` | 包含项目源码、上游版本信息、补丁和构建脚本。 |
 
 Windows 包尚未做正式代码签名，Android 测试包使用开发签名。请用同一版本的 `SHA256SUMS.txt` 核对下载文件。升级前建议导出加密配置库。Windows 用户先关闭 TUN 并退出旧版，仍使用 Procs 的用户请手动下载一次 FlowLens。
+
+### Linux 和 HarmonyOS 首次使用
+
+两个平台均可在首页启动本机代理。在需要调试的应用里设置 HTTP 或 SOCKS5 代理 `127.0.0.1:17891`，端口以首页为准。测试完成后清除测试应用的代理设置，再停止代理。
+
+- **Linux**　建议使用 Ubuntu 22.04 或更新的 x64 桌面，需 GTK 3、OpenGL 与中文字体。可使用配置库、策略组、实时连接、独立抓包窗口和 HAR 导入导出。HTTPS 调试请手动导出公开证书并在目标应用配置信任。系统代理、开机启动、网络场景和 MCP 暂不可用。TUN 需 `/dev/net/tun` 和内核进程的 `CAP_NET_ADMIN` 权限，程序不会自动提权。更新请完整解压到新目录。
+- **HarmonyOS 开发预览**　「配置 → 新增配置」可填入直连示例、粘贴 Mihomo YAML／JSON 或添加 HTTPS 订阅，保存后点「应用」。抓包仅记录确认范围内的 HTTP 会话。HTTPS 保持加密。仅支持前台本机代理，不提供系统 VPN、设备配对、MCP 或后台常驻。真机签名见[华为调试签名说明](https://developer.huawei.com/consumer/cn/doc/app/agc-help-debug-overview-0000001955332054/)。
+- **数据**　Linux 使用 `$XDG_CONFIG_HOME/Procs`，默认 `~/.config/Procs`。鸿蒙使用应用沙箱。两端将配置加密密钥 `settings.key` 放在各自的私有目录，依靠系统用户或应用权限隔离。请勿共享整个目录。
 
 ## 使用说明
 
@@ -100,7 +111,7 @@ Windows 版内置 MCP 服务，可将本机的网络诊断工具接入开发环�
 
 ### 从源码构建
 
-在 Windows x64 上准备 PowerShell 7、Git、Go 1.27.3 和 Flutter 3.50.1。桌面端需要 Visual Studio 2022 的 C++ 桌面开发工具和 CMake，生成安装包另需 Inno Setup 6.5+。Android 需要 JDK 17、Android SDK 和 NDK，具体版本见[贡献指南](CONTRIBUTING.md)。
+在 Windows x64 上准备 PowerShell 7、Git、Go 1.27.3 和 Flutter 3.50.1。Windows 桌面端需要 Visual Studio 2022 的 C++ 桌面开发工具和 CMake，生成安装包另需 Inno Setup 6.5+。Android 需要 JDK 17、Android SDK 和 NDK，具体版本见[贡献指南](CONTRIBUTING.md)。
 
 ```powershell
 git clone https://github.com/w89588/FlowLens.git
@@ -110,7 +121,9 @@ pwsh -NoProfile -File scripts/build.ps1 -Target windows
 pwsh -NoProfile -File scripts/build.ps1 -Target android
 ```
 
-首次构建会联网获取固定版本的依赖、应用补丁并运行测试，产物写入 `dist/`。Flutter 界面位于 `client/`，Go 内核位于 `engine/`。Windows 通过 `cmd/procs/` 启动内核进程，Android 通过 `mobile/` 将内核编入应用。
+在 Linux x64 上运行 `bash scripts/build-linux.sh`。在 Windows x64 上安装 DevEco Studio 6.1.1 并运行 `pwsh -NoProfile -File scripts/build-harmony.ps1 -DevEco "D:\DevEco Studio"`，路径替换为实际安装目录。鸿蒙界面位于 `harmony/`，通过 `cmd/flowlens-ohos/` 连接内核。详见[构建环境和验证方法](CONTRIBUTING.md)。
+
+首次构建会联网获取固定版本的依赖、应用补丁，产物写入 `dist/`。Flutter 界面位于 `client/`，Go 内核位于 `engine/`。Windows 和 Linux 通过 `cmd/procs/` 启动内核进程，Android 通过 `mobile/` 将内核编入应用。
 
 ## 协作者清单
 

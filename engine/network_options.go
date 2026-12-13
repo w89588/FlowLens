@@ -130,7 +130,7 @@ func (e *Engine) tunOptions() LC.Tun {
 	if p.DNSHijack {
 		opts.DNSHijack = []string{"any:53", "tcp://any:53"}
 	}
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
 		for _, v := range p.Exclude {
 			opts.RouteExcludeAddress = append(opts.RouteExcludeAddress, netip.MustParsePrefix(v))
 		}

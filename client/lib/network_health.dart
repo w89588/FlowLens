@@ -453,7 +453,7 @@ class _HealthState extends State<NetworkHealthPage>
           ],
         ),
       ]),
-      if (scenes.isNotEmpty)
+      if (scenes.isNotEmpty && scenes['supported'] != false)
         _NetworkScenes(
           api: widget.gateway,
           data: scenes,

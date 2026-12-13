@@ -601,7 +601,9 @@ extension _Controls on _Desk {
         leading: const Icon(Icons.system_update_alt),
         title: const Text('应用更新'),
         subtitle: Text(
-          availableVersion.isEmpty
+          Platform.isLinux
+              ? '在浏览器中打开 GitHub 发布页，手动下载 Linux x64 包'
+              : availableVersion.isEmpty
               ? '自动检查 GitHub Release、校验安装包'
               : '发现新版 $availableVersion，点击查看',
           style: context.fl.compact,
@@ -639,7 +641,7 @@ extension _Controls on _Desk {
         trailing: const Icon(Icons.chevron_right),
         onTap: () => selectPage(httpsPage),
       ),
-      if (Platform.isWindows && !remote && status['mcp'] is bool) ...[
+      if (local?.supportsMcp == true && !remote && status['mcp'] is bool) ...[
         divider,
         SwitchListTile(
           contentPadding: EdgeInsets.zero,

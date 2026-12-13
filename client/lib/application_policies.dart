@@ -95,7 +95,7 @@ extension _ApplicationRules on _MihomoState {
                   Text(
                     Platform.isAndroid
                         ? '输入应用包名或选择出现过的应用。Android 需要 VPN 提供准确的应用身份。'
-                        : '从运行进程选择，或填写完整进程名，例如 demo.exe。同名进程共用一条配置。',
+                        : '从运行进程选择，或填写完整进程名。同名进程共用一条配置。',
                     style: context.fl.compact,
                   ),
                 ]),
@@ -204,7 +204,7 @@ class _ApplicationEditorState extends State<_ApplicationEditor> {
       hint = '';
     });
     final names = <String>{};
-    if (Platform.isWindows) {
+    if (Gateway.desktop) {
       try {
         final result = await widget.api.post('/procs/workspace', {
           'action': 'processes',
@@ -221,7 +221,7 @@ class _ApplicationEditorState extends State<_ApplicationEditor> {
         if (!['其他应用', '未知应用', '未识别', '未知进程'].contains(name)) names.add(name);
       }
     } catch (_) {
-      if (!Platform.isWindows) hint = '无法读取最近应用，可手动填写包名。';
+      if (!Gateway.desktop) hint = '无法读取最近应用，可手动填写包名。';
     }
     if (!mounted) return;
     choices.clear();
@@ -299,7 +299,11 @@ class _ApplicationEditorState extends State<_ApplicationEditor> {
               enableSuggestions: false,
               decoration: InputDecoration(
                 labelText: Platform.isAndroid ? '应用包名' : '进程名或包名',
-                hintText: Platform.isAndroid ? 'com.example.demo' : 'demo.exe',
+                hintText: Platform.isAndroid
+                    ? 'com.example.demo'
+                    : Platform.isLinux
+                    ? 'firefox'
+                    : 'demo.exe',
                 helperText: editing ? null : '可直接输入多个名称，用逗号分隔',
               ),
               onChanged: (v) => manual = v,
@@ -311,7 +315,7 @@ class _ApplicationEditorState extends State<_ApplicationEditor> {
                     setState(() => query = s.trim().toLowerCase()),
                 decoration: InputDecoration(
                   isDense: true,
-                  labelText: Platform.isWindows ? '搜索进程或最近应用' : '搜索最近应用',
+                  labelText: Gateway.desktop ? '搜索进程或最近应用' : '搜索最近应用',
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: IconButton(
                     tooltip: '刷新应用',

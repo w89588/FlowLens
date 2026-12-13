@@ -615,7 +615,7 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
         spacing: 10,
         runSpacing: 6,
         children: [
-          if (!trusted)
+          if (!trusted && current['manual'] != true)
             FilledButton.icon(
               onPressed: busy || !valid ? null : install,
               icon: const Icon(Icons.add_moderator_outlined, size: 17),
