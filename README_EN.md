@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="https://w89588.github.io/FlowLens/?lang=en"><strong>Website</strong></a> ·
   <a href="https://github.com/w89588/FlowLens/releases/latest"><strong>Download</strong></a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#getting-started">Getting started</a> ·

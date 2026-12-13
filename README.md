@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="https://w89588.github.io/FlowLens/"><strong>项目主页</strong></a> ·
   <a href="https://github.com/w89588/FlowLens/releases/latest"><strong>下载最新版</strong></a> ·
   <a href="#软件截图">软件截图</a> ·
   <a href="#使用说明">使用说明</a> ·
