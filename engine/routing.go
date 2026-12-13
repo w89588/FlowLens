@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -192,7 +191,7 @@ func (e *Engine) inspect(conn net.Conn, m *C.Metadata, p C.Proxy, r C.Rule) bool
 	src := source{
 		endpoint: endpoint(row.Source), md: m.Clone(), id: id, diag: &e.diagnostics,
 		link:       &captureLink{history: &e.history, entry: row},
-		androidTun: runtime.GOOS == "android" && m.Type == C.TUN,
+		androidTun: mobileTunnel && m.Type == C.TUN,
 	}
 	e.app.Engine.Listener().ServeTransparent(incoming{conn, src, endpoint(row.Target)})
 	return true

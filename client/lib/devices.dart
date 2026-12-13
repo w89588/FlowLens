@@ -28,14 +28,25 @@ extension _Devices on _Desk {
       box([
         heading('USB 调试'),
         Text(
-          '连接已授权的 Android 设备，在手机端开启 USB 联动。需要 Android SDK Platform Tools。',
+          '在手机端开启 USB 联动。Android 使用 ADB，HarmonyOS 使用 DevEco Studio 的 HDC。',
           style: context.fl.compact,
         ),
         space,
-        OutlinedButton.icon(
-          onPressed: connectUSB,
-          icon: const Icon(Icons.usb),
-          label: const Text('输入 USB 配对码'),
+        Wrap(
+          spacing: 10,
+          runSpacing: 6,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () => connectUSB(),
+              icon: const Icon(Icons.usb),
+              label: const Text('Android 配对'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => connectUSB(harmony: true),
+              icon: const Icon(Icons.usb),
+              label: const Text('HarmonyOS 配对'),
+            ),
+          ],
         ),
       ]),
     ] else ...[
@@ -91,7 +102,7 @@ extension _Devices on _Desk {
 
   Future<String?> chooseAddress() async {
     final addresses = [
-      if (Platform.isAndroid) ...[
+      if (Gateway.mobileHost) ...[
         for (final ip in await local!.read('/procs/pair-addresses') as List)
           if (ip is String && privateIP(ip)) ('本机局域网', ip),
       ] else
@@ -152,35 +163,46 @@ extension _Devices on _Desk {
       return;
     }
     if (!mounted) return;
-    bool done = false;
-    final text = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('扫描 FlowLens 二维码'),
-        content: SizedBox(
-          width: 300,
-          height: 300,
-          child: MobileScanner(
-            onDetect: (event) {
-              if (done || event.barcodes.isEmpty) return;
-              final text = event.barcodes.first.rawValue;
-              if (text == null || !text.startsWith('{')) return;
-              done = true;
-              Navigator.pop(c, text);
-            },
+    String? text;
+    if (Gateway.harmony) {
+      try {
+        text = await Gateway.platform.invokeMethod<String>('scanQr');
+      } on PlatformException {
+        if (mounted) notify('未能扫码，请重试或使用 USB 配对。');
+        return;
+      }
+    } else {
+      bool done = false;
+      text = await showDialog<String>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('扫描 FlowLens 二维码'),
+          content: SizedBox(
+            width: 300,
+            height: 300,
+            child: MobileScanner(
+              onDetect: (event) {
+                if (done || event.barcodes.isEmpty) return;
+                final text = event.barcodes.first.rawValue;
+                if (text == null || !text.startsWith('{')) return;
+                done = true;
+                Navigator.pop(c, text);
+              },
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('取消'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: const Text('取消'),
-          ),
-        ],
-      ),
-    );
-    if (text == null || !mounted) return;
+      );
+    }
+    final code = text;
+    if (code == null || !mounted) return;
     await perform(() async {
-      final pc = Gateway.paired(text);
+      final pc = Gateway.paired(code);
       try {
         if (!privateIP(pc.base.host)) {
           throw const FormatException('请在电脑上选择局域网 IPv4 地址后重新生成二维码');
@@ -251,12 +273,14 @@ extension _Devices on _Desk {
     });
   }
 
-  Future<void> connectUSB() async {
+  Future<void> connectUSB({bool harmony = false}) async {
+    final tool = harmony ? 'hdc' : 'adb';
+    final toolLabel = harmony ? 'HDC 路径' : 'ADB 路径';
     final v = await form(
       '使用 USB 连接',
       {
         '手机上的配对码': '',
-        'ADB 路径': Platform.isLinux ? 'adb' : 'adb.exe',
+        toolLabel: Platform.isLinux ? tool : '$tool.exe',
         '设备序列号（可选）': '',
       },
       action: '配对',
@@ -267,16 +291,41 @@ extension _Devices on _Desk {
       final match = RegExp(r'^(\d{1,5})-(\d{8})$')
           .firstMatch(v['手机上的配对码'].trim());
       if (match == null) throw Exception('配对码格式不正确');
-      adbPath = v['ADB 路径'].trim();
+      final port = int.parse(match[1]!);
+      if (port < 1 || port > 65535) throw const FormatException('无效的配对端口');
+      adbPath = v[toolLabel].trim();
       serial = v['设备序列号（可选）'].trim();
-      final r = await Process.run(adbPath!, [
-        if (serial!.isNotEmpty) ...['-s', serial!],
-        'forward',
-        'tcp:0',
-        'tcp:${match[1]}',
-      ]);
-      if (r.exitCode != 0) throw Exception(r.stderr);
-      usb = int.parse(r.stdout.trim());
+      usingHdc = harmony;
+      if (harmony) {
+        final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        final localPort = socket.port;
+        await socket.close();
+        final result = await Process.run(adbPath!, [
+          if (serial!.isNotEmpty) ...['-t', serial!],
+          'fport',
+          'tcp:$localPort',
+          'tcp:$port',
+        ]);
+        if (result.exitCode != 0 ||
+            !RegExp(
+              r'^(?:Forwardport result:\s*OK|.*\bsuccess(?:fully)?\b.*)$',
+              caseSensitive: false,
+              multiLine: true,
+            ).hasMatch(result.stdout.toString().trim())) {
+          throw Exception('HDC 转发失败，请检查设备授权和目标连接标识。');
+        }
+        usb = localPort;
+        hdcRemotePort = port;
+      } else {
+        final r = await Process.run(adbPath!, [
+          if (serial!.isNotEmpty) ...['-s', serial!],
+          'forward',
+          'tcp:0',
+          'tcp:$port',
+        ]);
+        if (r.exitCode != 0) throw Exception(r.stderr);
+        usb = int.parse(r.stdout.trim());
+      }
       try {
         await pairDevice(await Gateway.usb(usb!, match[2]!));
       } catch (_) {
@@ -292,10 +341,17 @@ extension _Devices on _Desk {
     if (p != null && adbPath != null) {
       try {
         await Process.run(adbPath!, [
-          if (serial?.isNotEmpty == true) ...['-s', serial!],
-          'forward',
-          '--remove',
-          'tcp:$p',
+          if (serial?.isNotEmpty == true) ...[usingHdc ? '-t' : '-s', serial!],
+          if (usingHdc) ...[
+            'fport',
+            'rm',
+            'tcp:$p',
+            'tcp:$hdcRemotePort',
+          ] else ...[
+            'forward',
+            '--remove',
+            'tcp:$p',
+          ],
         ]);
       } catch (_) {}
     }

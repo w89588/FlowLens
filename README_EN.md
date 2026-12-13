@@ -71,8 +71,11 @@ Windows binaries are unsigned. The Android test build uses a development key. Ve
 Start the local proxy and set your test application's HTTP or SOCKS5 proxy to `127.0.0.1:17891`. Use the port shown on the dashboard. Remove the proxy setting from the test app before stopping FlowLens.
 
 - **Linux** requires GTK 3, OpenGL and Chinese fonts. Use an Ubuntu 22.04 or newer x64 desktop. The profile library, policy groups, connections, separate capture window and HAR import/export are available. Export the public CA and configure trust manually in the test client for HTTPS debugging. TUN requires `/dev/net/tun` and `CAP_NET_ADMIN` for the engine. There is no automatic elevation, system proxy control, login startup, network scene switching or MCP. Extract updates to a new directory.
-- **HarmonyOS developer preview** supports a foreground local proxy, profiles and policy groups. Under 配置 → 新增配置, load the direct example, paste Mihomo YAML/JSON or enter an HTTPS subscription. Save, then tap 应用 to activate. Capture is limited to HTTP requests for confirmed targets. HTTPS stays encrypted. System VPN, device pairing, MCP and persistent background execution are unavailable. See [Huawei debug signing](https://developer.huawei.com/consumer/cn/doc/app/agc-help-debug-overview-0000001955332054/).
-- **Storage** uses `$XDG_CONFIG_HOME/Procs` on Linux (default `~/.config/Procs`) and the application sandbox on HarmonyOS. The encryption key `settings.key` lives in that private directory. Access depends on OS account or app isolation. Keep the entire directory private.
+- **HarmonyOS** shares the Android dashboard, profiles, subscriptions, routing, topology and capture workspace. Start the proxy, then choose your capture scope. HTTPS debugging requires separate approval and a test client that trusts the CA. Export the public certificate if the installation dialog is unavailable.
+- **Pairing** uses a QR code or the desktop HarmonyOS USB option with DevEco Studio's HDC. Pairing codes are single-use. End the session on the phone.
+- **VPN** needs system approval. Some emulator images lack that dialog. Manual proxy mode remains available. API 23+ can query the connection UID. Resolving it to a bundle name requires a restricted permission absent from public builds. Unknown owners and UIDs cannot identify a trusted package. Gateway matches require confirmation. VPN routing and sustained background use still need physical-device tests.
+- **Updates** support checking, downloading, verifying and exporting HAPs. For physical devices, [sign the HAP](https://developer.huawei.com/consumer/cn/doc/app/agc-help-debug-overview-0000001955332054/) with the existing app identity. Back up settings before upgrading. The first read migrates legacy keys to HUKS protection. Avoid downgrading or uninstalling after migration.
+- **Storage** uses `$XDG_CONFIG_HOME/Procs` on Linux (default `~/.config/Procs`) and the application sandbox on HarmonyOS. On Linux the local key relies on account isolation. HarmonyOS uses HUKS. Transfer settings through password-protected backups and keep the application directory private.
 
 ## Getting started
 
@@ -121,7 +124,7 @@ pwsh -NoProfile -File scripts/build.ps1 -Target windows
 pwsh -NoProfile -File scripts/build.ps1 -Target android
 ```
 
-On Linux x64 run `bash scripts/build-linux.sh`. On Windows x64 install DevEco Studio 6.1.1 and run `pwsh -NoProfile -File scripts/build-harmony.ps1 -DevEco "D:\DevEco Studio"` with your installation path. The ArkUI project in `harmony/` connects to the Go engine through `cmd/flowlens-ohos/`. See the [build and testing guide](CONTRIBUTING.md).
+On Linux x64 run `bash scripts/build-linux.sh`. On Windows x64 install DevEco Studio 26.0.0 and run `pwsh -NoProfile -File scripts/build-harmony.ps1 -DevEco "D:\DevEco Studio"` with your installation path. The Flutter host in `harmony/` connects to the Go engine through `cmd/flowlens-ohos/`. See the [build and testing guide](CONTRIBUTING.md).
 
 The first build fetches pinned dependencies and applies patches. Outputs go to `dist/`. The Flutter UI lives in `client/` and the Go engine in `engine/`. Windows and Linux run the engine as a separate process built from `cmd/procs/`. Android embeds it through `mobile/`.
 

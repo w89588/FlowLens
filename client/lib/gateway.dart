@@ -62,6 +62,8 @@ class Gateway {
   late final HttpClient client;
   bool get remote => pin.isNotEmpty;
   bool get supportsMcp => Platform.isWindows && !remote;
+  static bool get harmony => Platform.operatingSystem == 'ohos';
+  static bool get mobileHost => Platform.isAndroid || harmony;
   bool get manualUpdates => Platform.isLinux;
   static bool get desktop => Platform.isWindows || Platform.isLinux;
   static const platform = MethodChannel('dev.procs/core');
@@ -248,10 +250,10 @@ class Gateway {
   Future<Json> caStatus() async {
     _requireLocal();
     final Json ca = await read('/procs/ca');
-    if (Platform.isAndroid) {
+    if (mobileHost) {
       final trust = await platform.invokeMapMethod<String, dynamic>(
         'caStatus',
-        {'der': base64Decode(ca['der'])},
+        {'der': base64Decode(ca['der']), if (harmony) 'sha256': ca['sha256']},
       );
       if (trust != null) ca.addAll(trust);
     }
@@ -260,7 +262,7 @@ class Gateway {
 
   Future<String> installCA(Json ca) async {
     _requireLocal();
-    if (Platform.isAndroid) {
+    if (mobileHost) {
       return await platform.invokeMethod<String>('installCA', {
             'der': base64Decode(ca['der']),
           }) ??
@@ -417,7 +419,7 @@ class Gateway {
 
   Future<Uint8List?> openBackup() async {
     _requireLocal();
-    if (Platform.isAndroid) {
+    if (mobileHost) {
       return platform.invokeMethod<Uint8List>('openBackup');
     }
     final path = await platform.invokeMethod<String>('openBackup');
@@ -433,7 +435,7 @@ class Gateway {
     if (!RegExp(r'^[a-zA-Z0-9_.-]+$').hasMatch(name) || name.startsWith('.')) {
       throw const FormatException('文件名无效');
     }
-    if (Platform.isAndroid) {
+    if (mobileHost) {
       return (await platform.invokeMethod<String>('save', {
         'name': name,
         'data': out,

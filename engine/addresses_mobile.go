@@ -1,4 +1,4 @@
-//go:build android
+//go:build android || (linux && ohos)
 
 package engine
 
@@ -7,8 +7,8 @@ import (
 	"net/netip"
 )
 
-// Android apps cannot reliably enumerate interfaces through routing netlink.
-// Register the application-scoped ConnectivityManager bridge before Engine.New.
+// Mobile sandboxes cannot reliably enumerate interfaces through netlink.
+// Register the platform network bridge before Engine.New.
 var readLocalIPs func(bool) string
 
 func SetLocalIPs(read func(bool) string) { readLocalIPs = read }

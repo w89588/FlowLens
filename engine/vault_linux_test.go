@@ -85,7 +85,7 @@ func TestLinuxTunExclusionsAndUnavailableActions(t *testing.T) {
 	if e.setSystem(true) == nil || e.setTun(true) == nil || setStartup(true) == nil || e.tunActive() {
 		t.Fatal("claimed system integration without a listener")
 	}
-	if e.sceneView()["supported"] != false {
-		t.Fatal("network scenes unexpectedly offered")
+	if e.sceneView()["supported"] != mobileTunnel {
+		t.Fatal("unexpected network scene support")
 	}
 }

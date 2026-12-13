@@ -15,7 +15,7 @@ String? _tlsLabel(Json? route) =>
     route?['tls'] == _tlsBypass ? '自动直通 · 暂停解密以避免反复失败' : route?['tls'];
 
 String? _tlsAdvice(Json item, Json? route, {required bool remote}) {
-  final mobile = remote || Platform.isAndroid;
+  final mobile = remote || Gateway.mobileHost;
   if (route?['tls'] == _tlsBypass) {
     final where = remote ? '手机端' : '';
     return '本次连接暂时直通，无法查看 HTTPS 明文。'

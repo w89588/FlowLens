@@ -61,6 +61,14 @@ func currentAppStatus() appUpdateStatus {
 	switch runtime.GOOS + "/" + runtime.GOARCH {
 	case "windows/amd64":
 		target = "windows-x64"
+	case "linux/arm64":
+		if mobileTunnel {
+			target = "harmonyos-arm64"
+		}
+	case "linux/amd64":
+		if mobileTunnel {
+			target = "harmonyos-x64"
+		}
 	case "android/arm64":
 		target = "android-arm64"
 	}
@@ -123,6 +131,10 @@ func parseAppRelease(data []byte, s appUpdateStatus) (appUpdateStatus, error) {
 		if s.Portable {
 			names = []string{prefix + ".zip"}
 		}
+	case "harmonyos-arm64":
+		names = []string{prefix + "-unsigned.hap"}
+	case "harmonyos-x64":
+		names = []string{prefix + "-emulator.hap"}
 	case "android-arm64":
 		names = []string{prefix + ".apk", prefix + "-test.apk"}
 	}
@@ -241,6 +253,9 @@ func verifyUpdateFile(path string, s appUpdateStatus) (bool, error) {
 	n, err := io.Copy(h, io.LimitReader(f, s.Size+1))
 	if err != nil || n != s.Size || hex.EncodeToString(h.Sum(nil)) != s.SHA256 {
 		return false, invalid
+	}
+	if strings.HasPrefix(s.Target, "harmonyos-") {
+		return false, verifyHap(f, s)
 	}
 	if s.Portable && s.Target == "windows-x64" && strings.HasSuffix(s.Name, ".zip") {
 		z, err := zip.NewReader(f, s.Size)
@@ -416,7 +431,8 @@ func (e *Engine) runUpdate(ctx context.Context, action string, viaGH, confirmed 
 	if action == "folder" {
 		return old, openAppUpdate(dir)
 	}
-	if action != "install" {
+	hap := strings.HasPrefix(old.Target, "harmonyos-")
+	if (hap && action != "export") || (!hap && action != "install") {
 		return nil, errors.New("不支持的升级操作")
 	}
 	if old.Target == "windows-x64" && (old.Portable || !old.Signed) {
@@ -431,6 +447,10 @@ func (e *Engine) runUpdate(ctx context.Context, action string, viaGH, confirmed 
 	if err != nil || signed != old.Signed {
 		state.status.Stage, state.status.Message = "available", "安装包校验失败，请重新下载"
 		return state.status, nil
+	}
+	if hap {
+		// Return only the verified basename to the system document picker.
+		return map[string]string{"hapName": old.Name}, nil
 	}
 	if old.Target == "android-arm64" {
 		// Android resolves the verified asset under its own private filesDir.

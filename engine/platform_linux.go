@@ -21,6 +21,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const mobileTunnel = false
+
 type platformState struct {
 	system bool
 	tun    *sing_tun.Listener

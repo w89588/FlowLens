@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -62,6 +63,59 @@ func TestAppUpdateMetadata(t *testing.T) {
 	hit, err = parseAppRelease(releaseFixture(version, testAPK), current)
 	if err != nil || hit.Name != testAPK {
 		t.Fatal("test-only release not supported")
+	}
+}
+
+func TestHarmonyReleaseTargets(t *testing.T) {
+	const ver = "1.0.0"
+	const arm = "FlowLens-1.0.0-harmonyos-arm64-unsigned.hap"
+	const emu = "FlowLens-1.0.0-harmonyos-x64-emulator.hap"
+	for target, want := range map[string]string{"harmonyos-arm64": arm, "harmonyos-x64": emu} {
+		s, err := parseAppRelease(releaseFixture("v"+ver, arm, emu), appUpdateStatus{Target: target, Current: "0.9.0"})
+		if err != nil || s.Name != want || s.Stage != "available" {
+			t.Fatal("incorrect HAP", s, err)
+		}
+		abi := "arm64-v8a"
+		if target == "harmonyos-x64" {
+			abi = "x86_64"
+		}
+		var b bytes.Buffer
+		z := zip.NewWriter(&b)
+		for _, name := range []string{"module.json", "ets/modules.abc", "libs/" + abi + "/libapp.so", "libs/" + abi + "/libflutter.so", "libs/" + abi + "/libflowlens.so"} {
+			f, err := z.Create(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = io.WriteString(f, `{"app":{"bundleName":"dev.procs.flowlens","versionName":"1.0.0"}}`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err = z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		h := sha256.Sum256(b.Bytes())
+		s.SHA256 = hex.EncodeToString(h[:])
+		s.Size = int64(b.Len())
+		path := filepath.Join(t.TempDir(), s.Name)
+		if err = os.WriteFile(path, b.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if signed, err := verifyUpdateFile(path, s); err != nil || signed {
+			t.Fatal("unsigned HAP verification failed", err)
+		}
+		s.Version = "9.9.9"
+		if _, err := verifyUpdateFile(path, s); err == nil {
+			t.Fatal("ignored manifest version")
+		}
+		s.Version = ver
+		if target == "harmonyos-arm64" {
+			s.Target = "harmonyos-x64"
+		} else {
+			s.Target = "harmonyos-arm64"
+		}
+		if _, err := verifyUpdateFile(path, s); err == nil {
+			t.Fatal("accepted other ABI")
+		}
 	}
 }
 

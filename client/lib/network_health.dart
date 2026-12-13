@@ -1072,7 +1072,9 @@ class _NetworkScenesState extends State<_NetworkScenes> {
         ),
         space,
         Text(
-          Platform.isAndroid
+          Gateway.harmony
+              ? '根据默认网关识别，网关相同的网络可能重复。每次切换都需确认。'
+              : Platform.isAndroid
               ? '通过网关、网段和路由器特征识别。不会申请定位权限。仅有常见私网信息时，需在这里确认每次切换。'
               : '根据 Windows 网络标识和默认网关识别。临时 IP 变化不会触发切换，网关变化后可能需要重新关联。',
           style: context.fl.compact,

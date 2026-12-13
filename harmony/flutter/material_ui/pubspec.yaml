@@ -1,0 +1,8 @@
+name: material_ui
+description: Material API adapter for the pinned OpenHarmony Flutter SDK
+publish_to: none
+environment:
+  sdk: ^3.11.0
+dependencies:
+  flutter:
+    sdk: flutter

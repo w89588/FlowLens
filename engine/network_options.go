@@ -25,7 +25,7 @@ type TunPreferences struct {
 }
 
 func defaultTunPrefs() TunPreferences {
-	return tunDefaultsFor(runtime.GOOS == "android")
+	return tunDefaultsFor(mobileTunnel)
 }
 
 func tunDefaultsFor(android bool) TunPreferences {
@@ -79,14 +79,14 @@ func (p TunPreferences) routes() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if p.DNSHijack && !set.Contains(netip.MustParseAddr("172.22.44.2")) && runtime.GOOS == "android" {
+	if p.DNSHijack && !set.Contains(netip.MustParseAddr("172.22.44.2")) && mobileTunnel {
 		return nil, errors.New("排除网段包含内部 DNS 地址 172.22.44.2")
 	}
 	var result []string
 	for _, prefix := range set.Prefixes() {
 		result = append(result, prefix.String())
 	}
-	if len(result) == 0 || runtime.GOOS == "android" && len(result) > 512 {
+	if len(result) == 0 || mobileTunnel && len(result) > 512 {
 		return nil, errors.New("排除后的 VPN 路由数量无效，请缩小范围")
 	}
 	return result, nil
@@ -172,5 +172,5 @@ func (e *Engine) networkAPI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "GET / POST", 405)
 		return
 	}
-	send(w, map[string]any{"settings": e.tunPrefs, "defaults": defaultTunPrefs(), "active": e.tunActive(), "android": runtime.GOOS == "android"}, nil)
+	send(w, map[string]any{"settings": e.tunPrefs, "defaults": defaultTunPrefs(), "active": e.tunActive(), "android": mobileTunnel}, nil)
 }

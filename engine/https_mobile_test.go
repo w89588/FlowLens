@@ -1,3 +1,5 @@
+//go:build android || (linux && ohos)
+
 package engine
 
 import (
@@ -6,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -15,9 +18,9 @@ import (
 	httpproc "github.com/mintfog/sniffy/capture/processors/http"
 )
 
-// Exercises the Android TUN capture path without attaching a VPN device.
+// Exercises the mobile TUN capture path without attaching a VPN device.
 // The test uses a temporary home, in-memory certificates and loopback only.
-func TestAndroidDefaultsAndTrust(t *testing.T) {
+func TestMobileDefaultsAndTrust(t *testing.T) {
 	e, err := New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -31,8 +34,8 @@ func TestAndroidDefaultsAndTrust(t *testing.T) {
 		t.Fatal("unexpected capture defaults")
 	}
 	status, err := e.caStatus()
-	if err != nil || !status.(caReport).Android {
-		t.Fatal("Android CA marker missing")
+	if err != nil || status.(caReport).Android != (runtime.GOOS == "android") || len(status.(caReport).DER) == 0 {
+		t.Fatal("platform CA status incorrect")
 	}
 
 	origin, err := ca.NewInMemorySelfSignedCA()

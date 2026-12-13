@@ -93,8 +93,10 @@ extension _ApplicationRules on _MihomoState {
                   const Text('给不同应用选择不同出口'),
                   space,
                   Text(
-                    Platform.isAndroid
-                        ? '输入应用包名或选择出现过的应用。Android 需要 VPN 提供准确的应用身份。'
+                    Gateway.harmony
+                        ? '应用归属需要 VPN 和系统支持。仅返回 UID 时只能确认当前连接的编号，重装后可能变化。未知连接不会匹配包名。'
+                        : Gateway.mobileHost
+                        ? '输入应用包名或选择出现过的应用。识别应用需要 VPN，系统未返回可靠身份时显示为未知。'
                         : '从运行进程选择，或填写完整进程名。同名进程共用一条配置。',
                     style: context.fl.compact,
                   ),
@@ -298,8 +300,8 @@ class _ApplicationEditorState extends State<_ApplicationEditor> {
               autocorrect: false,
               enableSuggestions: false,
               decoration: InputDecoration(
-                labelText: Platform.isAndroid ? '应用包名' : '进程名或包名',
-                hintText: Platform.isAndroid
+                labelText: Gateway.mobileHost ? '应用包名' : '进程名或包名',
+                hintText: Gateway.mobileHost
                     ? 'com.example.demo'
                     : Platform.isLinux
                     ? 'firefox'

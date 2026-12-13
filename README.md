@@ -71,8 +71,11 @@ Windows 包尚未做正式代码签名，Android 测试包使用开发签名。�
 两个平台均可在首页启动本机代理。在需要调试的应用里设置 HTTP 或 SOCKS5 代理 `127.0.0.1:17891`，端口以首页为准。测试完成后清除测试应用的代理设置，再停止代理。
 
 - **Linux**　建议使用 Ubuntu 22.04 或更新的 x64 桌面，需 GTK 3、OpenGL 与中文字体。可使用配置库、策略组、实时连接、独立抓包窗口和 HAR 导入导出。HTTPS 调试请手动导出公开证书并在目标应用配置信任。系统代理、开机启动、网络场景和 MCP 暂不可用。TUN 需 `/dev/net/tun` 和内核进程的 `CAP_NET_ADMIN` 权限，程序不会自动提权。更新请完整解压到新目录。
-- **HarmonyOS 开发预览**　「配置 → 新增配置」可填入直连示例、粘贴 Mihomo YAML／JSON 或添加 HTTPS 订阅，保存后点「应用」。抓包仅记录确认范围内的 HTTP 会话。HTTPS 保持加密。仅支持前台本机代理，不提供系统 VPN、设备配对、MCP 或后台常驻。真机签名见[华为调试签名说明](https://developer.huawei.com/consumer/cn/doc/app/agc-help-debug-overview-0000001955332054/)。
-- **数据**　Linux 使用 `$XDG_CONFIG_HOME/Procs`，默认 `~/.config/Procs`。鸿蒙使用应用沙箱。两端将配置加密密钥 `settings.key` 放在各自的私有目录，依靠系统用户或应用权限隔离。请勿共享整个目录。
+- **HarmonyOS**　与 Android 共用配置库、订阅、节点、分流、拓扑和抓包工作台。启动代理后选择抓包范围。HTTPS 调试需要额外确认，测试应用需信任对应 CA。无法打开安装窗口时可导出公开证书。
+- **设备联动**　可以扫描电脑配对二维码，或在手机开启 USB 联动，在电脑选择「HarmonyOS 配对」并指定 DevEco Studio 的 HDC。配对码只用一次，结束时在手机关闭联动。
+- **鸿蒙 VPN**　TUN 需系统授权。部分模拟器缺少授权窗口，可使用手动代理。API 23 起尝试查询连接 UID，解析包名另需受限权限。公开包未申请此权限，UID 或未知身份不能用于按包名分流和信任判断。网络场景按网关识别，切换配置需手动确认。真机接管和后台持续运行仍需实机验证。
+- **鸿蒙升级**　检查更新后可下载、校验并导出 HAP。真机需[调试签名](https://developer.huawei.com/consumer/cn/doc/app/agc-help-debug-overview-0000001955332054/)。请先备份配置，保留原包名和签名身份。首次读取旧密钥时会迁移到 HUKS 保护，迁移后请勿直接降级或卸载。
+- **数据**　Linux 使用 `$XDG_CONFIG_HOME/Procs`，默认 `~/.config/Procs`。Linux 配置密钥依靠系统用户权限隔离，鸿蒙使用应用沙箱和 HUKS。请使用带密码的备份迁移配置，勿共享应用目录。
 
 ## 使用说明
 
@@ -121,7 +124,7 @@ pwsh -NoProfile -File scripts/build.ps1 -Target windows
 pwsh -NoProfile -File scripts/build.ps1 -Target android
 ```
 
-在 Linux x64 上运行 `bash scripts/build-linux.sh`。在 Windows x64 上安装 DevEco Studio 6.1.1 并运行 `pwsh -NoProfile -File scripts/build-harmony.ps1 -DevEco "D:\DevEco Studio"`，路径替换为实际安装目录。鸿蒙界面位于 `harmony/`，通过 `cmd/flowlens-ohos/` 连接内核。详见[构建环境和验证方法](CONTRIBUTING.md)。
+在 Linux x64 上运行 `bash scripts/build-linux.sh`。在 Windows x64 上安装 DevEco Studio 26.0.0 并运行 `pwsh -NoProfile -File scripts/build-harmony.ps1 -DevEco "D:\DevEco Studio"`，路径替换为实际安装目录。鸿蒙与 Android 共用客户端源码，系统适配位于 `harmony/`，通过 `cmd/flowlens-ohos/` 连接内核。详见[构建环境和验证方法](CONTRIBUTING.md)。
 
 首次构建会联网获取固定版本的依赖、应用补丁，产物写入 `dist/`。Flutter 界面位于 `client/`，Go 内核位于 `engine/`。Windows 和 Linux 通过 `cmd/procs/` 启动内核进程，Android 通过 `mobile/` 将内核编入应用。
 

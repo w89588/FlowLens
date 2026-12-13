@@ -1,3 +1,5 @@
+//go:build android || (linux && ohos)
+
 package engine
 
 import (
@@ -10,7 +12,7 @@ import (
 	C "github.com/metacubex/mihomo/constant"
 )
 
-func TestAndroidConnectionOwner(t *testing.T) {
+func TestMobileConnectionOwner(t *testing.T) {
 	original := process.DefaultPackageNameResolver
 	t.Cleanup(func() { process.DefaultPackageNameResolver = original })
 

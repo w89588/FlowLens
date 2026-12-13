@@ -19,9 +19,13 @@ FlowLens is an independent project released under the [GNU General Public Licens
 | [gozxing](https://github.com/makiuchi-d/gozxing/tree/v0.1.1) | v0.1.1 | 二维码识别 / QR decoding | [MIT and original ZXing notices](LICENSES/gozxing.txt) |
 | [Go](https://go.dev/src/) | 1.27.3 | 内核、运行时及鸿蒙编译器补丁 / Engine, runtime and HarmonyOS compiler patch | [BSD-3-Clause](LICENSES/Go.txt) |
 | [Flutter](https://github.com/flutter/flutter/tree/3.50.1) | 3.50.1 | 客户端界面和运行时 / Client UI and runtime | [BSD-3-Clause](LICENSES/Flutter.txt) |
+| [CPF Flutter for OpenHarmony](https://gitcode.com/CPF-Flutter/flutter_flutter/tree/3.41.9+ohos-1.0.4) | 3.41.9+ohos-1.0.4 · `4496580` | 鸿蒙 Flutter 引擎与嵌入层 / HarmonyOS Flutter runtime and embedding | [BSD-3-Clause](LICENSES/Flutter.txt) · `resources/rawfile/flutter_assets/NOTICES.Z` |
 | [Inno Setup](https://github.com/jrsoftware/issrc/blob/4b282c674e40ac27464dac3e2e3988dbf3135806/Files/Languages/ChineseSimplified.isl) | 6.5.0+ · `4b282c6` | 简体中文语言文件 / Simplified Chinese translation by Zhenghan Yang (Kira) | [Inno Setup License](LICENSES/InnoSetup.txt) |
 
 ## 源码与修改记录 · Source and changes
+
+- **2026-12-13**　调整 Mihomo 补丁，让 Android 与鸿蒙共用系统 DNS 列表更新和移动端连接归属查询。鸿蒙界面通过本项目的 Material 兼容层复用客户端源码。
+- **December 13, 2026**　The Mihomo patch shares mobile DNS updates and connection attribution across Android and HarmonyOS. A local Material adapter lets both targets build the same client sources.
 
 - **2026-12-13**　仅鸿蒙构建使用 `patches/ohos-go.patch` 修改 Go 1.27.3 副本，适配动态装载时的线程本地存储和进程参数。改动涉及 x86 指令生成、ARM64 运行时和 cgo 初始化。
 - **December 13, 2026**　HarmonyOS builds apply `patches/ohos-go.patch` to a private copy of Go 1.27.3 for dynamic TLS and constructor arguments in a dynamically loaded library. Changes cover x86 code generation, the ARM64 runtime and cgo initialization.

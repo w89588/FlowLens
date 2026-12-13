@@ -11,6 +11,8 @@ import (
 	"github.com/metacubex/mihomo/tunnel"
 )
 
+const mobileTunnel = false
+
 type platformState struct {
 	system bool
 	tun    *sing_tun.Listener

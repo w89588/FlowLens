@@ -16,7 +16,7 @@
 | --- | --- |
 | 共用 | Git、Go 1.27.3、PowerShell 7。Windows、Linux 和 Android 还需要 Flutter 3.50.1 |
 | Linux x64 | Ubuntu 22.04、clang、CMake、Ninja、pkg-config、libgtk-3-dev、libstdc++-12-dev、OpenGL 和中文字体 |
-| HarmonyOS arm64 / x86_64 | Windows x64 上的 DevEco Studio 6.1.1，内含 API 24 SDK、JBR、Node、ohpm、hvigor 和原生编译器 |
+| HarmonyOS arm64 / x86_64 | Windows x64 上的 DevEco Studio 26.0.0，内含 API 26 SDK、JBR、Node、ohpm、hvigor 和原生编译器 |
 | Windows x64 | Visual Studio 2022「使用 C++ 的桌面开发」、CMake。制作安装程序需 Inno Setup 6.5+ |
 | Android arm64 | JDK 17、Android SDK Platform 36 和 37、Build Tools 36.0.0 和 37.0.0、NDK 28.2.13676358。设置 `JAVA_HOME` 和 `ANDROID_HOME` |
 
@@ -46,7 +46,7 @@ Create a branch in your fork. Run the [build commands](README_EN.md#build-from-s
 | --- | --- |
 | Common | Git, Go 1.27.3 and PowerShell 7. Flutter 3.50.1 is also required for Windows, Linux and Android. |
 | Linux x64 | Ubuntu 22.04, clang, CMake, Ninja, pkg-config, libgtk-3-dev, libstdc++-12-dev, OpenGL and Chinese fonts |
-| HarmonyOS arm64 / x86_64 | DevEco Studio 6.1.1 on Windows x64 with the API 24 SDK, JBR, Node, ohpm, hvigor and native compiler |
+| HarmonyOS arm64 / x86_64 | DevEco Studio 26.0.0 on Windows x64 with the API 26 SDK, JBR, Node, ohpm, hvigor and native compiler |
 | Windows x64 | Visual Studio 2022 with Desktop development with C++, CMake and, for the installer, Inno Setup 6.5+ |
 | Android arm64 | JDK 17, Android SDK Platforms 36 and 37, Build Tools 36.0.0 and 37.0.0, and NDK 28.2.13676358. Set `JAVA_HOME` and `ANDROID_HOME`. |
 
@@ -88,13 +88,23 @@ Run `bash scripts/build-linux.sh` to prepare the pinned dependencies, check Go, 
 pwsh -NoProfile -File scripts/build-harmony.ps1 -DevEco "D:\DevEco Studio"
 ```
 
+首次构建会下载 [CPF Flutter](https://gitcode.com/CPF-Flutter/flutter_flutter/tree/3.41.9+ohos-1.0.4) 的 `3.41.9+ohos-1.0.4`，校验提交 `4496580ac8668b23e2dfbd0b732c889f818e6e05`。可用 `-FlutterOhos` 指向相同版本。脚本在 `build/oh-ui-*` 中使用原始 `client/lib`、鸿蒙依赖锁和 Material 接口适配层生成 Flutter AOT，按架构配套 flutter.har。首次联网准备后可加 `-Offline`。在该临时 UI 工程中用同一套鸿蒙 Flutter 运行 `flutter test --no-pub`。
+
 脚本在 `.tools/` 内单独准备 Go 1.27.3 副本，应用 `patches/ohos-go.patch` 后编译动态库。构建使用独立缓存和 `build/hap-*` 工程，不修改系统 Go 或使用本地签名。可用 `-Abi x86_64` 或 `-Abi arm64-v8a` 单独构建。升级 Go 时需重新审查线程本地存储和运行时初始化补丁。
 
 在 API 24 的专用 x86_64 模拟器安装 `dist/` 中的模拟器 HAP。启动 `dev.procs.flowlens` 的 `EntryAbility`，新增并应用直连示例，重启后核对配置。启动本机代理，用自己的测试应用发送 HTTP 请求，核对最近连接。指定测试主机并确认抓包，再次发送请求，检查会话、关闭抓包并停止代理。ARM64 真机测试需单独签名，不将证书、Profile 或私钥提交到仓库。
 
+使用 HDC 配对后验证同一个码只能用一次，电脑无法管理订阅、备份和更新。公开包不申请受限包名权限。仅在签名 Profile 已获得相应授权的情况下，使用 `-PrivilegedBundleInfo` 构建单独的受限权限测试包。该包不进入公开发布清单。
+
+在支持系统 VPN 授权的真机上验证拒绝、允许、关闭、系统撤销、切网和后台恢复。检查 IPv4、IPv6、排除网段、DNS 选项和应用归属。系统不返回身份时不得用历史包名代替。缺少授权弹窗的模拟器只能验证超时清理和手动代理，不能据此认定真机 VPN 可用。使用自有测试应用验证用户 CA 安装、指纹、HTTPS 白名单和移除后的恢复。
+
+The first build downloads CPF Flutter `3.41.9+ohos-1.0.4`. Use `-FlutterOhos` for a pinned local checkout and `-Offline` after populating caches. The script stages the Android client's Dart sources with the HarmonyOS dependency lock and Material adapter. Run the same Flutter toolchain in the generated UI directory for widget tests.
+
 The script patches a separate Go 1.27.3 tree under `.tools/`, uses an isolated cache and creates unsigned HAPs in independent `build/hap-*` projects. Pass `-Abi x86_64` or `-Abi arm64-v8a` to build one ABI. Review the dynamic TLS and runtime initialization changes in `patches/ohos-go.patch` when upgrading Go.
 
 Install the emulator HAP on a dedicated API 24 x86_64 emulator. Launch `dev.procs.flowlens` / `EntryAbility`, apply the direct example and restart to verify persistence. Start the proxy, send a test request through it, verify recent connections and explicitly select your test host for capture. Repeat the request, inspect the session and stop capture and proxying. Sign separately for physical devices. Keep private keys, profiles and signing files out of Git.
+
+Test HDC pairing, one-use codes and remote access restrictions. Only use `-PrivilegedBundleInfo` with an approved profile for that restricted permission. The resulting package stays outside public releases. On a physical device test VPN approval and revocation, route exclusions, DNS, network changes, background use, package attribution and CA trust. An emulator without the system approval dialog only exercises the timeout path.
 
 ### Android arm64
 

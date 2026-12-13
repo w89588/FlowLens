@@ -17,6 +17,16 @@
       "exported": true,
       "skills": [{"entities":["entity.system.home"],"actions":["ohos.want.action.home"]}]
     }],
-    "requestPermissions": [{"name":"ohos.permission.INTERNET"}]
+    "extensionAbilities": [{
+      "name": "FlowLensVpn",
+      "type": "vpn",
+      "srcEntry": "./ets/vpn/FlowLensVpn.ets",
+      "exported": false
+    }],
+    "requestPermissions": [
+      {"name":"ohos.permission.INTERNET"},
+      {"name":"ohos.permission.GET_NETWORK_INFO"},
+      {"name":"ohos.permission.ACCESS_CERT_MANAGER"}
+    ]
   }
 }

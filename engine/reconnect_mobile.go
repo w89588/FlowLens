@@ -1,3 +1,5 @@
+//go:build android || (linux && ohos)
+
 package engine
 
 import (
@@ -8,11 +10,11 @@ import (
 	"github.com/metacubex/mihomo/dns"
 )
 
-// Android's per-app default network callback is authoritative. Do not query
+// The mobile host's default network callback is authoritative. Do not query
 // netlink or try to acquire a VPN from the engine on this platform.
 func (e *Engine) watchLink(_ context.Context) {}
 
-// UpdateUnderlay is called by the in-process Android bridge only. No HTTP
+// UpdateUnderlay is called by the in-process mobile bridge only. No HTTP
 // endpoint can supply DNS servers. The system resolver remains separate from
 // the user's Mihomo policy, proxy and fallback nameservers.
 func (e *Engine) UpdateUnderlay(kind string, online bool, servers string, revision int32, scene string) {
@@ -32,6 +34,9 @@ func (e *Engine) UpdateUnderlay(kind string, online bool, servers string, revisi
 	var id [32]byte
 	binary.LittleEndian.PutUint32(id[:], uint32(revision))
 	dns.UpdateSystemDNS(addresses)
+	e.dashboard.cacheMu.Lock()
+	e.dashboard.expires = time.Time{}
+	e.dashboard.cacheMu.Unlock()
 	v := linkObservation{known: true, online: online, identity: id, kind: name, external: kind == "vpn"}
 	if online && (kind == "wifi" || kind == "ethernet") {
 		v.scene, v.manual = decodeAndroidScene(scene)

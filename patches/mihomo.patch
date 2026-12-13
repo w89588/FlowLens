@@ -245,6 +245,15 @@ index 831e195..c2436fa 100644
  				if err != nil {
  					log.Debugln("[DNS] resolve %s error: %s", metadata.Host, err.Error())
  				} else {
+@@ -353,7 +360,7 @@ func resolveMetadata(metadata *C.Metadata) (proxy C.Proxy, rule C.Rule, err erro
+ 		FindProcess: func() {
+ 			if attemptProcessLookup {
+ 				attemptProcessLookup = false
+-				if !features.Android {
++				if !features.Android && process.DefaultPackageNameResolver == nil {
+ 					// normal check for process
+ 					uid, path, err := process.FindProcessName(metadata.NetWork.String(), metadata.SrcIP, int(metadata.SrcPort))
+ 					if err != nil {
 @@ -479,6 +486,9 @@ func handleUDPConn(packet C.PacketAdapter) {
  			logMetadata(metadata, rule, rawPc)
  
@@ -453,11 +462,25 @@ index 24ab67f..9588f7f 100644
  	if err != nil {
  		return nil, err
  	}
-diff --git a/dns/patch_android.go b/dns/patch_android.go
-index 138e95d..430b1b4 100644
+diff --git a/dns/system_common.go b/dns/system_common.go
+--- a/dns/system_common.go
++++ b/dns/system_common.go
+@@ -1,4 +1,4 @@
+-//go:build !android
++//go:build !android && !ohos
+ 
+ package dns
+ 
+diff --git a/dns/patch_android.go b/dns/patch_mobile.go
+similarity index 60%
+rename from dns/patch_android.go
+rename to dns/patch_mobile.go
 --- a/dns/patch_android.go
-+++ b/dns/patch_android.go
-@@ -3,10 +3,13 @@
++++ b/dns/patch_mobile.go
+@@ -1,12 +1,15 @@
+-//go:build android
++//go:build android || (linux && ohos)
+ 
  package dns
  
  import (

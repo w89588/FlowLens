@@ -90,6 +90,14 @@ extension _NodeActions on _MihomoState {
   }
 
   Future<String?> _nodeQr() async {
+    if (Gateway.harmony) {
+      try {
+        return await Gateway.platform.invokeMethod<String>('scanQr');
+      } on PlatformException {
+        if (mounted) widget.notify('未能扫码，请重试或通过剪贴板导入。');
+        return null;
+      }
+    }
     if (!Platform.isAndroid) {
       try {
         final path = await Gateway.platform.invokeMethod<String>('openNodeQr');
@@ -152,9 +160,9 @@ extension _NodeActions on _MihomoState {
     if (!await widget.confirm(
           qr ? '从二维码导入节点？' : '从剪贴板批量导入？',
           qr
-              ? '${Platform.isAndroid ? '将打开相机，请对准节点二维码。' : '选择 PNG 或 JPEG 图片，最大 4 MiB。'}仅在本机识别并预检节点，不自动访问二维码中的链接。确认导入后认证信息会保存在本机。'
+              ? '${Gateway.mobileHost ? '将打开相机，请对准节点二维码。' : '选择 PNG 或 JPEG 图片，最大 4 MiB。'}仅在本机识别并预检节点，不自动访问二维码中的链接。确认导入后认证信息会保存在本机。'
               : '支持分享链接（每行一个）、Base64 订阅内容、Clash YAML 的 proxies 列表和 JSON 数组，每次不超过 1 MiB。支持 HTTP、SOCKS5、SS、Trojan、VMess、VLESS、Hysteria2 和 TUIC v5 的常用参数。\n\n仅读取一次，预检通过后再确认。不显示原文。认证信息会随本机配置保存，导入后请清理剪贴板。',
-          qr ? (Platform.isAndroid ? '开启相机' : '选择图片') : '读取并预检',
+          qr ? (Gateway.mobileHost ? '开启相机' : '选择图片') : '读取并预检',
         ) ||
         !mounted) {
       return;

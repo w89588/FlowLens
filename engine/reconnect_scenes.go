@@ -217,7 +217,7 @@ func (e *Engine) sceneView() map[string]any {
 		items = append(items, map[string]any{"id": b.ID, "name": name, "profile": b.Profile, "kind": b.Kind, "manual": b.Manual, "missing": x == nil})
 	}
 	return map[string]any{
-		"supported": runtime.GOOS != "linux",
+		"supported": runtime.GOOS != "linux" || mobileTunnel,
 		"enabled":   s.prefs.Enabled, "version": s.version, "network": s.network, "kind": s.kind,
 		"revision": e.library.Revision, "active": e.library.Active, "profiles": entries,
 		"items": items, "current": current, "damaged": s.damaged, "manual": s.manual,

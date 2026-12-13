@@ -108,7 +108,7 @@ void main() {
         expect(overview['connections'], 0);
         expect(overview['recent'], isEmpty);
         await g.post('/procs/theme', {'mode': 'dark'});
-        expect((await g.read('/procs/report'))['version'], '0.17.0');
+        expect((await g.read('/procs/report'))['version'], '0.18.0');
         expect((await g.read('/procs/app-update'))['stage'], 'idle');
         if (Platform.isWindows) {
           final broker = await g.read('/procs/tun-service');
@@ -409,7 +409,7 @@ rules:
       await temp.delete(recursive: true);
     }
   }, skip: binary == null);
-  test('Pair over a real ADB forward with a one-use code', () async {
+  test('Pair over a real USB forward with a one-use code', () async {
     final g = await Gateway.usb(int.parse(port!), code!);
     try {
       final mobileStatus = await g.read('/procs/status');

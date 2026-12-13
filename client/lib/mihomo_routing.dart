@@ -18,7 +18,7 @@ enum _QuickRoute {
   String get field => this == development
       ? '测试站点域名，每行一个（选填）'
       : byApp
-      ? '进程名或 Android 包名，每行一个'
+      ? '进程名或应用包名，每行一个'
       : '域名后缀，每行一个';
   String get summary => this == custom
       ? '仅在规则引用时使用此组'

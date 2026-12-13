@@ -1225,7 +1225,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
               label: const Text('批量导入'),
             ),
             IconButton(
-              tooltip: Platform.isAndroid ? '扫码导入节点' : '从二维码图片导入',
+              tooltip: Gateway.mobileHost ? '扫码导入节点' : '从二维码图片导入',
               icon: const Icon(Icons.qr_code_scanner),
               onPressed: () => importNodes(qr: true),
             ),

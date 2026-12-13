@@ -203,6 +203,8 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
   int view = 0, page = 0, requestTab = 0, generation = 0;
   int? usb;
   String? adbPath;
+  bool usingHdc = false;
+  int? hdcRemotePort;
   String? serial;
   Json status = {}, detail = {}, nodes = {};
   List<Json> rows = [], routes = [], items = [], paused = [];
@@ -594,7 +596,7 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
     }
     await perform(() async {
       if (enabled &&
-          Platform.isAndroid &&
+          Gateway.mobileHost &&
           await Gateway.platform.invokeMethod('lan') != true) {
         throw Exception('局域网权限未授予，请检查应用权限。');
       }

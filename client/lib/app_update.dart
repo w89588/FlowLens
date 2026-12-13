@@ -16,6 +16,9 @@ class _UpdateSession extends ChangeNotifier with WidgetsBindingObserver {
   String issue = '', note = '';
   ({String name, String digest})? pending;
   bool get android => status['target'] == 'android-arm64';
+  bool get harmony =>
+      status['target'] == 'harmonyos-arm64' ||
+      status['target'] == 'harmonyos-x64';
   bool get working =>
       const {'checking', 'downloading', 'verifying'}.contains(status['stage']);
   bool get foreground => switch (WidgetsBinding.instance.lifecycleState) {
@@ -126,7 +129,7 @@ class _UpdateSession extends ChangeNotifier with WidgetsBindingObserver {
     note = '';
     notifyListeners();
     try {
-      if (android && name == 'page') {
+      if ((android || harmony) && name == 'page') {
         await Gateway.platform.invokeMethod<dynamic>('openReleasePage');
         return;
       }
@@ -135,11 +138,20 @@ class _UpdateSession extends ChangeNotifier with WidgetsBindingObserver {
         'viaGH': viaGH,
         'confirmed': true,
         if (digest != null &&
-            const {'download', 'install', 'folder'}.contains(name))
+            const {'download', 'install', 'folder', 'export'}.contains(name))
           'sha256': digest,
       });
       if (closed) return;
-      if (name == 'install' && android && !data.containsKey('stage')) {
+      if (name == 'export' && harmony && !data.containsKey('stage')) {
+        if (file.isEmpty || file != data['hapName'] || digest == null) {
+          throw Exception('下载文件与确认的版本不一致，请重新检查。');
+        }
+        note =
+            await Gateway.platform.invokeMethod<String>('saveUpdate', {
+              'hapName': file,
+            }) ??
+            '已取消导出';
+      } else if (name == 'install' && android && !data.containsKey('stage')) {
         final apk = data['apkName'];
         if (apk is! String || apk.isEmpty || apk != file || digest == null) {
           throw Exception('安装包与已确认的版本不一致，请重新检查更新');
@@ -200,6 +212,7 @@ class _AppUpdateState extends State<AppUpdatePage> {
   Json get status => session.status;
   bool get busy => session.busy;
   bool get android => session.android;
+  bool get harmony => session.harmony;
   bool get windows => status['target'] == 'windows-x64';
   String get stage => status['stage'] ?? 'idle';
   bool get ready => stage == 'ready';
@@ -277,6 +290,11 @@ class _AppUpdateState extends State<AppUpdatePage> {
         '将打开系统文件管理器。未签名的安装包无法验证发布者身份，请仅在可信环境中使用。',
         '打开目录',
       ),
+      'export' => (
+        '保存鸿蒙开发包？',
+        '$file\n\n将再次核验 SHA-256 并打开系统文件选择器。真机需要匹配原应用和目标设备的签名。',
+        '选择位置',
+      ),
       'install' => (
         '调用系统安装程序？',
         '$file\n\n将再次验证 SHA-256，随后由系统提示安装。请先保存未提交的工作。${android ? '仅能覆盖安装包名和签名一致的版本。' : ''}',
@@ -333,6 +351,8 @@ class _AppUpdateState extends State<AppUpdatePage> {
                             ? (status['portable'] == true ? 'Windows x64 便携版' : 'Windows x64')
                             : android
                             ? 'Android ARM64'
+                            : harmony
+                            ? (status['target'] == 'harmonyos-arm64' ? 'HarmonyOS ARM64' : 'HarmonyOS 模拟器')
                             : '本机'}',
                       ),
                       box([
@@ -380,6 +400,13 @@ class _AppUpdateState extends State<AppUpdatePage> {
                         ] else if (busy || working) ...[
                           space,
                           const LinearProgressIndicator(),
+                        ],
+                        if (harmony) ...[
+                          space,
+                          Text(
+                            '发布的 HAP 未签名。导出后请使用 DevEco Studio 签名并安装，模拟器使用 x64 包。升级前请备份配置。',
+                            style: context.fl.compact,
+                          ),
                         ],
                         if (ready && windows) ...[
                           space,
@@ -431,7 +458,14 @@ class _AppUpdateState extends State<AppUpdatePage> {
                                 onPressed: busy ? null : () => action('cancel'),
                                 child: const Text('取消下载'),
                               ),
-                            if (ready && (android || status['signed'] == true))
+                            if (ready && harmony)
+                              FilledButton(
+                                onPressed: busy ? null : () => action('export'),
+                                child: const Text('导出 HAP'),
+                              ),
+                            if (ready &&
+                                !harmony &&
+                                (android || status['signed'] == true))
                               FilledButton(
                                 onPressed: busy
                                     ? null
@@ -451,7 +485,7 @@ class _AppUpdateState extends State<AppUpdatePage> {
                           ],
                         ),
                       ]),
-                      if (windows || android) ...[
+                      if (windows || android || harmony) ...[
                         heading('自动检查'),
                         box([
                           SwitchListTile(
@@ -493,7 +527,7 @@ class _AppUpdateState extends State<AppUpdatePage> {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            if (windows || android)
+                            if (windows || android || harmony)
                               FilledButton.icon(
                                 onPressed: working || busy
                                     ? null

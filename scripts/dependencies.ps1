@@ -1,7 +1,7 @@
 # Checked for every build, including offline builds.
 $procsUpstreams = [ordered]@{
     FlClash = @{ Path = '.upstream/flclash'; Revision = 'deba70d80d2af509171f9c6465de9d14719f0399'; Repository = 'concord-net/FlClash'; Tag = 'v0.9.5' }
-    Mihomo = @{ Path = '.upstream/flclash/core/Clash.Meta'; Revision = 'fea29264f541cba170bb8b7dda84697aa1dbcc3b'; Patch = 'mihomo.patch' }
+    Mihomo = @{ Path = '.upstream/flclash/core/Clash.Meta'; Revision = 'fea29264f541cba170bb8b7dda84697aa1dbcc3b'; Patch = 'mihomo.patch'; PreviousFiles = @('hub/executor/procs_test.go'); PreviousTree = @('b3acb662cf0320ab8bd29c4411d4fc634f2a5f0b', '215c8a48cdb55178019643cc67912fcb32118375') }
     Sniffy = @{
         Path = '.sources/sniffy'; Revision = '8c7b66dcf15513f56bcf58977291f3b399dbf3de'
         Repository = 'mintfog/sniffy'; Tag = 'v1.0.0'; Patch = 'sniffy.patch'
@@ -29,13 +29,19 @@ function Add-ProcsPatch($ProjectRoot, $Source) {
     git -C $path diff --cached --quiet
     if ($LASTEXITCODE -ne 0) { throw $conflict }
     $extra = git -C $path ls-files --others --exclude-standard
-    if ($LASTEXITCODE -ne 0 -or $extra) { throw $conflict }
+    if ($LASTEXITCODE -ne 0 -or ($extra | Where-Object { $_ -notin $Source.PreviousFiles })) { throw $conflict }
     $scratch = Join-Path ([IO.Path]::GetTempPath()) ("procs-update-" + [guid]::NewGuid().ToString('N'))
     $prior = $env:GIT_INDEX_FILE
     try {
         $env:GIT_INDEX_FILE = $scratch
         git -C $path read-tree HEAD
         Assert-ProcsSuccess
+        # Files introduced by the previous patch are untracked in the real
+        # checkout. Include only those known paths in the temporary index.
+        foreach ($file in $Source.PreviousFiles) {
+            git -C $path -c core.safecrlf=false add -- $file
+            Assert-ProcsSuccess
+        }
         git -C $path -c core.safecrlf=false add --update
         Assert-ProcsSuccess
         $tree = git -C $path write-tree

@@ -16,7 +16,7 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
   final mtu = TextEditingController(), exclude = TextEditingController();
   Json? defaults, geo;
   String stack = '', issue = '', geoError = '';
-  bool android = Platform.isAndroid,
+  bool android = Gateway.mobileHost,
       hijack = false,
       strict = false,
       active = false,
@@ -59,7 +59,7 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
           : await g.post('/procs/network', settings);
       if (!mounted) return;
       defaults = data['defaults'];
-      android = data['android'] as bool? ?? Platform.isAndroid;
+      android = data['android'] as bool? ?? Gateway.mobileHost;
       fill(data['settings']);
       active = data['active'] == true;
       if (settings != null) {

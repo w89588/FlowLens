@@ -76,7 +76,7 @@ func diagnosticHost(authority string) string {
 var packageNamePattern = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$")
 
 // ProcsTLSOwner scopes client trust decisions to the verified package returned
-// by Android. Shared UIDs and missing owners use a separate, anonymous bucket.
+// by the mobile VPN. Shared UIDs and missing owners use a separate, anonymous bucket.
 // Never derive an owner from a request header or a remote client address.
 func (s source) ProcsTLSOwner() (string, bool) {
 	if !s.androidTun {

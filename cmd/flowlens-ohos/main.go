@@ -1,8 +1,8 @@
 //go:build linux && !android && ohos
 
-// FlowLens' HarmonyOS host links the same in-process engine as the desktop.
-// ArkTS only receives responses for named local operations, never a bearer
-// token, an arbitrary URL or a native file handle.
+// The private method channel transfers the engine endpoint to our Flutter
+// isolate, just as the Android host does. It is never returned via an intent,
+// a shared file or a public listening address.
 package main
 
 /*
@@ -11,114 +11,152 @@ package main
 import "C"
 
 import (
-	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
-	"io"
-	"net/http"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
-	"time"
+	"sync/atomic"
 
 	"github.com/mintfog/sniffy/procs/engine"
+	"github.com/mintfog/sniffy/procs/internal/ohvpn"
 )
 
 var host struct {
 	sync.Mutex
-	core        *engine.Engine
-	Base, Token string
+	core *engine.Engine
+	dir  string
+	vpn  ohvpn.Host
 }
-var local = http.Client{
-	Transport:     &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 2},
-	Timeout:       60 * time.Second,
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
-var reads = map[string]string{
-	"status": "/procs/status", "dashboard": "/procs/dashboard",
-	"profiles": "/procs/library", "nodes": "/procs/nodes",
-	"sessions": "/api/sessions?page=1&pageSize=50",
-}
-var writes = map[string]string{
-	"start": "/procs/start", "stop": "/procs/stop", "port": "/procs/port",
-	"mode": "/procs/mode", "select": "/procs/select",
-	"library": "/procs/library", "capture": "/procs/capture", "clear": "/procs/clear",
+var extension ohvpn.Extension
+
+type networkIPs struct{ Lan, All string }
+
+var localIPs atomic.Pointer[networkIPs]
+
+func addresses(lanOnly bool) string {
+	if ips := localIPs.Load(); ips != nil {
+		if lanOnly {
+			return ips.Lan
+		}
+		return ips.All
+	}
+	return ""
 }
 
-func failure(msg string) string {
-	b, _ := json.Marshal(map[string]any{"success": false, "message": msg})
-	return string(b)
-}
-
-func invoke(action, payload string) string {
+func invoke(action, payload string) (string, error) {
+	// Never hold the UI host lock while waiting for the extension IPC peer.
+	switch action {
+	case "open":
+		return extension.Open(payload)
+	case "join":
+		var q struct {
+			Nonce string
+			FD    int
+		}
+		if json.Unmarshal([]byte(payload), &q) != nil {
+			return "", errors.New("VPN 传参失败")
+		}
+		return "", extension.Join(q.Nonce, q.FD)
+	case "fail":
+		var q struct{ Nonce, Code string }
+		if json.Unmarshal([]byte(payload), &q) != nil {
+			return "", errors.New("VPN 传参失败")
+		}
+		return "", extension.Fail(q.Nonce, q.Code)
+	case "next":
+		return extension.Next(payload), nil
+	case "leave":
+		extension.Close()
+		return "", nil
+	}
 	host.Lock()
 	defer host.Unlock()
-	if action == "init" {
+	if action == "start" {
 		if host.core == nil {
+			var q struct {
+				Dir      string
+				Material []byte
+			}
+			if json.Unmarshal([]byte(payload), &q) != nil {
+				return "", errors.New("启动参数无效")
+			}
+			defer clear(q.Material)
+			if err := engine.ConfigureHarmonyKeys(q.Material); err != nil {
+				return "", err
+			}
+			payload = q.Dir
 			if !filepath.IsAbs(payload) || filepath.Clean(payload) != payload {
-				return failure("应用目录无效")
+				return "", errors.New("应用目录无效")
 			}
-			if err := os.Setenv("HOME", payload); err != nil {
-				return failure("无法设置沙箱目录")
+			for k, v := range map[string]string{"HOME": payload, "TMPDIR": payload, "SSL_CERT_DIR": "/etc/security/certificates"} {
+				if err := os.Setenv(k, v); err != nil {
+					return "", err
+				}
 			}
-			if err := os.Setenv("TMPDIR", payload); err != nil {
-				return failure("无法设置临时目录")
-			}
+			engine.SetResolver(host.vpn.Resolve)
+			engine.SetLocalIPs(addresses)
 			core, err := engine.New(payload)
 			if err != nil {
-				return failure("内核启动失败 " + err.Error())
+				return "", err
 			}
-			var ep struct{ Base, Token string }
-			if json.Unmarshal([]byte(core.Endpoint()), &ep) != nil {
-				core.Close()
-				return failure("无法连接本机内核")
-			}
-			host.core, host.Base, host.Token = core, ep.Base, ep.Token
+			host.core, host.dir = core, payload
+			core.StartReleaseChecks()
 		}
-		action = "status"
+		return host.core.Endpoint(), nil
 	}
 	if host.core == nil {
-		return failure("内核尚未启动")
+		return "", errors.New("内核尚未启动")
 	}
-	method, path := http.MethodGet, reads[action]
-	var body io.Reader
-	if path == "" {
-		method, path = http.MethodPost, writes[action]
-		if path == "" || !json.Valid([]byte(payload)) {
-			return failure("不支持的操作")
+	switch action {
+	case "prepare":
+		cfg, err := host.core.TunSettings()
+		if err != nil {
+			return "", err
 		}
-		if action == "start" {
-			var cmd struct {
-				Port int  `json:"port"`
-				LAN  bool `json:"lan"`
-			}
-			if json.Unmarshal([]byte(payload), &cmd) != nil || cmd.Port < 1024 || cmd.Port > 65535 || cmd.LAN {
-				return failure("本机端口须为 1024–65535")
-			}
-			b, _ := json.Marshal(cmd)
-			payload = string(b)
+		_, err = host.vpn.Begin(host.dir, host.core, cfg)
+		return "", err
+	case "state":
+		return host.vpn.State(), nil
+	case "stopVpn":
+		host.vpn.Stop()
+		return "", nil
+	case "network":
+		var q struct {
+			Kind, Gateway, DNS, Lan, All string
+			Online                       bool
+			Revision                     uint32
 		}
-		body = bytes.NewBufferString(payload)
+		if json.Unmarshal([]byte(payload), &q) != nil {
+			return "", errors.New("网络状态无效")
+		}
+		// Only the digest of the default gateway reaches scene storage. A
+		// gateway is not unique, so the match must always be confirmed manually.
+		scene := ""
+		if q.Gateway != "" {
+			digest := sha256.Sum256([]byte(q.Kind + "\x00" + q.Gateway))
+			scene = "m" + hex.EncodeToString(digest[:])
+		}
+		localIPs.Store(&networkIPs{q.Lan, q.All})
+		host.core.UpdateUnderlay(q.Kind, q.Online, q.DNS, int32(q.Revision), scene)
+		return "", nil
 	}
-	req, err := http.NewRequest(method, host.Base+path, body)
-	if err != nil {
-		return failure("请求无效")
-	}
-	req.Header.Set("Authorization", "Bearer "+host.Token)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := local.Do(req)
-	if err != nil {
-		return failure("无法连接本机内核，请重试")
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20+1))
-	if err != nil || len(data) > 8<<20 || !json.Valid(data) {
-		return failure("内核响应过大或不可用")
-	}
-	return string(data)
+	return "", errors.New("不支持的本机操作")
 }
 
 //export FlowLensInvoke
 func FlowLensInvoke(action, payload *C.char) *C.char {
-	return C.CString(invoke(C.GoString(action), C.GoString(payload)))
+	value, err := invoke(C.GoString(action), C.GoString(payload))
+	reply := struct {
+		Value string
+		Error string
+	}{Value: value}
+	if err != nil {
+		reply.Error = err.Error()
+	}
+	b, _ := json.Marshal(reply)
+	return C.CString(string(b))
 }
 func main() {}

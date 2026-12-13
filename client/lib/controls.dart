@@ -133,7 +133,8 @@ extension _Controls on _Desk {
       return;
     }
     if (remote) return;
-    final android = Theme.of(context).platform == TargetPlatform.android;
+    final android =
+        Gateway.harmony || Theme.of(context).platform == TargetPlatform.android;
     String httpsHint() => status['https']?['enabled'] == true
         ? '已开启 HTTPS 解密，开始抓包后按已授权的范围解密。'
         : 'HTTPS 将保持加密。可在「HTTPS 调试」里单独开启。';
@@ -259,8 +260,12 @@ extension _Controls on _Desk {
       return;
     }
     await perform(() async {
-      final active = await Gateway.platform.invokeMethod<bool>('vpn', on);
-      if (active != on) throw Exception('系统未确认 VPN 状态，请重新检查网络入口。');
+      try {
+        final active = await Gateway.platform.invokeMethod<bool>('vpn', on);
+        if (active != on) throw Exception('系统未确认 VPN 状态，请重新检查网络入口。');
+      } on PlatformException catch (error) {
+        throw Exception(error.message ?? '系统 VPN 操作失败，请重试。');
+      }
     });
   }
 
@@ -601,7 +606,9 @@ extension _Controls on _Desk {
         leading: const Icon(Icons.system_update_alt),
         title: const Text('应用更新'),
         subtitle: Text(
-          Platform.isLinux
+          Gateway.harmony
+              ? '打开发布页下载鸿蒙 HAP，真机安装需使用相同签名'
+              : Platform.isLinux
               ? '在浏览器中打开 GitHub 发布页，手动下载 Linux x64 包'
               : availableVersion.isEmpty
               ? '自动检查 GitHub Release、校验安装包'

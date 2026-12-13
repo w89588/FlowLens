@@ -58,7 +58,7 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
   int generation = 0;
   bool get enabled => config?['enabled'] == true;
   bool get capturing => widget.running && widget.capture != 'off';
-  bool get android => Platform.isAndroid || ca?['android'] == true;
+  bool get android => Gateway.mobileHost || ca?['android'] == true;
 
   @override
   void initState() {
@@ -84,7 +84,7 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (Platform.isAndroid && state == AppLifecycleState.resumed && !busy) {
+    if (Gateway.mobileHost && state == AppLifecycleState.resumed && !busy) {
       load();
     }
   }
@@ -199,13 +199,15 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
 
   Future<void> install() async {
     final active = ca!;
-    final note = Platform.isAndroid
+    final note = Gateway.harmony
+        ? '下一步将打开鸿蒙系统证书安装界面。若当前系统不支持，请导出公开证书后在系统设置中手动安装。'
+        : Gateway.mobileHost
         ? 'Android 11 及以上需在系统安全设置中选择“安装证书 → CA 证书”，再选下载目录里的公开证书。返回后请重新检测。'
         : '将公开根证书安装到当前 Windows 用户的受信任根证书存储。';
     if (!await widget.confirm(
       '信任 FlowLens 根证书？',
       '$note\n\n使用此信任库的应用将接受它签发的站点证书。只在受控测试环境使用，结束调试后请从系统移除不再需要的信任。\n\nSHA-256\n${active['sha256']}',
-      Platform.isAndroid ? '继续安装' : '确认安装',
+      Gateway.mobileHost ? '继续安装' : '确认安装',
     )) {
       return;
     }

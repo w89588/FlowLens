@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -16,10 +17,19 @@ import (
 	"github.com/mintfog/sniffy/internal/platform"
 )
 
-// Desktop user files and the HarmonyOS sandbox have no DPAPI/Android
-// Keystore. Protect the local key with the OS account boundary. A copy of
-// the entire directory (including this key) is not a password backup.
+// On Linux the account boundary protects the key. The HarmonyOS host
+// installs a HUKS-derived key wrapper before opening the configuration.
 var keyMu sync.Mutex
+var settingsKeyWrapper cipher.AEAD
+
+const wrapDomain = "FlowLens/settings.key/v1"
+
+func wrapLocalKey(key []byte) []byte {
+	if settingsKeyWrapper == nil {
+		return key
+	}
+	return settingsKeyWrapper.Seal(nil, nil, key, []byte(wrapDomain))
+}
 
 func settingsKey(dir string, create bool) ([]byte, error) {
 	keyMu.Lock()
@@ -35,7 +45,7 @@ func settingsKey(dir string, create bool) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err = f.Write(key); err == nil {
+		if _, err = f.Write(wrapLocalKey(key)); err == nil {
 			err = f.Sync()
 		}
 		if err = errors.Join(err, f.Close()); err != nil {
@@ -52,12 +62,42 @@ func settingsKey(dir string, create bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Size() != 32 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+	if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || (st.Size() != 32 && (settingsKeyWrapper == nil || st.Size() != int64(32+settingsKeyWrapper.Overhead()))) || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
 		return nil, errors.New("配置密钥格式或权限无效")
 	}
-	key := make([]byte, 32)
-	_, err = io.ReadFull(f, key)
-	return key, err
+	key := make([]byte, st.Size())
+	if _, err = io.ReadFull(f, key); err != nil {
+		return nil, err
+	}
+	if settingsKeyWrapper == nil {
+		return key, nil
+	}
+	if len(key) != 32 {
+		return settingsKeyWrapper.Open(nil, nil, key, []byte(wrapDomain))
+	}
+	// Migrate the original 0.17 sandbox key. Verify and sync the replacement
+	// before the atomic rename. An interrupted migration leaves a usable key.
+	wrapped := wrapLocalKey(key)
+	check, err := settingsKeyWrapper.Open(nil, nil, wrapped, []byte(wrapDomain))
+	if err != nil || !bytes.Equal(check, key) {
+		return nil, errors.New("系统密钥校验失败")
+	}
+	clear(check)
+	tmp, err := os.CreateTemp(dir, ".key-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err = tmp.Write(wrapped); err == nil {
+		err = tmp.Sync()
+	}
+	if err = errors.Join(err, tmp.Close()); err != nil {
+		return nil, err
+	}
+	if err = os.Rename(tmp.Name(), path); err != nil {
+		return nil, err
+	}
+	return key, nil
 }
 
 func localCrypt(data []byte, seal bool) ([]byte, error) {

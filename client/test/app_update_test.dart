@@ -31,6 +31,8 @@ class _UpdateMock extends Gateway {
       final request = body as Json;
       calls.add(request);
       switch (request['action']) {
+        case 'export':
+          return <String, dynamic>{'hapName': status['name']};
         case 'auto-on':
           status['automatic'] = true;
         case 'auto-off':
@@ -328,6 +330,40 @@ void main() {
     });
   });
 
+  testWidgets(
+    'HarmonyOS rechecks HAP before export and never calls the installer',
+    (t) async {
+      const file = 'FlowLens-1.0.0-harmonyos-arm64-unsigned.hap';
+      final api = _UpdateMock();
+      addTearDown(api.close);
+      api.status.addAll({
+        'stage': 'ready',
+        'target': 'harmonyos-arm64',
+        'name': file,
+        'sha256': _digest,
+      });
+      final native = <MethodCall>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(Gateway.platform, (call) async {
+        native.add(call);
+        return '已保存';
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(Gateway.platform, null),
+      );
+      await _open(t, api);
+      expect(find.text('打开系统安装器'), findsNothing);
+      expect(find.text('打开下载目录'), findsNothing);
+      await _press(t, '导出 HAP');
+      expect(api.calls, isEmpty);
+      await _press(t, '选择位置');
+      expect(api.calls.single['action'], 'export');
+      expect(api.calls.single['sha256'], _digest);
+      expect(native.single.method, 'saveUpdate');
+      expect(native.single.arguments, {'hapName': file});
+    },
+  );
   testWidgets('Automatic check is public and never starts installation', (
     t,
   ) async {

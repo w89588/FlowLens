@@ -75,7 +75,11 @@ func (e *Engine) collectReport(clearLog bool) reportData {
 	for i := range rows {
 		rows[i] = r.events[(r.next+reportLimit-i-1)%reportLimit]
 	}
-	return reportData{Version: Version, OS: runtime.GOOS, Architecture: runtime.GOARCH, GeneratedAt: time.Now().UnixMilli(), Running: e.proxyPort.Load() != 0, Events: rows}
+	osName := runtime.GOOS
+	if mobileTunnel && osName == "linux" {
+		osName = "harmonyos"
+	}
+	return reportData{Version: Version, OS: osName, Architecture: runtime.GOARCH, GeneratedAt: time.Now().UnixMilli(), Running: e.proxyPort.Load() != 0, Events: rows}
 }
 func (e *Engine) reportAPI(w http.ResponseWriter, r *http.Request) {
 	clearLog := false

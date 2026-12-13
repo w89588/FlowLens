@@ -138,7 +138,7 @@ extension _WindowControls on _Desk {
   }
 
   Future<void> startStop() => perform(() async {
-    if (running && Platform.isAndroid && status['tun'] == true) {
+    if (running && Gateway.mobileHost && status['tun'] == true) {
       await Gateway.platform.invokeMethod('vpn', false);
     }
     await api.post(running ? '/procs/stop' : '/procs/start', {'port': port});
@@ -225,7 +225,7 @@ extension _WindowControls on _Desk {
       if (!running) await startStop();
       if (!mounted || remote || !running || entryActive(choice)) return;
     }
-    if (Platform.isAndroid) {
+    if (Gateway.mobileHost) {
       await toggleVPN(choice == 'tun' && enabled);
     } else if (choice == 'manual') {
       await command('/procs/entry', {'mode': 'manual'});

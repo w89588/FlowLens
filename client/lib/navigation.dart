@@ -82,7 +82,7 @@ extension _Navigation on _Desk {
     );
     final device = remote ? '远程手机' : '本机';
     final deviceIcon = Icon(
-      remote || Platform.isAndroid
+      remote || Gateway.mobileHost
           ? Icons.smartphone
           : Icons.desktop_windows_outlined,
       color: context.fl.primary,

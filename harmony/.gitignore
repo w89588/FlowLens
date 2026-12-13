@@ -7,6 +7,9 @@
 **/.preview/
 **/.cache/
 /entry/libs/
+/entry/flutter.har
+/flutter/.dart_tool/
+/flutter/material_ui/.dart_tool/
 **/*.hap
 **/*.app
 **/*.p7b
