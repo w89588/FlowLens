@@ -1,3 +1,3 @@
 package engine
 
-const Version = "0.15.3"
+const Version = "0.16.0"

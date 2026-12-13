@@ -423,6 +423,18 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
       final nextPolicy = page == 0
           ? CaptureFilter.fromJson(await local!.read('/procs/filters'))
           : null;
+      if (page == 0 &&
+          !remote &&
+          (view == 1 || view == 4) &&
+          current['markRevision'] is int &&
+          current['markRevision'] != workspace.markRevision) {
+        final Json snapshot = await g.read('/procs/session-marks');
+        if (!mounted || generation != key || g != api) return;
+        if ((snapshot['revision'] as int) >= (workspace.markRevision ?? 0)) {
+          setState(() => syncMarks(snapshot));
+          if (view == 4) feed.snapshot = null;
+        }
+      }
       final breaks = widget.captureOnly
           ? await g.list('/api/breakpoints')
           : <Json>[];

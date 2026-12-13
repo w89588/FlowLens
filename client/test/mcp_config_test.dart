@@ -16,6 +16,8 @@ class _Engine extends Gateway {
     : super(Uri.parse(_origin), 'f' * 64, pin: remote ? 'paired' : '');
 
   final changes = <bool>[];
+  final permissions = <String>[];
+  int revision = 1;
   bool enabled = true, fail = false;
   int reads = 0;
   String key = _token, url = _url;
@@ -30,16 +32,47 @@ class _Engine extends Gateway {
       return <String, dynamic>{'mcp': enabled, 'port': 0, 'mode': 'rule'};
     }
     if (path == '/procs/dashboard') return <String, dynamic>{'uptime': 0};
-    if (path != '/procs/mcp') throw StateError('Unexpected $path');
+    if (path != '/procs/mcp' && path != '/procs/mcp/permissions') {
+      throw StateError('Unexpected $path');
+    }
     reads++;
     if (fail) throw Exception('private diagnostic $key');
-    if (method == 'POST') {
+    if (path == '/procs/mcp/permissions') {
+      final update = body as Json;
+      if (method != 'POST' || update['revision'] != '$revision' || !enabled) {
+        throw StateError('stale revision');
+      }
+      permissions
+        ..clear()
+        ..addAll(List<String>.from(update['permissions']));
+      revision++;
+    } else if (method == 'POST') {
       enabled = (body as Json)['enabled'];
+      if (!enabled) permissions.clear();
       changes.add(enabled);
     }
     return <String, dynamic>{
       'enabled': enabled,
-      if (enabled) ...{'url': url, 'token': key},
+      if (enabled) ...{
+        'url': url,
+        'token': key,
+        'revision': '$revision',
+        'permissions': permissions,
+        'groups': [
+          for (final (id, title, tool) in [
+            ('read', '查看与分析', 'get_status'),
+            ('sessions', '流量会话', 'set_capture_scope'),
+            ('breakpoints', '断点', 'save_breakpoint'),
+            ('network', '发送与重放', 'send_request'),
+          ])
+            <String, dynamic>{
+              'id': id,
+              'title': title,
+              'description': '工具权限说明',
+              'tools': [tool],
+            },
+        ],
+      },
     };
   }
 }
@@ -228,6 +261,42 @@ void main() {
     }
     expect(find.textContaining('无法确认本机 MCP 状态'), findsOneWidget);
   });
+
+  for (final width in [320.0, 1100.0]) {
+    testWidgets('MCP grants are explicit and revocable at width $width', (
+      t,
+    ) async {
+      final g = _Engine();
+      final copies = await _show(t, g, width: width);
+      expect(find.text('已开放 1 / 4 个工具'), findsOneWidget);
+      await _tap(t, find.text('管理权限'));
+      await _tap(t, find.text('显示工具名'));
+      expect(find.text('save_breakpoint'), findsOneWidget);
+      await _tap(t, find.text('流量会话'));
+      await _tap(t, find.text('取消'));
+      expect(g.permissions, isEmpty);
+      await _tap(t, find.text('管理权限'));
+      await _tap(t, find.text('断点'));
+      await _tap(t, find.text('保存权限'));
+      expect(g.permissions, ['breakpoints']);
+      expect(find.text('已开放 2 / 4 个工具'), findsOneWidget);
+      expect(find.text('本机 MCP · 已授权写入'), findsOneWidget);
+      await _tap(t, find.text('管理权限'));
+      await _tap(t, find.text('恢复只读'));
+      await _tap(t, find.text('保存权限'));
+      expect(g.permissions, isEmpty);
+      expect(find.text('本机 MCP · 只读'), findsOneWidget);
+      await _tap(t, find.text('管理权限'));
+      await _tap(t, find.text('发送与重放'));
+      g.revision++;
+      await _tap(t, find.text('保存权限'));
+      expect(find.textContaining('权限保存未确认'), findsOneWidget);
+      expect(g.permissions, isEmpty);
+      expect(find.textContaining(g.key), findsNothing);
+      expect(copies, isEmpty);
+      expect(t.takeException(), isNull);
+    });
+  }
 
   testWidgets('Paired clients cannot request MCP credentials', (t) async {
     final g = _Engine(remote: true);

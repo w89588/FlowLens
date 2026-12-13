@@ -27,7 +27,6 @@ import (
 	"github.com/mintfog/sniffy/capture/types"
 	"github.com/mintfog/sniffy/internal/api"
 	"github.com/mintfog/sniffy/internal/app"
-	"github.com/mintfog/sniffy/internal/mcp"
 	"github.com/mintfog/sniffy/internal/platform"
 )
 
@@ -84,22 +83,14 @@ type Engine struct {
 	platform                     platformState
 	managingService              bool // guarded by mu, including TUN entry changes
 	pairing                      pairing
-	mcpToken                     atomic.Pointer[string]
+	mcp                          atomic.Pointer[mcpSession]
+	marks                        sessionMarks // guarded by mu
 }
 
 func token() string { var b [32]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
 func (e *Engine) Endpoint() string {
 	b, _ := json.Marshal(map[string]string{"base": "http://" + e.addr, "token": e.token})
 	return string(b)
-}
-
-// Only return the read-only credential to the authenticated local settings UI.
-// Status polling and paired devices must never receive it.
-func (e *Engine) mcpConnection() map[string]any {
-	if key := e.mcpToken.Load(); key != nil {
-		return map[string]any{"enabled": true, "url": "http://" + e.addr + "/mcp", "token": *key}
-	}
-	return map[string]any{"enabled": false}
 }
 
 func New(base string) (*Engine, error) {
@@ -157,7 +148,6 @@ func New(base string) (*Engine, error) {
 	e.api = api.New(a.Service, a.Pipeline, a.Plugins, a, "", e.token)
 	e.api.SetRequestSender(a)
 	e.api.SetWebSocketComposer(a)
-	e.api.SetMCPHandler(a.NewMCP(mcp.Access{}).HTTPHandler())
 	e.handler = e.api.LocalHandler()
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -182,6 +172,7 @@ func New(base string) (*Engine, error) {
 	return e, nil
 }
 func (e *Engine) Close() {
+	e.replaceMCP(nil)
 	e.stopTrial()
 	e.cancel()
 	e.stopCaptureWorkspace()
@@ -268,12 +259,12 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	auth := r.Header.Get("Authorization")
 	if r.URL.Path == "/mcp" {
-		t := e.mcpToken.Load()
-		if t == nil || !eq(auth, "Bearer "+*t) {
+		s := e.mcp.Load()
+		if s == nil || !eq(auth, "Bearer "+s.key) {
 			http.Error(w, "disabled", 403)
 			return
 		}
-		e.handler.ServeHTTP(w, r)
+		s.handler.ServeHTTP(w, r)
 		return
 	}
 	if !eq(auth, "Bearer "+e.token) {
@@ -305,7 +296,8 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		up, down := statistic.DefaultManager.Now()
-		status := map[string]any{"port": e.proxyPort.Load(), "capture": e.capture.Load(), "mode": tunnel.Mode().String(), "warning": e.warning, "upload": up, "download": down, "system": e.platform.system, "tun": e.tunActive(), "mcp": e.mcpToken.Load() != nil, "paired": e.pairing.active.Load()}
+		mcp := e.mcp.Load()
+		status := map[string]any{"port": e.proxyPort.Load(), "capture": e.capture.Load(), "mode": tunnel.Mode().String(), "warning": e.warning, "upload": up, "download": down, "system": e.platform.system, "tun": e.tunActive(), "mcp": mcp != nil, "paired": e.pairing.active.Load()}
 		if c, _ := status["capture"].(*Capture); remote && c != nil && c.ProfileID != "" {
 			// Paired viewers do not have access to local profile metadata.
 			status["capture"] = Capture{Mode: c.Mode}
@@ -313,6 +305,8 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		status["version"] = Version
 		status["changes"] = true
 		if !remote {
+			status["mcpWrite"] = mcp != nil && len(mcp.permissions) > 0
+			status["markRevision"] = e.marks.revision
 			status["theme"] = themeMode(e.theme)
 			status["sidebarCollapsed"] = e.sidebar.Main
 			status["captureSidebarCollapsed"] = e.sidebar.Capture
@@ -351,6 +345,9 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		return
 	}
 	switch path {
+	case "/procs/session-marks":
+		e.sessionMarksAPI(w, r)
+		return
 	case "/procs/dashboard":
 		if r.Method != http.MethodGet {
 			http.Error(w, "GET required", 405)
@@ -482,6 +479,10 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		e.updateHTTPS(w, r)
 		return
 	}
+	if path == "/procs/mcp/permissions" {
+		e.updateMCPPermissions(w, r)
+		return
+	}
 	var cmd struct {
 		Port              int
 		SHA256            string
@@ -562,11 +563,7 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	case "/procs/capture":
 		err = e.setCapture(cmd.Capture)
 	case "/procs/clear":
-		e.history.clear()
-		e.health.clearRecent()
-		e.timings.clear()
-		e.clearDiagnostics()
-		e.app.Service.ClearSessions()
+		e.clearSessions()
 	case "/procs/mode":
 		err = e.setProfileMode(cmd.Mode)
 	case "/procs/select":
@@ -598,10 +595,9 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		}
 	case "/procs/mcp":
 		if !cmd.Enabled {
-			e.mcpToken.Store(nil)
-		} else if e.mcpToken.Load() == nil {
-			v := token()
-			e.mcpToken.Store(&v)
+			e.replaceMCP(nil)
+		} else if e.mcp.Load() == nil {
+			e.replaceMCP(e.newMCP(token(), []string{}))
 		}
 		result = e.mcpConnection()
 	default:

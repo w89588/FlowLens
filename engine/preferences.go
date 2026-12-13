@@ -40,29 +40,32 @@ func parseFilters(r io.Reader) (displayFilters, error) {
 	return filters, nil
 }
 
+const filtersFile = "capture-filters.json"
+
+func (e *Engine) readCaptureFilters() (displayFilters, error) {
+	file, err := os.Open(filepath.Join(e.home, filtersFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return displayFilters{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return parseFilters(file)
+}
+
 func (e *Engine) captureFilters(w http.ResponseWriter, r *http.Request) {
-	const filename = "capture-filters.json"
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var filters displayFilters
 	var err error
 	switch r.Method {
 	case "GET":
-		file, readErr := os.Open(filepath.Join(e.home, filename))
-		if errors.Is(readErr, os.ErrNotExist) {
-			send(w, displayFilters{}, nil)
-			return
-		}
-		if readErr != nil {
-			send(w, nil, readErr)
-			return
-		}
-		defer file.Close()
-		filters, err = parseFilters(file)
+		filters, err = e.readCaptureFilters()
 	case "POST":
 		filters, err = parseFilters(http.MaxBytesReader(w, r.Body, 512<<10))
 		if err == nil {
-			err = e.storePreference(filename, filters)
+			err = e.storePreference(filtersFile, filters)
 		}
 	default:
 		http.Error(w, "method not allowed", 405)

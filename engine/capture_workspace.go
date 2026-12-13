@@ -46,6 +46,7 @@ type captureProject struct {
 }
 type workspaceRequest struct {
 	ctx                context.Context
+	filtersOnly        bool // MCP project access without permission to change rules
 	Template           *requestTemplate
 	Environment        *requestEnvironment
 	EnvironmentID      string
@@ -209,6 +210,9 @@ func (e *Engine) workspaceCommand(q workspaceRequest) (any, error) {
 	c := &e.captureWorkspace
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if q.ctx != nil && q.ctx.Err() != nil {
+		return nil, q.ctx.Err()
+	}
 	settings := c.settings
 	switch q.Action {
 	case "collections", "request-save", "request-delete", "env-save", "env-delete", "request-preview":
@@ -217,6 +221,9 @@ func (e *Engine) workspaceCommand(q workspaceRequest) (any, error) {
 	settings.Projects = slices.Clone(settings.Projects)
 	q.Name = strings.TrimSpace(q.Name)
 	idx := slices.IndexFunc(settings.Projects, func(p captureProject) bool { return p.Name == q.Name })
+	if q.filtersOnly && (q.WithRules || idx >= 0 && settings.Projects[idx].WithRules) {
+		return nil, errors.New("含调试规则的项目需要同时授权本地规则管理")
+	}
 	switch q.Action {
 	case "enable", "policy":
 		if q.Action == "policy" && q.Policy == nil {

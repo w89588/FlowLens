@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
@@ -146,35 +147,39 @@ func (e *Engine) updateHTTPS(w http.ResponseWriter, r *http.Request) {
 		send(w, nil, errors.New("HTTPS 设置格式错误"))
 		return
 	}
+	s, err := e.saveHTTPS(r.Context(), s)
+	send(w, s, err)
+}
+
+func (e *Engine) saveHTTPS(ctx context.Context, s HTTPSSettings) (HTTPSSettings, error) {
 	s, err := s.normalized()
 	if err != nil {
-		send(w, nil, err)
-		return
+		return s, err
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if err = ctx.Err(); err != nil {
+		return s, err
+	}
 	// Turning off must still take effect if the disk is full or read-only.
 	if err = s.save(e.home); err != nil {
 		if !s.Enabled && e.https.Enabled {
 			off := e.https
 			off.Enabled = false
 			if stopErr := e.applyCapture(*e.capture.Load(), off); stopErr != nil {
-				send(w, nil, stopErr)
-				return
+				return s, stopErr
 			}
 			err = fmt.Errorf("已关闭解密，名单未能保存。%w", err)
 		}
-		send(w, nil, err)
-		return
+		return s, err
 	}
 	if err = e.applyCapture(*e.capture.Load(), s); err != nil {
-		send(w, nil, err)
-		return
+		return s, err
 	}
 	if e.warning == httpsReadWarning {
 		e.warning = ""
 	}
-	send(w, s, nil)
+	return s, nil
 }
 
 const httpsReadWarning = "HTTPS 设置读取失败，已关闭解密。请重新保存设置。"

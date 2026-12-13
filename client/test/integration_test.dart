@@ -33,6 +33,23 @@ Future<void> _checkMcp(Gateway g) async {
   expect(list, contains('"search_sessions"'));
   expect(list, isNot(contains('"save_rule"')));
   expect(list, isNot(contains('"send_request"')));
+  expect(list, contains('"list_breakpoints"'));
+  expect(connection['permissions'], isEmpty);
+  final Json updated = await g.post('$path/permissions', {
+    'revision': connection['revision'],
+    'permissions': ['breakpoints', 'rules'],
+  });
+  expect(updated['token'], connection['token']);
+  final granted = await tools(200);
+  expect(granted, contains('"save_breakpoint"'));
+  expect(granted, contains('"save_rule"'));
+  expect(granted, isNot(contains('"save_plugin"')));
+  expect(granted, isNot(contains('"send_request"')));
+  await g.post('$path/permissions', {
+    'revision': updated['revision'],
+    'permissions': [],
+  });
+  expect(await tools(200), isNot(contains('"save_breakpoint"')));
   await g.post(path, {'enabled': false});
   await tools(403);
 }
@@ -77,7 +94,7 @@ void main() {
         expect(overview['connections'], 0);
         expect(overview['recent'], isEmpty);
         await g.post('/procs/theme', {'mode': 'dark'});
-        expect((await g.read('/procs/report'))['version'], '0.15.3');
+        expect((await g.read('/procs/report'))['version'], '0.16.0');
         expect((await g.read('/procs/app-update'))['stage'], 'idle');
         final broker = await g.read('/procs/tun-service');
         expect(broker['tun'], isFalse);

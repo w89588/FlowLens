@@ -643,8 +643,10 @@ extension _Controls on _Desk {
         divider,
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('本机 MCP · 只读'),
-          subtitle: Text('默认脱敏，关闭后令牌立即失效。', style: context.fl.compact),
+          title: Text(
+            status['mcpWrite'] == true ? '本机 MCP · 已授权写入' : '本机 MCP · 只读',
+          ),
+          subtitle: Text('默认只读并脱敏，关闭后撤销令牌与写权限。', style: context.fl.compact),
           value: status['mcp'] == true,
           onChanged: working ? null : (v) => openMcp(enabled: v),
         ),
@@ -652,7 +654,7 @@ extension _Controls on _Desk {
           contentPadding: EdgeInsets.zero,
           title: const Text('MCP 客户端配置'),
           subtitle: Text(
-            '为 Claude Code、Cursor、Codex 等生成配置',
+            '管理工具权限，为 Claude Code、Cursor、Codex 等生成配置',
             style: context.fl.compact,
           ),
           trailing: const Icon(Icons.chevron_right),

@@ -1116,7 +1116,15 @@ extension _Traffic on _Desk {
               if (isHttp)
                 IconButton(
                   tooltip: '标记',
-                  onPressed: () {
+                  onPressed: () async {
+                    if (sharedMarks) {
+                      await markSessions({
+                        'ids': [id],
+                        'starred': !stars.contains(id),
+                      });
+                      if (mounted && viewID == id) rebuildSheet?.call(() {});
+                      return;
+                    }
                     update(() {
                       if (!stars.remove(id)) stars.add(id);
                       if (view == 4 && !stars.contains(id)) _dropDetail();

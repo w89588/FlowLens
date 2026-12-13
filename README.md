@@ -1,4 +1,4 @@
-# 流镜 FlowLens 0.15.3
+# 流镜 FlowLens 0.16.0
 
 FlowLens 在主窗口配置 Mihomo，另开抓包工作台进行授权网络调试。Windows 使用 Flutter 窗口和随附的 Go 内核进程，Android 把同一套 Go 内核编入应用。无需另行安装 FlClash 或 Sniffy。
 
@@ -114,8 +114,32 @@ FlowLens 在主窗口配置 Mihomo，另开抓包工作台进行授权网络调�
 
 1. 打开「设置 → 调试与隐私 → MCP 客户端配置」，选择要接入的软件。关闭时可以预览格式，开启「本机 MCP · 只读」后可复制完整配置。服务使用 Streamable HTTP，只监听本机，默认脱敏，无需另外安装 MCP 服务或开启代理。
 2. 按页面提示将 `flowlens` 合并到客户端的已有配置，保留其他服务。支持 Claude Code、Cursor、CodeBuddy Code CLI、ZCode、TRAE、VS Code、Windsurf、Codex、DeepSeek Harness、OpenCode（v1 和 v2）、Pi、Cherry Studio、Qoder、WorkBuddy、Antigravity。其他支持 Streamable HTTP 的客户端可选「通用 HTTP」，也可分别复制地址、令牌和 Authorization 请求头。
-3. 配置预览默认隐藏令牌，「复制完整配置」会写入真实的只读令牌。请使用受信任的本机客户端，不要将配置提交到仓库或发给他人。手机上的本机地址只供同一台手机使用，设备联动不会共享令牌。
-4. 重新查看或切换模板不会更换令牌。关闭 MCP 或退出内核后旧令牌失效，再次开启时请复制新配置并重连。FlowLens 不会改写其他软件的配置文件。
+3. 配置预览默认隐藏令牌，「复制完整配置」会写入真实令牌。请使用受信任的本机客户端，不要将配置提交到仓库或发给他人。手机上的本机地址只供同一台手机使用，设备联动不会共享令牌。
+4. 开启后点「管理权限」查看工具名、勾选所需操作，点「保存权限」。**所有使用同一令牌的客户端共享授权**。修改后下一次调用就按新权限执行，客户端如果缓存了工具列表，请重连刷新。只有本机管理界面能授权，MCP 客户端和联动设备不能自行提权。
+5. 选择「恢复只读」并保存可收回全部扩展权限。切换模板、修改权限都不用换令牌。关闭 MCP 或退出内核会撤销令牌和授权，重新开启默认只读，需要重新复制配置。收回权限不会回滚已经保存的设置、规则或插件，也不会撤回已经发出的请求。
+
+#### 抓包工作台工具清单
+
+默认提供 16 个只读工具，可按需开放 9 组权限，全部启用时共 40 个工具。实际可用工具以当前连接的 `tools/list` 为准。
+
+| 权限 | 工具 | 主要操作 |
+| --- | --- | --- |
+| 查看与分析（默认） | `get_status`、`get_capture_state`、`list_connections`、`get_https_debug`、`list_breakpoints` | 查看 FlowLens 运行状态、权限、抓包范围、连接时序、证书信息和暂停队列 |
+| 查看与分析（默认） | `search_sessions`、`get_session`、`read_body`、`get_messages`、`summarize_traffic`、`compare_sessions`、`export_har` | 检索、阅读和对比流量，查看 WebSocket 和流式消息，导出脱敏 HAR |
+| 查看与分析（默认） | `list_rules`、`get_plugins`、`test_plugin`、`get_reference` | 查询规则、插件及使用说明，在会话副本上试跑插件 |
+| 流量会话 | `set_capture_scope`、`set_capture_filters`、`mark_sessions`、`import_har`、`delete_session`、`clear_sessions` | 修改抓包范围和过滤、标星标色、导入、删除和清空实时会话 |
+| HTTPS 调试 | `set_https_debug`、`retry_https`、`delete_server_cert` | 开关解密、设置域名名单、重试自动直通的域名、移除服务器证书 |
+| 调试规则 | `save_rule`、`delete_rule`、`import_rules` | 创建、更新、导入及删除 MCP 管理的规则 |
+| 本地规则管理 | `edit_local_rule` | 编辑、启停和删除工作台手动创建的永久规则 |
+| 断点 | `save_breakpoint`、`delete_breakpoint`、`set_global_breakpoints`、`resolve_breakpoint` | 管理 URL 和全局断点，延长暂停、编辑同源请求或响应、放行和中止 |
+| 插件 | `save_plugin`、`delete_plugin`、`clear_plugin_logs` | 创建、修改、启停和删除插件，清理日志 |
+| 项目与请求模板 | `manage_capture_project`、`manage_requests` | 保存、应用或删除项目，管理请求集合与环境，预览请求 |
+| 历史与收藏 | `manage_archive` | 设置保存策略，分页查询和读取历史，分组收藏，按日期清理 |
+| 发送与重放 | `send_request` | 通过构造器发送真实请求，或按会话重放并修改参数 |
+
+仅调试已获授权的流量。启用 HTTPS 解密后，开始抓包和修改抓包范围还需 HTTPS 权限。根证书信任和私钥导入仍由你在本机操作。含规则的项目需要同时授权「本地规则管理」。插件能读写实际调试流量，修改手动安装的插件需要客户端支持确认。重放请求可能携带原会话的凭据，并改变目标服务数据。
+
+MCP 的 HAR 导出每次限 1 至 50 个实时会话，最多 1 MiB，脱敏后省略正文、消息和客户端信息。导入通过参数传递内容，最多 2 MiB。实时 HTTP 星标和标色仅保留在当前内核内存中，清空实时会话不会删除历史归档。需要持久收藏时，先配置归档策略，再使用历史与收藏。
 
 ### 电脑与手机
 

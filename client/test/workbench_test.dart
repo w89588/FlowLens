@@ -9,6 +9,8 @@ import 'package:procs/main.dart';
 
 class Stub extends Gateway {
   Stub() : super(Uri.parse('http://127.0.0.1:1'), 'test');
+  int? markRevision;
+  bool starred = true;
   final Json record = {
     'id': 'abcd',
     'seq': 1,
@@ -24,9 +26,23 @@ class Stub extends Gateway {
     switch (Uri.parse(path).path) {
       case '/procs/status':
         return {
+          if (markRevision != null) 'markRevision': markRevision,
           'port': 17891,
           'mode': 'Rule',
           'capture': {'mode': 'scope'},
+        };
+      case '/procs/session-marks':
+        if (method == 'POST') {
+          final input = body as Json;
+          expect(input['ids'], ['abcd']);
+          starred = input['starred'];
+          markRevision = markRevision! + 1;
+        }
+        return <String, dynamic>{
+          'revision': markRevision,
+          'rows': <String, dynamic>{
+            'abcd': {'starred': starred, 'color': 'blue'},
+          },
         };
       case '/procs/filters':
         return <String, dynamic>{};
@@ -168,6 +184,36 @@ class NetworkStub extends Stub {
 }
 
 void main() {
+  testWidgets('Workbench reads MCP session marks and writes back changes', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(1440, 880);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final g = Stub()..markRevision = 1;
+    await t.pumpWidget(FlowLensApp(gateway: g, captureOnly: true));
+    await t.pumpAndSettle();
+    await t.tap(find.text('HTTP'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('http://example.test/flow'));
+    await t.pumpAndSettle();
+    final button = find.byTooltip('标记');
+    expect(
+      find.descendant(of: button, matching: find.byIcon(Icons.star)),
+      findsOneWidget,
+    );
+    await t.tap(button);
+    await t.pumpAndSettle();
+    expect(g.starred, isFalse);
+    expect(g.markRevision, 2);
+    expect(
+      find.descendant(of: button, matching: find.byIcon(Icons.star_border)),
+      findsOneWidget,
+    );
+    await t.pumpWidget(const SizedBox());
+  });
+
   for (final width in [375.0, 780.0, 1280.0]) {
     testWidgets('Local navigation keeps one frame at $width', (t) async {
       t.view.physicalSize = Size(width, 820);

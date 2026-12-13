@@ -30,6 +30,9 @@ enum _McpCopy { config, url, token, header }
 class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
   McpClient client = McpClient.claude;
   String? token;
+  String revision = '';
+  List<Json> groups = const [];
+  Set<String> grants = const {};
   String issue = '';
   bool busy = false, revealed = false;
   bool get enabled => token != null;
@@ -66,7 +69,7 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
   }
 
   // Read again before copying. Another window may have revoked the credential.
-  Future<void> load({bool? enable, _McpCopy? copy}) async {
+  Future<void> load({bool? enable, _McpCopy? copy, Json? changes}) async {
     if (busy || !local) return;
     final selected = client;
     setState(() {
@@ -76,12 +79,16 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
     });
     final g = widget.gateway;
     try {
-      final Json data = enable == null
+      final Json data = changes != null
+          ? await g.post('$_mcpPath/permissions', changes)
+          : enable == null
           ? await g.read(_mcpPath)
           : await g.post(_mcpPath, {'enabled': enable});
       if (!mounted) return;
       if (data['enabled'] == false) {
         token = null;
+        grants = const {};
+        groups = const [];
         revealed = false;
         return;
       }
@@ -95,10 +102,17 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
       }
       if (token != value) revealed = false;
       token = value;
+      revision = data['revision'] ?? '';
+      groups = List<Json>.from(data['groups'] ?? const []);
+      grants = Set<String>.from(data['permissions'] ?? const []);
     } catch (_) {
       token = null;
+      grants = const {};
+      groups = const [];
       revealed = false;
-      issue = '无法确认本机 MCP 状态，请重新读取。';
+      issue = changes == null
+          ? '无法确认本机 MCP 状态，请重新读取。'
+          : '权限保存未确认。请重新读取最新设置后再试。';
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -130,6 +144,24 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
     client = next;
     revealed = false;
   });
+
+  Future<void> managePermissions() async {
+    if (busy || !enabled || revision.isEmpty) return;
+    final original = revision;
+    setState(() => revealed = false);
+    final next = await showDialog<Set<String>>(
+      context: context,
+      builder: (_) => _McpPermissions(groups: groups, initial: grants),
+    );
+    if (!mounted || next == null) return;
+    if (busy || !enabled || original != revision) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('本机 MCP 状态已变化，未保存权限。请重新读取。')),
+      );
+      return;
+    }
+    await load(changes: {'revision': original, 'permissions': next.toList()});
+  }
 
   Widget clients() => LayoutBuilder(
     builder: (context, constraints) {
@@ -166,7 +198,7 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
   Widget connection() => box([
     SwitchListTile(
       contentPadding: EdgeInsets.zero,
-      title: const Text('本机 MCP · 只读'),
+      title: Text(grants.isEmpty ? '本机 MCP · 只读' : '本机 MCP · 已授权写入'),
       value: enabled,
       onChanged: busy || issue.isNotEmpty ? null : (v) => load(enable: v),
       subtitle: Text(
@@ -181,6 +213,30 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
     if (issue.isNotEmpty)
       Text(issue, style: TextStyle(color: context.fl.danger)),
     if (enabled) ...[
+      if (groups.isNotEmpty) ...[
+        divider,
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              onPressed: busy || revision.isEmpty ? null : managePermissions,
+              icon: const Icon(Icons.tune, size: 17),
+              label: const Text('管理权限'),
+            ),
+            Text(_mcpCount(groups, grants), style: context.fl.compact),
+          ],
+        ),
+        if (grants.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              '所有已连接客户端均可使用 · ${groups.where((g) => grants.contains(g['id'])).map((g) => g['title']).join('、')}',
+              style: TextStyle(color: context.fl.danger, fontSize: 13),
+            ),
+          ),
+      ],
       divider,
       const SizedBox(height: 8),
       Wrap(
@@ -323,7 +379,7 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
                       connection(),
                       preview(),
                       Text(
-                        '关闭 MCP 或退出内核后令牌失效。再次开启时，请重新复制配置并在客户端重连。',
+                        '关闭 MCP 或退出内核会撤销令牌和写权限。再次开启时默认只读，请重新复制配置并在客户端重连。',
                         style: context.fl.compact,
                       ),
                     ],
@@ -333,4 +389,112 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
             ),
           ),
   );
+}
+
+String _mcpCount(List<Json> groups, Set<String> grants) {
+  var active = 0, total = 0;
+  for (final g in groups) {
+    final count = (g['tools'] as List).length;
+    total += count;
+    if (g['id'] == 'read' || grants.contains(g['id'])) active += count;
+  }
+  return '已开放 $active / $total 个工具';
+}
+
+class _McpPermissions extends StatefulWidget {
+  const _McpPermissions({required this.groups, required this.initial});
+  final List<Json> groups;
+  final Set<String> initial;
+
+  @override
+  State<_McpPermissions> createState() => _McpPermissionsState();
+}
+
+class _McpPermissionsState extends State<_McpPermissions> {
+  late final draft = {...widget.initial};
+  bool showTools = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final changed =
+        draft.length != widget.initial.length ||
+        !draft.containsAll(widget.initial);
+    return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
+      title: const Text('MCP 工具权限'),
+      content: SizedBox(
+        width: 580,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                '保存后立即对持有当前令牌的所有客户端生效。撤权不会撤销已保存的规则、插件和其他设置。客户端若缓存工具列表，请重新连接。',
+              ),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    _mcpCount(widget.groups, draft),
+                    style: context.fl.compact,
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => showTools = !showTools),
+                    child: Text(showTools ? '隐藏工具名' : '显示工具名'),
+                  ),
+                ],
+              ),
+              for (final group in widget.groups) ...[
+                divider,
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(group['title']),
+                  subtitle: Text(
+                    group['description'],
+                    style: context.fl.compact,
+                  ),
+                  value: group['id'] == 'read' || draft.contains(group['id']),
+                  onChanged: group['id'] == 'read'
+                      ? null
+                      : (on) {
+                          setState(() {
+                            if (on) {
+                              draft.add(group['id']);
+                            } else {
+                              draft.remove(group['id']);
+                            }
+                          });
+                        },
+                ),
+                if (showTools)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: SelectableText(
+                      (group['tools'] as List).join('  ·  '),
+                      style: mono,
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: draft.isEmpty ? null : () => setState(draft.clear),
+          child: const Text('恢复只读'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: changed ? () => Navigator.pop(context, draft) : null,
+          child: const Text('保存权限'),
+        ),
+      ],
+    );
+  }
 }

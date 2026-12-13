@@ -359,13 +359,14 @@ func testMCP(t *testing.T, e *Engine, api apiFunc) {
 	if !strings.Contains(check(200), "serverInfo") {
 		t.Error("no MCP server info")
 	}
+	testMCPPermissions(t, e, api, active)
 	const disable = `{"enabled":false}`
 	config("POST", disable)
 	if c := config("GET", ""); c["enabled"] != false || len(c) != 1 {
 		t.Fatal("disabled MCP kept credentials")
 	}
 	check(403)
-	if config("POST", enable)["token"] == key {
+	if restarted := config("POST", enable); restarted["token"] == key || len(restarted["permissions"].([]any)) != 0 {
 		t.Fatal("reused a revoked MCP token")
 	}
 	check(403)

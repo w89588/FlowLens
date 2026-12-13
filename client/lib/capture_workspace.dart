@@ -1,6 +1,7 @@
 part of 'main.dart';
 
 class _CaptureWorkspace {
+  int? markRevision;
   final favorites = <String, String>{};
   final marked = <String, Color>{};
   final selected = <String>{};
@@ -22,6 +23,7 @@ class _CaptureWorkspace {
   }
 
   void reset() {
+    markRevision = null;
     clearPayload();
     multi = false;
     selected.clear();
@@ -30,6 +32,34 @@ class _CaptureWorkspace {
 }
 
 extension _CaptureToolbox on _Desk {
+  bool get sharedMarks =>
+      !remote && (view == 1 || view == 4) && status['markRevision'] is int;
+
+  void syncMarks(Json snapshot) {
+    final entries = snapshot['rows'] as Json;
+    workspace.markRevision = snapshot['revision'];
+    stars.clear();
+    workspace.marked.clear();
+    for (final item in entries.entries) {
+      if (item.value['starred'] == true) stars.add(item.key);
+      final color = switch (item.value['color']) {
+        'green' => context.fl.primary,
+        'blue' => context.fl.secondary,
+        'red' => context.fl.danger,
+        _ => null,
+      };
+      if (color != null) workspace.marked[item.key] = color;
+    }
+    if (view == 4 && !stars.contains(viewID)) _dropDetail();
+  }
+
+  Future<void> markSessions(Json request) => perform(() async {
+    final g = api;
+    final Json snapshot = await g.post('/procs/session-marks', request);
+    if (!mounted || g != api || !sharedMarks) return;
+    update(() => syncMarks(snapshot));
+  });
+
   Future<void> loadFavorites() async {
     if (!mounted || remote || local == null) return;
     try {
@@ -558,6 +588,17 @@ extension _CaptureToolbox on _Desk {
                 ),
                 onPressed: picked.isEmpty
                     ? null
+                    : sharedMarks
+                    ? () => markSessions({
+                        'ids': [for (final r in picked) r['id']],
+                        'color': color == null
+                            ? 'none'
+                            : color == context.fl.primary
+                            ? 'green'
+                            : color == context.fl.secondary
+                            ? 'blue'
+                            : 'red',
+                      })
                     : () => update(() {
                         for (final r in picked) {
                           if (color == null) {
