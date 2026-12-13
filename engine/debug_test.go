@@ -293,11 +293,22 @@ func testPairing(t *testing.T, e *Engine) {
 	check("GET", "/api/sessions", "", 200)
 	check("POST", "/api/sessions/clear", "", 403)
 	check("POST", "/procs/system", "", 403)
+	check("GET", "/procs/mcp", "", 403)
+	check("POST", "/procs/mcp", "", 403)
 	check("GET", "/api/certificate/ca", "", 403)
 	check("GET", "/procs/profile", "", 403)
 	check("GET", "/api/plugins", "", 403)
 }
-func testMCP(t *testing.T, e *Engine) {
+func testMCP(t *testing.T, e *Engine, api apiFunc) {
+	const path = "/procs/mcp"
+	config := func(method, body string) map[string]any {
+		t.Helper()
+		var reply struct{ Data map[string]any }
+		if err := json.Unmarshal([]byte(api(method, path, body, 200)), &reply); err != nil {
+			t.Fatal(err)
+		}
+		return reply.Data
+	}
 	key := token()
 	check := func(want int) string {
 		r, _ := http.NewRequest("POST", "http://"+e.addr+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"procs-test","version":"0.1"}}}`))
@@ -316,10 +327,47 @@ func testMCP(t *testing.T, e *Engine) {
 		return string(b)
 	}
 	check(403)
-	e.mcpToken.Store(&key)
+	api("GET", path, "", 401)
+	if c := config("GET", ""); c["enabled"] != false || len(c) != 1 {
+		t.Fatal("disabled MCP exposed connection details")
+	}
+	const enable = `{"enabled":true}`
+	active := config("POST", enable)
+	key, _ = active["token"].(string)
+	if active["enabled"] != true || active["url"] != "http://"+e.addr+"/mcp" || len(key) != 64 || key == e.token {
+		t.Fatal("invalid MCP connection details")
+	}
+	if config("GET", "")["token"] != key || config("POST", enable)["token"] != key {
+		t.Fatal("reading settings or enabling again rotated the MCP token")
+	}
+	if strings.Contains(api("GET", "/procs/status", "", 200), key) || strings.Contains(api("GET", "/procs/report", "", 200), key) {
+		t.Fatal("MCP credential leaked outside settings")
+	}
+	r := httptest.NewRequest("GET", "http://"+e.addr+path, nil)
+	r.Header.Set("Authorization", "Bearer "+key)
+	w := httptest.NewRecorder()
+	e.serve(w, r)
+	if w.Code != 401 {
+		t.Fatal("MCP token granted management access")
+	}
+	r.Header.Set("Authorization", "Bearer "+e.token)
+	w = httptest.NewRecorder()
+	e.serve(w, r)
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Body.String(), key) {
+		t.Fatal("expected non-cacheable local MCP settings")
+	}
 	if !strings.Contains(check(200), "serverInfo") {
 		t.Error("no MCP server info")
 	}
-	e.mcpToken.Store(nil)
+	const disable = `{"enabled":false}`
+	config("POST", disable)
+	if c := config("GET", ""); c["enabled"] != false || len(c) != 1 {
+		t.Fatal("disabled MCP kept credentials")
+	}
 	check(403)
+	if config("POST", enable)["token"] == key {
+		t.Fatal("reused a revoked MCP token")
+	}
+	check(403)
+	config("POST", disable)
 }

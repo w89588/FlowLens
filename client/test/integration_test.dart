@@ -3,6 +3,39 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:procs/gateway.dart';
+import 'package:procs/mcp_config.dart';
+
+Future<void> _checkMcp(Gateway g) async {
+  const path = '/procs/mcp';
+  await g.post(path, {'enabled': true});
+  final Json connection = await g.read(path);
+  final config = McpClient.vsCode.render(
+    connection['url'],
+    connection['token'],
+  );
+  final Json server = jsonDecode(config)['servers']['flowlens'];
+  final uri = Uri.parse(server['url']);
+  expect(uri, g.base.resolve('/mcp'));
+  Future<String> tools(int status) async {
+    final request = await g.client.postUrl(uri);
+    request.followRedirects = false;
+    request.headers
+      ..contentType = ContentType.json
+      ..set('Accept', 'application/json, text/event-stream')
+      ..set('Authorization', server['headers']['Authorization']);
+    request.write('{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}');
+    final response = await request.close().timeout(const Duration(seconds: 5));
+    expect(response.statusCode, status);
+    return utf8.decodeStream(response.timeout(const Duration(seconds: 5)));
+  }
+
+  final list = await tools(200);
+  expect(list, contains('"search_sessions"'));
+  expect(list, isNot(contains('"save_rule"')));
+  expect(list, isNot(contains('"send_request"')));
+  await g.post(path, {'enabled': false});
+  await tools(403);
+}
 
 void main() {
   final binary = Platform.environment['PROCS_RELEASE_DIR'];
@@ -20,6 +53,7 @@ void main() {
         expect(status['port'], 0);
         expect(status['capture']['mode'], 'off');
         expect(status['mcp'], false);
+        await _checkMcp(g);
         expect(status['system'], false);
         expect(status['tun'], false);
         expect(status['paired'], false);
@@ -43,7 +77,7 @@ void main() {
         expect(overview['connections'], 0);
         expect(overview['recent'], isEmpty);
         await g.post('/procs/theme', {'mode': 'dark'});
-        expect((await g.read('/procs/report'))['version'], '0.15.2');
+        expect((await g.read('/procs/report'))['version'], '0.15.3');
         expect((await g.read('/procs/app-update'))['stage'], 'idle');
         final broker = await g.read('/procs/tun-service');
         expect(broker['tun'], isFalse);

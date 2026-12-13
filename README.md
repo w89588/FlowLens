@@ -1,4 +1,4 @@
-# 流镜 FlowLens 0.15.2
+# 流镜 FlowLens 0.15.3
 
 FlowLens 在主窗口配置 Mihomo，另开抓包工作台进行授权网络调试。Windows 使用 Flutter 窗口和随附的 Go 内核进程，Android 把同一套 Go 内核编入应用。无需另行安装 FlClash 或 Sniffy。
 
@@ -108,7 +108,14 @@ FlowLens 在主窗口配置 Mihomo，另开抓包工作台进行授权网络调�
 - 点击 HTTP 记录查看请求、响应与分流。可复制 cURL、临时标记、编辑重发、设置断点。标记只在当前运行中保留。构造或重发会真实访问目标。
 - “调试规则”新建时提供 Mock 示例，默认匹配路径中包含 `/api/example` 的请求，可按 Sniffy 条件和动作格式修改。断点支持请求前、响应后、放行、修改及阻断。只运行可信的 JavaScript 插件。
 - WebSocket、SSE 和 gRPC 的消息在对应会话的详情中查看。TCP 以外的流量、HTTP/3 和未解密的 TLS 不提供 HTTP 报文。列表为最近记录的窗口。
-- 工作台的双向箭头菜单可以导入最大 20 MiB 的 HAR，或导出脱敏 HAR 到下载目录。导出前确认范围，常见凭据会遮盖，正文仍可能含业务数据。MCP 默认关闭，开启后用弹窗里的本机 URL 和独立 Bearer 令牌连接。只开放上游默认只读访问级别，关闭后令牌失效。
+- 工作台的双向箭头菜单可以导入最大 20 MiB 的 HAR，或导出脱敏 HAR 到下载目录。导出前确认范围，常见凭据会遮盖，正文仍可能含业务数据。
+
+### 本机 MCP
+
+1. 打开「设置 → 调试与隐私 → MCP 客户端配置」，选择要接入的软件。关闭时可以预览格式，开启「本机 MCP · 只读」后可复制完整配置。服务使用 Streamable HTTP，只监听本机，默认脱敏，无需另外安装 MCP 服务或开启代理。
+2. 按页面提示将 `flowlens` 合并到客户端的已有配置，保留其他服务。支持 Claude Code、Cursor、CodeBuddy Code CLI、ZCode、TRAE、VS Code、Windsurf、Codex、DeepSeek Harness、OpenCode（v1 和 v2）、Pi、Cherry Studio、Qoder、WorkBuddy、Antigravity。其他支持 Streamable HTTP 的客户端可选「通用 HTTP」，也可分别复制地址、令牌和 Authorization 请求头。
+3. 配置预览默认隐藏令牌，「复制完整配置」会写入真实的只读令牌。请使用受信任的本机客户端，不要将配置提交到仓库或发给他人。手机上的本机地址只供同一台手机使用，设备联动不会共享令牌。
+4. 重新查看或切换模板不会更换令牌。关闭 MCP 或退出内核后旧令牌失效，再次开启时请复制新配置并重连。FlowLens 不会改写其他软件的配置文件。
 
 ### 电脑与手机
 

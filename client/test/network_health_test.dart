@@ -13,6 +13,7 @@ class _Local extends Gateway {
   final requests = <Json>[];
   int reads = 0;
   Json? scenes;
+  List<String> routes = const [];
   @override
   Future<dynamic> read(
     String path, {
@@ -101,7 +102,10 @@ class _Local extends Gateway {
         'mode': 'rule',
         'proxy': '已关闭',
         'service': '未安装',
-        'adapter': '未启用',
+        'adapter': routes.isEmpty ? '未启用' : 'FlowLens · MTU 1500',
+        'routes': routes,
+        'routeCount': routes.length,
+        'routesActual': true,
         'notices': ['端口已占用'],
         'freePort': true,
         'settings': {'stack': 'mixed', 'mtu': 1500, 'exclude': []},
@@ -250,6 +254,29 @@ void main() {
     },
   );
   for (final width in [360.0, 1100.0]) {
+    testWidgets('TUN routes keep scroll and expansion state $width', (t) async {
+      final api = await _show(t, width: width);
+      await t.drag(find.byType(ListView), const Offset(0, -500));
+      await t.pumpAndSettle();
+
+      api.routes = const ['0.0.0.0/1', '128.0.0.0/1'];
+      await t.tap(find.byTooltip('刷新本机状态'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      const title = '实际路由  ·  2 条';
+      await press(t, title);
+      final details = find.text(api.routes.join('\n'));
+      expect(details, findsOneWidget);
+      final titlePosition = t.getTopLeft(find.text(title));
+
+      await press(t, '节点趋势');
+      await press(t, '本机入口');
+      expect(t.takeException(), isNull);
+      expect(details, findsOneWidget);
+      expect(t.getTopLeft(find.text(title)), titlePosition);
+      await press(t, title);
+      expect(details, findsNothing);
+    });
     testWidgets(
       'prefilled health requires explicit consent for each action $width',
       (t) async {

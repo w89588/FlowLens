@@ -11,6 +11,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'gateway.dart';
 import 'capture_endpoint.dart';
 import 'capture_filter.dart';
+import 'mcp_config.dart';
 
 part 'traffic.dart';
 part 'mihomo_trial.dart';
@@ -18,6 +19,7 @@ part 'insights.dart';
 part 'rule_board.dart';
 part 'quick_actions.dart';
 part 'controls.dart';
+part 'mcp_settings.dart';
 part 'tools.dart';
 part 'devices.dart';
 part 'https.dart';

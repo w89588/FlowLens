@@ -92,6 +92,16 @@ func (e *Engine) Endpoint() string {
 	b, _ := json.Marshal(map[string]string{"base": "http://" + e.addr, "token": e.token})
 	return string(b)
 }
+
+// Only return the read-only credential to the authenticated local settings UI.
+// Status polling and paired devices must never receive it.
+func (e *Engine) mcpConnection() map[string]any {
+	if key := e.mcpToken.Load(); key != nil {
+		return map[string]any{"enabled": true, "url": "http://" + e.addr + "/mcp", "token": *key}
+	}
+	return map[string]any{"enabled": false}
+}
+
 func New(base string) (*Engine, error) {
 	platform.ProcsHome = base
 	home, err := platform.ConfigDir()
@@ -434,6 +444,8 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		switch path {
+		case "/procs/mcp":
+			send(w, e.mcpConnection(), nil)
 		case "/procs/https":
 			send(w, e.https, nil)
 		case "/procs/https/diagnostics":
@@ -585,13 +597,13 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 			}
 		}
 	case "/procs/mcp":
-		if cmd.Enabled {
+		if !cmd.Enabled {
+			e.mcpToken.Store(nil)
+		} else if e.mcpToken.Load() == nil {
 			v := token()
 			e.mcpToken.Store(&v)
-			result = map[string]string{"url": "http://" + e.addr + "/mcp", "token": v}
-		} else {
-			e.mcpToken.Store(nil)
 		}
+		result = e.mcpConnection()
 	default:
 		err = fmt.Errorf("未知操作 %s", path)
 	}

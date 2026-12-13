@@ -154,7 +154,7 @@ rules:
 
 	t.Run("tools", func(t *testing.T) { testTools(t, e, apiCall, call, server.URL, pu) })
 	t.Run("pairing", func(t *testing.T) { testPairing(t, e) })
-	t.Run("MCP", func(t *testing.T) { testMCP(t, e) })
+	t.Run("MCP", func(t *testing.T) { testMCP(t, e, apiCall) })
 	t.Run("TLS-origin", func(t *testing.T) { testOriginDiagnostic(t, e, pu) })
 	t.Run("HTTPS-controls", func(t *testing.T) { testHTTPSControls(t, e, apiCall, pu) })
 	t.Run("transparent-target", func(t *testing.T) { testTransparentTarget(t, e) })

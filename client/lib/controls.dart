@@ -639,34 +639,26 @@ extension _Controls on _Desk {
         trailing: const Icon(Icons.chevron_right),
         onTap: () => selectPage(httpsPage),
       ),
-      divider,
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('本机 MCP · 只读'),
-        subtitle: Text('默认脱敏。关闭后凭据立即失效。', style: context.fl.compact),
-        value: status['mcp'] == true,
-        onChanged: (v) => perform(() async {
-          final result = await api.post('/procs/mcp', {'enabled': v});
-          if (v && mounted) {
-            await showDialog<void>(
-              context: context,
-              builder: (c) => AlertDialog(
-                title: const Text('MCP 连接信息'),
-                content: SelectableText(
-                  '${result["url"]}\n\nAuthorization: Bearer ${result["token"]}',
-                  style: mono,
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(c),
-                    child: const Text('关闭'),
-                  ),
-                ],
-              ),
-            );
-          }
-        }),
-      ),
+      if (!remote) ...[
+        divider,
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('本机 MCP · 只读'),
+          subtitle: Text('默认脱敏，关闭后令牌立即失效。', style: context.fl.compact),
+          value: status['mcp'] == true,
+          onChanged: working ? null : (v) => openMcp(enabled: v),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('MCP 客户端配置'),
+          subtitle: Text(
+            '为 Claude Code、Cursor、Codex 等生成配置',
+            style: context.fl.compact,
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: working ? null : openMcp,
+        ),
+      ],
     ]),
     Text(
       'FlowLens  ${status["version"] ?? ""}  ·  GPL-3.0    /    FlClash 0.9.5  ·  Sniffy 1.0.0',

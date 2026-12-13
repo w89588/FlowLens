@@ -513,12 +513,19 @@ class _HealthState extends State<NetworkHealthPage>
         ),
         if (routes.isNotEmpty)
           ExpansionTile(
+            // Keep the expanded flag separate from both scroll offsets
+            // (the page ListView and SelectableText's internal Scrollable).
+            key: const PageStorageKey('health-tun-routes'),
             tilePadding: EdgeInsets.zero,
             title: Text(
               '${local['routesActual'] == true ? '实际路由' : 'VPN 配置路由'}  ·  ${local['routeCount']} 条',
             ),
             children: [
-              SelectableText(routes.join('\n'), style: mono),
+              SelectableText(
+                routes.join('\n'),
+                key: const PageStorageKey('health-tun-route-text'),
+                style: mono,
+              ),
               if (routes.length < local['routeCount'])
                 Text('只显示前 64 条', style: context.fl.compact),
             ],
