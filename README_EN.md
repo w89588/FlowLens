@@ -30,7 +30,7 @@
 - **Route traffic** by domain, process or Android package. Compare a draft with the active profile, then try it with automatic rollback if you don't confirm the changes.
 - **Diagnose network issues** by following traffic through nested proxy groups. Compare DNS results, latency and availability, or break down usage by app, domain and outbound node.
 - **Debug APIs** with scoped capture, session comparison, breakpoints and mock responses. Inspect WebSocket, SSE and gRPC messages or exchange HAR files.
-- **Work across devices** using Android on its own or paired with a PC over LAN or USB. Review phone sessions on the desktop, or connect a local MCP client for analysis.
+- **Work across devices** by running Android on its own or pairing it with a PC over LAN or USB to inspect phone sessions on the desktop.
 
 ## Screenshots
 
@@ -87,7 +87,9 @@ On Windows you can switch the system proxy (**系统代理**) and virtual adapte
 
 ## Developer guide
 
-### Connect a local MCP client
+### Connect a local MCP client (Windows only)
+
+The Windows app includes a local MCP server that makes network diagnostics available to your development tools. The Android app has no MCP server or MCP settings. Device pairing works independently of MCP.
 
 1. Go to **设置 → 调试与隐私 → MCP 客户端配置** and enable read-only MCP (**本机 MCP · 只读**). The service uses Streamable HTTP on a dynamically assigned loopback port.
 2. Choose your client, for example Codex, Claude Code, Cursor or VS Code. Select **复制完整配置** and merge the `flowlens` entry into your local configuration, keeping existing servers.

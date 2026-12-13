@@ -15,7 +15,7 @@ FlowLens is an independent project released under the [GNU General Public Licens
 | [Sniffy](https://github.com/mintfog/sniffy/tree/8c7b66dcf15513f56bcf58977291f3b399dbf3de) | v1.0.0 · `8c7b66d` | 抓包、会话、断点和重放 / Capture, sessions, breakpoints and replay | Copyright 2026 The mintfog Authors · [Apache-2.0](LICENSES/Apache-2.0.txt) |
 | [sing-tun](https://github.com/MetaCubeX/sing-tun/tree/v0.4.29) | v0.4.29 | 虚拟网卡 / TUN interface | [GPL-3.0-or-later](LICENSES/sing-tun.txt) |
 | Wintun | Windows | 随 sing-tun 提供的预编译组件 / Prebuilt binaries bundled with sing-tun | [Wintun Prebuilt Binaries License](LICENSES/Wintun.txt) |
-| [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk/tree/v1.8.0) | v1.8.0 | 本机 MCP 服务 / Local MCP server | [Apache-2.0 与 MIT 过渡声明 / Licensing transition](LICENSES/mcp-go-sdk.txt) |
+| [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk/tree/v1.8.0) | v1.8.0 | Windows 本机 MCP 服务 / Local MCP server on Windows only | [Apache-2.0 与 MIT 过渡声明 / Licensing transition](https://github.com/modelcontextprotocol/go-sdk/blob/v1.8.0/LICENSE) |
 | [gozxing](https://github.com/makiuchi-d/gozxing/tree/v0.1.1) | v0.1.1 | 二维码识别 / QR decoding | [MIT and original ZXing notices](LICENSES/gozxing.txt) |
 | [Flutter](https://github.com/flutter/flutter/tree/3.50.1) | 3.50.1 | 客户端界面和运行时 / Client UI and runtime | [BSD-3-Clause](LICENSES/Flutter.txt) |
 | [Inno Setup](https://github.com/jrsoftware/issrc/blob/4b282c674e40ac27464dac3e2e3988dbf3135806/Files/Languages/ChineseSimplified.isl) | 6.5.0+ · `4b282c6` | 简体中文语言文件 / Simplified Chinese translation by Zhenghan Yang (Kira) | [Inno Setup License](LICENSES/InnoSetup.txt) |
@@ -24,6 +24,8 @@ FlowLens is an independent project released under the [GNU General Public Licens
 
 - **2026-12-12 至 2026-12-13**　FlowLens 修改了 Mihomo 与 Sniffy 的流量交接、进程与应用归属、出口选择、会话与分流关联、数据目录、本机 CA 隔离、提供器缓存与恢复、本地接口和关闭流程。应用界面、生命周期管理和配对服务由 FlowLens 实现。
 - **December 12–13, 2026**　FlowLens modified Mihomo and Sniffy for traffic handoff, process and app attribution, outbound selection, session-to-route correlation, storage paths, local CA isolation, provider caching and recovery, local APIs and shutdown. FlowLens implements the UI, lifecycle and device pairing.
+- **2026-12-13**　FlowLens 的 Android 构建排除了 Sniffy 的 MCP 服务和 MCP Go SDK。Windows 和源码包内保留 `LICENSES/mcp-go-sdk.txt`。
+- **December 13, 2026**　FlowLens excludes Sniffy's MCP server and the MCP Go SDK from Android builds. The Windows and source packages include `LICENSES/mcp-go-sdk.txt`.
 
 [发布页 / Releases](https://github.com/w89588/FlowLens/releases) 的每个 FlowLens 版本提供 `-source.zip`。解压后可在 `scripts/dependencies.ps1` 核对完整提交号。`scripts/prepare.ps1` 联网取得指定源码，校验版本并应用 `patches/mihomo.patch` 和 `patches/sniffy.patch`。为访问 Sniffy 的 Go `internal` 包，主模块沿用 `github.com/mintfog/sniffy/procs` 路径。
 

@@ -695,7 +695,7 @@ index ee6c053..d22db5c 100644
 +}
 +func GetOrigin(ctx context.Context) Origin { v, _ := ctx.Value(originKey{}).(Origin); return v }
 diff --git a/internal/api/server.go b/internal/api/server.go
-index a312650..65d5416 100644
+index a312650..59aaba6 100644
 --- a/internal/api/server.go
 +++ b/internal/api/server.go
 @@ -3,6 +3,7 @@
@@ -706,7 +706,26 @@ index a312650..65d5416 100644
  package api
  
  import (
-@@ -231,3 +232,12 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
+@@ -12,6 +13,7 @@ import (
+ 	"fmt"
+ 	"net"
+ 	"net/http"
++	"runtime"
+ 	"sync/atomic"
+ 	"time"
+ 
+@@ -219,7 +221,9 @@ func (s *Server) routes(mux router) {
+ 	mux.HandleFunc("/api/ws", s.hub.handleWS)
+ 
+ 	// 精确模式：/mcp 之下的路径不归 MCP，返回 404。
+-	mux.HandleFunc("/mcp", s.serveMCP)
++	if runtime.GOOS != "android" {
++		mux.HandleFunc("/mcp", s.serveMCP)
++	}
+ }
+ 
+ // serveMCP 交给当前挂上的 MCP 处理器，MCP 关闭时返回 404。
+@@ -231,3 +235,12 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
  	}
  	(*h).ServeHTTP(w, r)
  }
@@ -840,6 +859,20 @@ index 3343420..dfa3fc8 100644
 +		fileLogWriter = nil
 +	}
 +}
+diff --git a/internal/app/mcp.go b/internal/app/mcp.go
+index 362c6bb..4ca5f58 100644
+--- a/internal/app/mcp.go
++++ b/internal/app/mcp.go
+@@ -3,6 +3,9 @@
+ // Use of this source code is governed by an Apache 2.0
+ // license that can be found in the LICENSE file.
+ 
++//go:build !android
++
++// Modified by FlowLens: omit the desktop MCP host and SDK from Android builds.
+ package app
+ 
+ import (
 diff --git a/internal/app/resend.go b/internal/app/resend.go
 index 7e44e14..c90a3d2 100644
 --- a/internal/app/resend.go

@@ -1,3 +1,5 @@
+//go:build windows
+
 package engine
 
 import (
@@ -8,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/mintfog/sniffy/internal/mcp"
 	"github.com/mintfog/sniffy/internal/service"
@@ -47,11 +50,77 @@ var mcpGroups = []mcpGroup{
 		"send_request"}},
 }
 
+type mcpState = atomic.Pointer[mcpSession]
+
 type mcpSession struct {
 	key, revision string
 	permissions   []string
 	handler       http.Handler
 	cancel        context.CancelFunc
+}
+
+func init() {
+	reportActions["/procs/mcp"] = "调整工具访问"
+	reportActions["/procs/mcp/permissions"] = "调整 MCP 权限"
+}
+
+func (e *Engine) closeMCP() { e.replaceMCP(nil) }
+
+func (e *Engine) mcpStatus(status map[string]any, remote bool) {
+	s := e.mcp.Load()
+	status["mcp"] = s != nil
+	if !remote {
+		status["mcpWrite"] = s != nil && len(s.permissions) > 0
+	}
+}
+
+// Only the exact transport path accepts the independent MCP credential.
+func (e *Engine) serveMCP(w http.ResponseWriter, r *http.Request) bool {
+	if r.URL.Path != "/mcp" {
+		return false
+	}
+	s := e.mcp.Load()
+	if s == nil || !eq(r.Header.Get("Authorization"), "Bearer "+s.key) {
+		http.Error(w, "disabled", http.StatusForbidden)
+		return true
+	}
+	s.handler.ServeHTTP(w, r)
+	return true
+}
+
+// Called after local authorization and the paired-device permission check.
+func (e *Engine) manageMCP(w http.ResponseWriter, r *http.Request) bool {
+	if r.URL.Path == "/procs/mcp/permissions" && r.Method == http.MethodPost {
+		e.updateMCPPermissions(w, r)
+		return true
+	}
+	if r.URL.Path != "/procs/mcp" {
+		return false
+	}
+	var cmd struct{ Enabled bool }
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodPost:
+		if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil && err != io.EOF {
+			send(w, nil, err)
+			return true
+		}
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return true
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if r.Method == http.MethodPost {
+		if !cmd.Enabled {
+			e.closeMCP()
+		} else if e.mcp.Load() == nil {
+			e.replaceMCP(e.newMCP(token(), []string{}))
+		}
+		e.logAction(r.URL.Path, nil)
+	}
+	send(w, e.mcpConnection(), nil)
+	return true
 }
 
 // Keep the credential stable for connected clients, but never mutate a live

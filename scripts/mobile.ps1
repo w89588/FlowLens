@@ -6,6 +6,20 @@ if ($ExpectedVersion -and $ExpectedVersion -ne $release.Flutter) { throw 'Versio
 $env:ANDROID_NDK_HOME="$env:ANDROID_HOME\ndk\28.2.13676358"
 $env:Path="$env:JAVA_HOME\bin;$root\.tools\bin;$env:Path"
 $env:GOBIN="$root\.tools\bin"
+# Check the mobile import graph, including transitive dependencies from Sniffy.
+$oldOS,$oldArch,$oldCGO=$env:GOOS,$env:GOARCH,$env:CGO_ENABLED
+try {
+    $env:GOOS='android'
+    $env:GOARCH=$Arch
+    $env:CGO_ENABLED='1'
+    $packages = go list -mod=readonly -deps -tags=with_gvisor ./mobile
+    Assert-ProcsSuccess
+    if ($packages -match '^github\.com/(modelcontextprotocol/go-sdk|mintfog/sniffy/internal/mcp)(/|$)') {
+        throw 'The Android engine must not link MCP. Check the mobile imports and Sniffy patch.'
+    }
+} finally {
+    $env:GOOS,$env:GOARCH,$env:CGO_ENABLED=$oldOS,$oldArch,$oldCGO
+}
 $work=Join-Path $root ".tools\mobile-build-$Arch"
 New-Item -ItemType Directory -Path $work,$env:GOBIN,'client/android/app/libs','build' -Force | Out-Null
 

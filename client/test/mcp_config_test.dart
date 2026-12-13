@@ -12,9 +12,10 @@ const _url = '$_origin/mcp';
 final _token = 'a' * 64;
 
 class _Engine extends Gateway {
-  _Engine({bool remote = false})
+  _Engine({bool remote = false, this.hasMcp = true})
     : super(Uri.parse(_origin), 'f' * 64, pin: remote ? 'paired' : '');
 
+  final bool hasMcp;
   final changes = <bool>[];
   final permissions = <String>[];
   int revision = 1;
@@ -29,7 +30,11 @@ class _Engine extends Gateway {
     Object? body,
   }) async {
     if (path == '/procs/status') {
-      return <String, dynamic>{'mcp': enabled, 'port': 0, 'mode': 'rule'};
+      return <String, dynamic>{
+        if (hasMcp) 'mcp': enabled,
+        'port': 0,
+        'mode': 'rule',
+      };
     }
     if (path == '/procs/dashboard') return <String, dynamic>{'uptime': 0};
     if (path != '/procs/mcp' && path != '/procs/mcp/permissions') {
@@ -157,6 +162,29 @@ void main() {
     }
   });
 
+  testWidgets('Android settings omit MCP while retaining HTTPS debugging', (
+    t,
+  ) async {
+    final g = _Engine(hasMcp: false);
+    await _show(t, g, workbench: true);
+    await _tap(t, find.byKey(const ValueKey('nav-7')));
+    await t.scrollUntilVisible(
+      find.text('HTTPS 调试与证书'),
+      400,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView).last,
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(find.text('HTTPS 调试与证书'), findsOneWidget);
+    expect(find.textContaining('MCP'), findsNothing);
+    expect(g.reads, 0);
+    expect(g.changes, isEmpty);
+    await t.pumpWidget(const SizedBox());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('Settings can reopen MCP without replacing credentials', (
     t,
   ) async {
@@ -217,24 +245,25 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('Phone preview, enable, select a client and revoke access', (
-    t,
-  ) async {
-    final g = _Engine()..enabled = false;
-    final copies = await _show(t, g, width: 320);
-    expect(find.textContaining('<端口>'), findsOneWidget);
-    expect(g.changes, isEmpty);
-    await _tap(t, find.text('本机 MCP · 只读'));
-    await _tap(t, find.text('Claude Code'));
-    await _tap(t, find.text('VS Code').last);
-    await _tap(t, find.text('复制完整配置'));
-    expect(copies.single, McpClient.vsCode.render(_url, _token));
-    await _tap(t, find.text('本机 MCP · 只读'));
-    expect(g.changes, [true, false]);
-    expect(find.text(_url), findsNothing);
-    expect(find.byTooltip('显示令牌'), findsOneWidget);
-    expect(t.takeException(), isNull);
-  });
+  testWidgets(
+    'Narrow desktop preview, enable, select a client and revoke access',
+    (t) async {
+      final g = _Engine()..enabled = false;
+      final copies = await _show(t, g, width: 320);
+      expect(find.textContaining('<端口>'), findsOneWidget);
+      expect(g.changes, isEmpty);
+      await _tap(t, find.text('本机 MCP · 只读'));
+      await _tap(t, find.text('Claude Code'));
+      await _tap(t, find.text('VS Code').last);
+      await _tap(t, find.text('复制完整配置'));
+      expect(copies.single, McpClient.vsCode.render(_url, _token));
+      await _tap(t, find.text('本机 MCP · 只读'));
+      expect(g.changes, [true, false]);
+      expect(find.text(_url), findsNothing);
+      expect(find.byTooltip('显示令牌'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets('Never copy stale credentials, a management key or foreign URL', (
     t,

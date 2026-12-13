@@ -4,11 +4,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Ship the same license texts as the desktop package without copying them into source control.
+// Bundle project notices without the desktop-only MCP SDK license.
 val noticeAssets = layout.buildDirectory.dir("generated/flowlensNotices").get().asFile
 val syncNotices = tasks.register<Sync>("syncFlowLensNotices") {
     from(rootProject.file("../..")) {
         include("LICENSE", "NOTICE.md", "LICENSES/*.txt")
+        exclude("LICENSES/mcp-go-sdk.txt")
         into("licenses")
     }
     into(noticeAssets)

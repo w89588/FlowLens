@@ -25,6 +25,16 @@ type markInput struct {
 	Color   string   `json:"color,omitempty"`
 }
 
+func (e *Engine) clearSessions() {
+	e.marks.rows = nil
+	e.marks.revision++
+	e.history.clear()
+	e.health.clearRecent()
+	e.timings.clear()
+	e.clearDiagnostics()
+	e.app.Service.ClearSessions()
+}
+
 func (e *Engine) sessionMarksAPI(w http.ResponseWriter, r *http.Request) {
 	var in markInput
 	switch r.Method {

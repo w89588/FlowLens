@@ -94,7 +94,7 @@ void main() {
         expect(overview['connections'], 0);
         expect(overview['recent'], isEmpty);
         await g.post('/procs/theme', {'mode': 'dark'});
-        expect((await g.read('/procs/report'))['version'], '0.16.1');
+        expect((await g.read('/procs/report'))['version'], '0.16.2');
         expect((await g.read('/procs/app-update'))['stage'], 'idle');
         final broker = await g.read('/procs/tun-service');
         expect(broker['tun'], isFalse);

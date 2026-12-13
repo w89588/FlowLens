@@ -83,7 +83,7 @@ type Engine struct {
 	platform                     platformState
 	managingService              bool // guarded by mu, including TUN entry changes
 	pairing                      pairing
-	mcp                          atomic.Pointer[mcpSession]
+	mcp                          mcpState
 	marks                        sessionMarks // guarded by mu
 }
 
@@ -172,7 +172,7 @@ func New(base string) (*Engine, error) {
 	return e, nil
 }
 func (e *Engine) Close() {
-	e.replaceMCP(nil)
+	e.closeMCP()
 	e.stopTrial()
 	e.cancel()
 	e.stopCaptureWorkspace()
@@ -257,17 +257,10 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "origin denied", 403)
 		return
 	}
-	auth := r.Header.Get("Authorization")
-	if r.URL.Path == "/mcp" {
-		s := e.mcp.Load()
-		if s == nil || !eq(auth, "Bearer "+s.key) {
-			http.Error(w, "disabled", 403)
-			return
-		}
-		s.handler.ServeHTTP(w, r)
+	if e.serveMCP(w, r) {
 		return
 	}
-	if !eq(auth, "Bearer "+e.token) {
+	if !eq(r.Header.Get("Authorization"), "Bearer "+e.token) {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
@@ -296,8 +289,8 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		up, down := statistic.DefaultManager.Now()
-		mcp := e.mcp.Load()
-		status := map[string]any{"port": e.proxyPort.Load(), "capture": e.capture.Load(), "mode": tunnel.Mode().String(), "warning": e.warning, "upload": up, "download": down, "system": e.platform.system, "tun": e.tunActive(), "mcp": mcp != nil, "paired": e.pairing.active.Load()}
+		status := map[string]any{"port": e.proxyPort.Load(), "capture": e.capture.Load(), "mode": tunnel.Mode().String(), "warning": e.warning, "upload": up, "download": down, "system": e.platform.system, "tun": e.tunActive(), "paired": e.pairing.active.Load()}
+		e.mcpStatus(status, remote)
 		if c, _ := status["capture"].(*Capture); remote && c != nil && c.ProfileID != "" {
 			// Paired viewers do not have access to local profile metadata.
 			status["capture"] = Capture{Mode: c.Mode}
@@ -305,7 +298,6 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		status["version"] = Version
 		status["changes"] = true
 		if !remote {
-			status["mcpWrite"] = mcp != nil && len(mcp.permissions) > 0
 			status["markRevision"] = e.marks.revision
 			status["theme"] = themeMode(e.theme)
 			status["sidebarCollapsed"] = e.sidebar.Main
@@ -342,6 +334,9 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	}
 	if remote {
 		http.Error(w, "device permission required", 403)
+		return
+	}
+	if e.manageMCP(w, r) {
 		return
 	}
 	switch path {
@@ -441,8 +436,6 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		switch path {
-		case "/procs/mcp":
-			send(w, e.mcpConnection(), nil)
 		case "/procs/https":
 			send(w, e.https, nil)
 		case "/procs/https/diagnostics":
@@ -477,10 +470,6 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	}
 	if path == "/procs/https" {
 		e.updateHTTPS(w, r)
-		return
-	}
-	if path == "/procs/mcp/permissions" {
-		e.updateMCPPermissions(w, r)
 		return
 	}
 	var cmd struct {
@@ -523,7 +512,6 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var err error
-	var result any
 	if e.trial != nil && (path == "/procs/profile" || path == "/procs/mode" || path == "/procs/select") {
 		send(w, nil, errTrialActive)
 		return
@@ -593,19 +581,12 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 				err = errors.Join(err, choose(cmd.Group, previous))
 			}
 		}
-	case "/procs/mcp":
-		if !cmd.Enabled {
-			e.replaceMCP(nil)
-		} else if e.mcp.Load() == nil {
-			e.replaceMCP(e.newMCP(token(), []string{}))
-		}
-		result = e.mcpConnection()
 	default:
 		err = fmt.Errorf("未知操作 %s", path)
 	}
 	err = e.trackResident(path, err)
 	e.logAction(path, err)
-	send(w, result, err)
+	send(w, nil, err)
 }
 func allowed(path, method string, remote bool) bool {
 	if strings.Contains(path, "..") || strings.Contains(path, "//") {

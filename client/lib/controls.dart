@@ -639,7 +639,7 @@ extension _Controls on _Desk {
         trailing: const Icon(Icons.chevron_right),
         onTap: () => selectPage(httpsPage),
       ),
-      if (!remote) ...[
+      if (Platform.isWindows && !remote && status['mcp'] is bool) ...[
         divider,
         SwitchListTile(
           contentPadding: EdgeInsets.zero,

@@ -13,13 +13,12 @@ import (
 // Closed vocabulary only. Never store paths, request parameters, errors,
 // profile data, traffic or peer/device identifiers in this diagnostic log.
 var reportActions = map[string]string{
-	"/procs/mcp/permissions": "调整 MCP 权限",
-	"/procs/start":           "启动代理", "/procs/stop": "停止代理", "/procs/entry": "更换网络入口",
+	"/procs/start": "启动代理", "/procs/stop": "停止代理", "/procs/entry": "更换网络入口",
 	"/procs/system": "设置系统代理", "/procs/tun": "设置 TUN", "/procs/port": "设置代理端口",
 	"/procs/tun-service": "管理 TUN 系统服务",
 	"/procs/startup":     "调整启动设置", "/procs/profile": "应用配置", "/procs/refresh": "更新订阅",
 	"/procs/mode": "切换分流模式", "/procs/select": "选择策略", "/procs/capture": "调整抓包范围",
-	"/procs/clear": "清空会话", "/procs/mcp": "调整工具访问", "/procs/config": "编辑配置",
+	"/procs/clear": "清空会话", "/procs/config": "编辑配置",
 	"/procs/network": "更改网络选项", "/procs/geo": "更新地理数据", "/procs/backup": "备份或恢复配置",
 	"/procs/https": "调整 HTTPS 调试", "/procs/resident": "更改常驻设置", "/procs/startup-resume": "恢复网络入口",
 	"library/create": "新增配置", "library/switch": "切换配置", "library/delete": "删除配置", "library/refresh": "更新配置库订阅",

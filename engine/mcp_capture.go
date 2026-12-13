@@ -1,3 +1,5 @@
+//go:build windows
+
 package engine
 
 import (
@@ -21,16 +23,6 @@ type mcpScope struct {
 	Mode  string   `json:"mode" jsonschema:"off, scope or all"`
 	Apps  []string `json:"apps,omitempty"`
 	Hosts []string `json:"hosts,omitempty"`
-}
-
-func (e *Engine) clearSessions() {
-	e.marks.rows = nil
-	e.marks.revision++
-	e.history.clear()
-	e.health.clearRecent()
-	e.timings.clear()
-	e.clearDiagnostics()
-	e.app.Service.ClearSessions()
 }
 
 func mcpDisplayFilters(filter displayFilters) displayFilters {

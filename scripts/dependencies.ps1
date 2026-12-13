@@ -5,7 +5,8 @@ $procsUpstreams = [ordered]@{
     Sniffy = @{
         Path = '.sources/sniffy'; Revision = '8c7b66dcf15513f56bcf58977291f3b399dbf3de'
         Repository = 'mintfog/sniffy'; Tag = 'v1.0.0'; Patch = 'sniffy.patch'
-        PreviousTree = @('cba3a7352430b98bd0c36bae1280b2d2f0a73309', '2cb979db9e19426320ff87967a683ddbb97cf57b')
+        PreviousTree = @('cba3a7352430b98bd0c36bae1280b2d2f0a73309', '2cb979db9e19426320ff87967a683ddbb97cf57b',
+            '7114443b0cb34ec1831fb3a7de75b613c40322ff')
     }
 }
 
