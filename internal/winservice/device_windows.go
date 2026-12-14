@@ -28,6 +28,9 @@ type request struct {
 	Version int            `json:"version"`
 	MTU     uint32         `json:"mtu"`
 	Exclude []netip.Prefix `json:"exclude"`
+	// Omitted for dual stack, as in older clients. Older services reject
+	// unknown fields instead of silently creating unwanted IPv6 routes.
+	IPv4Only bool `json:"ipv4Only,omitempty"`
 }
 
 func parseRequest(raw []byte) (tun.Options, error) {
@@ -39,15 +42,17 @@ func parseRequest(raw []byte) (tun.Options, error) {
 		return tun.Options{}, errProtocol
 	}
 	opts := tun.Options{Name: "Procs", AutoRoute: true, MTU: req.MTU,
-		Inet4Address: []netip.Prefix{netip.MustParsePrefix("172.22.44.1/30")},
-		Inet6Address: []netip.Prefix{netip.MustParsePrefix("fd42:7072::1/126")}}
+		Inet4Address: []netip.Prefix{netip.MustParsePrefix("172.22.44.1/30")}}
+	if !req.IPv4Only {
+		opts.Inet6Address = []netip.Prefix{netip.MustParsePrefix("fd42:7072::1/126")}
+	}
 	for _, p := range req.Exclude {
 		if !p.IsValid() || p.Bits() == 0 || p.Addr().Is4In6() || p.Masked() != p {
 			return tun.Options{}, errProtocol
 		}
 		if p.Addr().Is4() {
 			opts.Inet4RouteExcludeAddress = append(opts.Inet4RouteExcludeAddress, p)
-		} else {
+		} else if !req.IPv4Only {
 			opts.Inet6RouteExcludeAddress = append(opts.Inet6RouteExcludeAddress, p)
 		}
 	}
@@ -130,24 +135,30 @@ func (d *Device) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func Connect(opts tun.Options) (*Device, error) {
-	if _, err := trustedDirectory(clientBinary); err != nil {
-		return nil, err
-	}
+func encodeRequest(opts tun.Options) ([]byte, error) {
 	if opts.StrictRoute {
 		return nil, errors.New("严格路由需管理员直接运行 FlowLens，服务模式无法给未提升的内核配置此例外")
 	}
 	if opts.Name != "Procs" || !opts.AutoRoute || opts.FileDescriptor != 0 {
 		return nil, errProtocol
 	}
-	req := request{Version: 1, MTU: opts.MTU}
+	req := request{Version: 1, MTU: opts.MTU, IPv4Only: len(opts.Inet6Address) == 0}
 	req.Exclude = append(req.Exclude, opts.Inet4RouteExcludeAddress...)
 	req.Exclude = append(req.Exclude, opts.Inet6RouteExcludeAddress...)
 	b, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := parseRequest(b); err != nil {
+	_, err = parseRequest(b)
+	return b, err
+}
+
+func Connect(opts tun.Options) (*Device, error) {
+	if _, err := trustedDirectory(clientBinary); err != nil {
+		return nil, err
+	}
+	b, err := encodeRequest(opts)
+	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -173,7 +184,7 @@ func Connect(opts tun.Options) (*Device, error) {
 	}
 	var response [1]byte
 	if _, err := io.ReadFull(c, response[:]); err != nil {
-		return nil, errors.New("TUN 服务响应失败，请确认版本及安装账户")
+		return nil, errors.New("TUN 服务响应失败，请用同版本安装包更新后台服务并确认安装账户")
 	}
 	if response[0] != 1 {
 		return nil, errors.New("服务创建虚拟网卡失败，请检查是否有其他 TUN 占用")

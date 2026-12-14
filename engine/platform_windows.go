@@ -21,6 +21,22 @@ type platformState struct {
 
 func (e *Engine) tunActive() bool { return e.platform.tun != nil }
 
+// Changing an adapter's address families requires a new listener. Keep the
+// current connections alive through profile edits, trials and rollbacks.
+func (e *Engine) tunRouteNotice() string {
+	if !e.tunActive() || e.liveConfig == nil {
+		return ""
+	}
+	active := len(e.platform.tun.Config().Inet6Address) > 0
+	if active == e.tunIPv6Enabled() {
+		return ""
+	}
+	if active {
+		return "TUN 仍在接管 IPv6。请在方便中断连接时重新开启 TUN，切换为仅 IPv4。"
+	}
+	return "TUN 目前仅接管 IPv4。请在方便中断连接时重新开启 TUN，启用 IPv6。"
+}
+
 // Use the same Mihomo stack for UDP and TCP. Never elevate a background helper
 // from a user-writable directory or silently fall back to bypassing UDP rules.
 func (e *Engine) setTun(on bool) error {

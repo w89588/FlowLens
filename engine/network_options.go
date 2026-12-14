@@ -122,17 +122,30 @@ func (e *Engine) loadTunPrefsWith(p TunPreferences) {
 	e.tunPrefs = p
 }
 
+// Windows creates both the adapter and its routes here. Use the active
+// profile (including overrides), never a preview or the DNS AAAA setting.
+func (e *Engine) tunIPv6Enabled() bool {
+	return runtime.GOOS != "windows" || e.liveConfig == nil || e.liveConfig.General.IPv6
+}
+
 func (e *Engine) tunOptions() LC.Tun {
 	p := e.tunPrefs
 	opts := LC.Tun{Enable: true, Device: "Procs", Stack: C.StackTypeMapping[p.Stack], MTU: uint32(p.MTU),
 		AutoRoute: true, AutoDetectInterface: true, StrictRoute: p.Strict,
-		Inet4Address: []netip.Prefix{netip.MustParsePrefix("172.22.44.1/30")}, Inet6Address: []netip.Prefix{netip.MustParsePrefix("fd42:7072::1/126")}}
+		Inet4Address: []netip.Prefix{netip.MustParsePrefix("172.22.44.1/30")}}
+	ipv6 := e.tunIPv6Enabled()
+	if ipv6 {
+		opts.Inet6Address = []netip.Prefix{netip.MustParsePrefix("fd42:7072::1/126")}
+	}
 	if p.DNSHijack {
 		opts.DNSHijack = []string{"any:53", "tcp://any:53"}
 	}
 	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
 		for _, v := range p.Exclude {
-			opts.RouteExcludeAddress = append(opts.RouteExcludeAddress, netip.MustParsePrefix(v))
+			prefix := netip.MustParsePrefix(v)
+			if ipv6 || prefix.Addr().Is4() {
+				opts.RouteExcludeAddress = append(opts.RouteExcludeAddress, prefix)
+			}
 		}
 	}
 	return opts

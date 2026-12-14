@@ -66,9 +66,11 @@ Open **Assets** on the [latest GitHub release](https://github.com/w89588/FlowLen
 
 Windows binaries are unsigned. The Android test build uses a development key. Verify downloads against `SHA256SUMS.txt` from the same release. Export an encrypted backup before upgrading. On Windows, turn off TUN and exit the previous version first. If you're upgrading from Procs, download FlowLens manually once.
 
+**Windows TUN**　If you use the background service, keep it selected in the installer when upgrading. With the top-level profile setting `ipv6: false`, TUN handles only IPv4 on its next start. IPv6 traffic may still use a physical network's own IPv6 route. The separate `dns.ipv6` setting controls IPv6 resolution. Changing the profile leaves the adapter running until you restart TUN at a convenient time.
+
 **Android updates**　If an older build reports a signature mismatch before the system installer opens, download the ARM64 APK from [GitHub Releases](https://github.com/w89588/FlowLens/releases/latest) in your browser. Verify the download and install it over the existing app. If Android itself reports a signing conflict, stop and check the source. Keep the existing app and its data.
 
-Starting with 0.18.1, Check for Updates shows the number and total size of APKs stored inside the app. You can save a verified update to Downloads or delete the copies held by FlowLens. Cleanup preserves your settings and files in Downloads.
+Starting with 0.18.2, Check for Updates shows the number and total size of APKs stored inside the app. You can save a verified update to Downloads or delete the copies held by FlowLens. Cleanup preserves your settings and files in Downloads.
 
 ### First run on Linux and HarmonyOS
 

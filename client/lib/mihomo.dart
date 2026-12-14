@@ -1819,7 +1819,12 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
       heading('连接偏好'),
       box([
         for (final pair in [
-          ('ipv6', '允许使用 IPv6 网络。请确认所在网络和代理节点支持 IPv6。'),
+          (
+            'ipv6',
+            Platform.isWindows
+                ? '关闭后，TUN 只接管 IPv4。若 TUN 正在运行，路由变更将在下次开启时生效。'
+                : '允许使用 IPv6 网络。请确认所在网络和代理节点支持 IPv6。',
+          ),
           ('unified-delay', '统一不同协议的延迟测试口径，便于比较节点响应时间。'),
           ('tcp-concurrent', '目标有多个 IP 时并行建立连接，使用最先连接成功的地址。'),
         ]) ...[

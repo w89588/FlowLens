@@ -179,6 +179,9 @@ func (e *Engine) entryHealth(s *entryReport) {
 	if !e.tunActive() {
 		return
 	}
+	if notice := e.tunRouteNotice(); notice != "" {
+		s.Notices = append(s.Notices, notice)
+	}
 	iface, err := net.InterfaceByName("Procs")
 	if err != nil || iface.Flags&net.FlagUp == 0 {
 		s.Adapter = "未找到活动网卡"

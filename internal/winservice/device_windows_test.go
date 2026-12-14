@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"strings"
 	"syscall"
@@ -40,7 +41,7 @@ func TestTunBrokerIdentity(t *testing.T) {
 func TestTunBrokerRequests(t *testing.T) {
 	opts, err := parseRequest([]byte(`{"version":1,"mtu":1420,"exclude":["192.168.0.0/16","fc00::/7"]}`))
 	if err != nil || !opts.AutoRoute || opts.Name != "Procs" || opts.MTU != 1420 || len(opts.Inet4RouteExcludeAddress) != 1 ||
-		len(opts.Inet6RouteExcludeAddress) != 1 || opts.StrictRoute || opts.FileDescriptor != 0 || opts.Inet4Address[0].String() != "172.22.44.1/30" {
+		len(opts.Inet6RouteExcludeAddress) != 1 || len(opts.Inet6Address) != 1 || opts.StrictRoute || opts.FileDescriptor != 0 || opts.Inet4Address[0].String() != "172.22.44.1/30" {
 		t.Fatal("unexpected tun options", err)
 	}
 	for _, bad := range []string{
@@ -48,11 +49,43 @@ func TestTunBrokerRequests(t *testing.T) {
 		`{"version":1,"mtu":1420,"name":"other"}`, `{"version":1,"mtu":1279}`, `{"version":2,"mtu":1500}`,
 		`{"version":1,"mtu":1500,"exclude":["0.0.0.0/0"]}`, `{"version":1,"mtu":1500,"exclude":["::/0"]}`,
 		`{"version":1,"mtu":1500,"exclude":["192.168.1.0/16"]}`, `{"version":1,"mtu":9001}`,
+		`{"version":1,"mtu":1500,"ipv4Only":true,"exclude":["::/0"]}`, `{"version":1,"mtu":1500,"ipv4Only":"true"}`,
 		`{"version":1,"mtu":1500}{}`, strings.Repeat(" ", maxRequest+1),
 	} {
 		if _, err := parseRequest([]byte(bad)); err == nil {
 			t.Fatal("invalid option accepted")
 		}
+	}
+}
+
+func TestTunBrokerAddressFamilies(t *testing.T) {
+	for _, ipv6 := range []bool{false, true} {
+		opts := tun.Options{Name: "Procs", AutoRoute: true, MTU: 1420,
+			Inet4Address: []netip.Prefix{netip.MustParsePrefix("172.22.44.1/30")}}
+		if ipv6 {
+			opts.Inet6Address = []netip.Prefix{netip.MustParsePrefix("fd42:7072::1/126")}
+		}
+		b, err := encodeRequest(opts)
+		if err != nil || bytes.Contains(b, []byte("ipv4Only")) == ipv6 {
+			t.Fatal("incompatible service request", string(b), err)
+		}
+		device, err := parseRequest(b)
+		if err != nil || (len(device.Inet6Address) > 0) != ipv6 {
+			t.Fatal("wrong adapter addresses", device, err)
+		}
+		routes, err := device.BuildAutoRouteRanges(false)
+		if err != nil || len(routes) == 0 || routes[0].String() != "0.0.0.0/0" ||
+			(ipv6 && (len(routes) != 2 || routes[1].String() != "::/0")) || (!ipv6 && len(routes) != 1) {
+			t.Fatal("unexpected Windows routes", routes, err)
+		}
+		dns, err := device.Inet6DNSAddress()
+		if err != nil || (len(dns) > 0) != ipv6 {
+			t.Fatal("unexpected IPv6 DNS servers", dns, err)
+		}
+	}
+	device, err := parseRequest([]byte(`{"version":1,"mtu":1420,"ipv4Only":true,"exclude":["10.0.0.0/8","fc00::/7"]}`))
+	if err != nil || len(device.Inet6RouteExcludeAddress) != 0 || len(device.Inet4RouteExcludeAddress) != 1 {
+		t.Fatal("wrong service exclusions", err)
 	}
 }
 

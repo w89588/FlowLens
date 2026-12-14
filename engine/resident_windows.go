@@ -315,6 +315,9 @@ func (e *Engine) reconcileSystem() {
 func (e *Engine) residentStatus(status map[string]any) {
 	e.reconcileSystem()
 	r := &e.resident
+	if e.warning == "" {
+		status["warning"] = e.tunRouteNotice()
+	}
 	status["system"] = e.platform.system
 	status["resident"] = map[string]any{
 		"hide": r.prefs.Hide, "remember": r.prefs.Remember, "running": r.prefs.Running,

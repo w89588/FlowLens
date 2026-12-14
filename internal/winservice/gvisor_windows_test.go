@@ -31,17 +31,19 @@ func TestTunBrokerStackCompatibility(t *testing.T) {
 	b.SetDeadline(time.Now().Add(3 * time.Second))
 	dev := &Device{mtu: 1500, conn: a, closed: make(chan struct{})}
 	defer dev.Close()
-	opts, err := parseRequest([]byte(`{"version":1,"mtu":1500}`))
-	if err != nil {
-		t.Fatal(err)
-	}
 	// Construct the real sing-tun wrappers but never call Start or create an adapter.
-	options := tun.StackOptions{Context: context.Background(), Tun: dev, TunOptions: opts}
-	if _, err := tun.NewMixed(options); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tun.NewGVisor(options); err != nil {
-		t.Fatal(err)
+	for _, raw := range []string{`{"version":1,"mtu":1500}`, `{"version":1,"mtu":1500,"ipv4Only":true}`} {
+		opts, err := parseRequest([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		options := tun.StackOptions{Context: context.Background(), Tun: dev, TunOptions: opts}
+		if _, err := tun.NewMixed(options); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tun.NewGVisor(options); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ep, _, err := dev.NewEndpoint()
 	if err != nil {
