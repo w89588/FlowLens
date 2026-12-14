@@ -1188,3 +1188,43 @@ index 6b2775d..c7c9bc7 100644
 +		}
  	}
  	spec.SentBy = createdBy(req)
+diff --git a/capture/processors/http/websocket/frame.go b/capture/processors/http/websocket/frame.go
+index 457dc44..2e5a501 100644
+--- a/capture/processors/http/websocket/frame.go
++++ b/capture/processors/http/websocket/frame.go
+@@ -31,6 +31,7 @@ const maxFramePayload = 64 << 20
+ // wsFrame 是一个已解掩(若来时带掩码)的 WebSocket 帧。
+ type wsFrame struct {
+ 	fin     bool
++	rsv     byte
+ 	opcode  byte
+ 	payload []byte
+ }
+@@ -47,7 +48,10 @@ func readFrame(r io.Reader) (wsFrame, error) {
+ 		return wsFrame{}, err
+ 	}
+ 	fin := h[0]&0x80 != 0
+-	opcode := h[0] & 0x0f // RSV 位(扩展)不解析,透明转发
++	// Preserve extension bits per frame. In particular, permessage-deflate marks
++	// only the first frame of a compressed message with RSV1.
++	rsv := h[0] & 0x70
++	opcode := h[0] & 0x0f
+ 	masked := h[1]&0x80 != 0
+ 	n := uint64(h[1] & 0x7f)
+ 	switch n {
+@@ -82,13 +86,13 @@ func readFrame(r io.Reader) (wsFrame, error) {
+ 			payload[i] ^= mask[i&3]
+ 		}
+ 	}
+-	return wsFrame{fin: fin, opcode: opcode, payload: payload}, nil
++	return wsFrame{fin: fin, rsv: rsv, opcode: opcode, payload: payload}, nil
+ }
+ 
+ // writeFrame 把一帧写到 w。mask=true 时按「客户端」角色加掩(发往上游必须加掩);
+ // mask=false 时按「服务端」角色不加掩(发往客户端必须不加掩)。
+ func writeFrame(w io.Writer, f wsFrame, mask bool) error {
+-	b0 := f.opcode
++	b0 := f.rsv | f.opcode
+ 	if f.fin {
+ 		b0 |= 0x80
+ 	}
