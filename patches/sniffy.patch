@@ -1101,3 +1101,90 @@ index af3d7e8..ac9e4da 100644
  
  // proxyTypeAutoDetect 是 WinINet 连接标志里的「自动检测设置」(PROXY_TYPE_AUTO_DETECT)。
  const proxyTypeAutoDetect = 0x8
+diff --git a/internal/mcp/confirm.go b/internal/mcp/confirm.go
+index f4ab41f..e36a8ba 100644
+--- a/internal/mcp/confirm.go
++++ b/internal/mcp/confirm.go
+@@ -7,4 +7,5 @@ package mcp
+ 
+ import (
++	"context"
+ 	"errors"
+ 	"fmt"
+@@ -16,4 +17,16 @@ import (
+ const confirmKey = "sniffy_confirm"
+ 
++type localApprovalKey struct{}
++
++// WithLocalApproval marks one call approved by the desktop permission gate.
++// The marker cannot be supplied in MCP arguments or inherited by later calls.
++func WithLocalApproval(ctx context.Context) context.Context {
++	return context.WithValue(ctx, localApprovalKey{}, true)
++}
++
++func locallyApproved(ctx context.Context) bool {
++	return ctx.Value(localApprovalKey{}) == true
++}
++
+ // errDeclined 表示用户在客户端的确认对话框里拒绝了操作。
+ var errDeclined = errors.New("the user declined in the confirmation dialog")
+diff --git a/internal/mcp/tool_plugins_write.go b/internal/mcp/tool_plugins_write.go
+index cde73b9..4e25244 100644
+--- a/internal/mcp/tool_plugins_write.go
++++ b/internal/mcp/tool_plugins_write.go
+@@ -97,6 +97,8 @@ func (s *Server) savePlugin(ctx context.Context, req *sdk.CallToolRequest, in sa
+ 		// 要问什么由管理器在锁里按此刻的状态判断。客户端问过用户后重发同一个调用，这里重新判断后凭答复放行，
+ 		// 所以用户考虑期间插件的变动不会被拦下。
+-		if ask, err := askConsent(req, in, ce); ask != nil || err != nil {
+-			return ask, pluginWriteOutput{}, err
++		if !locallyApproved(ctx) {
++			if ask, err := askConsent(req, in, ce); ask != nil || err != nil {
++				return ask, pluginWriteOutput{}, err
++			}
+ 		}
+ 		info, created, err = s.plugins.SaveAgentPlugin(in.ID, edit, by, service.IsAgentSource, ce.Need)
+@@ -154,7 +156,9 @@ func (s *Server) deletePlugin(ctx context.Context, req *sdk.CallToolRequest, in
+ 		return nil, pluginWriteOutput{}, writePluginError(in.ID, err)
+ 	}
+-	ask, err := confirm(req, fmt.Sprintf("Delete the Sniffy plugin %q (%s)?", truncate(current.Name, maxFieldChars), current.ID))
+-	if ask != nil || err != nil {
+-		return ask, pluginWriteOutput{}, err
++	if !locallyApproved(ctx) {
++		ask, err := confirm(req, fmt.Sprintf("Delete the Sniffy plugin %q (%s)?", truncate(current.Name, maxFieldChars), current.ID))
++		if ask != nil || err != nil {
++			return ask, pluginWriteOutput{}, err
++		}
+ 	}
+ 	deleted, err := s.plugins.DeleteAgentPlugin(in.ID)
+diff --git a/internal/mcp/tool_rules_write.go b/internal/mcp/tool_rules_write.go
+index d48cc93..70a120b 100644
+--- a/internal/mcp/tool_rules_write.go
++++ b/internal/mcp/tool_rules_write.go
+@@ -441,7 +441,9 @@ func (s *Server) deleteRule(ctx context.Context, req *sdk.CallToolRequest, in de
+ 		return nil, ruleWriteOutput{}, ruleError(in.ID, err)
+ 	}
+-	ask, err := confirm(req, fmt.Sprintf("Delete the Sniffy rule %q (%s)?", truncate(rule.Name, maxFieldChars), rule.ID))
+-	if ask != nil || err != nil {
+-		return ask, ruleWriteOutput{}, err
++	if !locallyApproved(ctx) {
++		ask, err := confirm(req, fmt.Sprintf("Delete the Sniffy rule %q (%s)?", truncate(rule.Name, maxFieldChars), rule.ID))
++		if ask != nil || err != nil {
++			return ask, ruleWriteOutput{}, err
++		}
+ 	}
+ 	deleted, err := s.svc.DeleteAgentRule(in.ID)
+diff --git a/internal/mcp/tool_send.go b/internal/mcp/tool_send.go
+index 6b2775d..c7c9bc7 100644
+--- a/internal/mcp/tool_send.go
++++ b/internal/mcp/tool_send.go
+@@ -130,6 +130,8 @@ func (s *Server) sendRequest(ctx context.Context, req *sdk.CallToolRequest, in s
+ 		return nil, nil, err
+ 	}
+-	if ask, err := confirmSend(req, spec, movedFrom); ask != nil || err != nil {
+-		return ask, nil, err
++	if !locallyApproved(ctx) || movedFrom != "" {
++		if ask, err := confirmSend(req, spec, movedFrom); ask != nil || err != nil {
++			return ask, nil, err
++		}
+ 	}
+ 	spec.SentBy = createdBy(req)

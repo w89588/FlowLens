@@ -3,14 +3,13 @@ part of 'main.dart';
 const _mcpPath = '/flowlens/mcp';
 
 extension _McpSettings on _Desk {
-  Future<void> openMcp({bool? enabled}) async {
+  Future<void> openMcp() async {
     final g = local;
     if (g == null || !g.supportsMcp || g.remote || remote || working) {
       return;
     }
     await perform(() async {
-      if (enabled != null) await g.post(_mcpPath, {'enabled': enabled});
-      if (enabled == false || !mounted || remote || local != g) return;
+      if (!mounted || remote || local != g) return;
       await Navigator.push<void>(
         context,
         MaterialPageRoute(builder: (_) => McpConfigPage(gateway: g)),
@@ -34,7 +33,7 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
   String? token;
   String revision = '';
   List<Json> groups = const [];
-  Set<String> grants = const {};
+  String mode = 'read';
   String issue = '';
   bool busy = false, revealed = false;
   bool get enabled => token != null;
@@ -90,7 +89,7 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
       if (!mounted) return;
       if (data['enabled'] == false) {
         token = null;
-        grants = const {};
+        mode = 'read';
         groups = const [];
         revealed = false;
         return;
@@ -107,10 +106,10 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
       token = value;
       revision = data['revision'] ?? '';
       groups = List<Json>.from(data['groups'] ?? const []);
-      grants = Set<String>.from(data['permissions'] ?? const []);
+      mode = data['mode'] ?? 'read';
     } catch (_) {
       token = null;
-      grants = const {};
+      mode = 'read';
       groups = const [];
       revealed = false;
       issue = changes == null
@@ -152,9 +151,9 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
     if (busy || !enabled || revision.isEmpty) return;
     final original = revision;
     setState(() => revealed = false);
-    final next = await showDialog<Set<String>>(
+    final next = await showDialog<String>(
       context: context,
-      builder: (_) => _McpPermissions(groups: groups, initial: grants),
+      builder: (_) => _McpPermissions(initial: mode),
     );
     if (!mounted || next == null) return;
     if (busy || !enabled || original != revision) {
@@ -163,7 +162,7 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
       );
       return;
     }
-    await load(changes: {'revision': original, 'permissions': next.toList()});
+    await load(changes: {'revision': original, 'mode': next});
   }
 
   Widget clients() => LayoutBuilder(
@@ -201,7 +200,7 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
   Widget connection() => box([
     SwitchListTile(
       contentPadding: EdgeInsets.zero,
-      title: Text(grants.isEmpty ? '本机 MCP · 只读' : '本机 MCP · 已授权写入'),
+      title: const Text('本机 MCP'),
       value: enabled,
       onChanged: busy || issue.isNotEmpty ? null : (v) => load(enable: v),
       subtitle: Text(
@@ -228,17 +227,10 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
               icon: const Icon(Icons.tune, size: 17),
               label: const Text('管理权限'),
             ),
-            Text(_mcpCount(groups, grants), style: context.fl.compact),
+            Text(_mcpModes[mode] ?? '自定义', style: context.fl.compact),
           ],
         ),
-        if (grants.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              '所有已连接客户端均可使用 · ${groups.where((g) => grants.contains(g['id'])).map((g) => g['title']).join('、')}',
-              style: TextStyle(color: context.fl.danger, fontSize: 13),
-            ),
-          ),
+        Text(_mcpHint[mode] ?? '', style: context.fl.compact),
       ],
       divider,
       const SizedBox(height: 8),
@@ -359,6 +351,18 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
       title: const Text('MCP 客户端配置'),
       actions: [
         if (local)
+          TextButton.icon(
+            icon: const Icon(Icons.history),
+            label: const Text('调用历史'),
+            onPressed: () {
+              setState(() => revealed = false);
+              Navigator.push<void>(
+                context,
+                MaterialPageRoute(builder: (_) => _McpHistory(widget.gateway)),
+              );
+            },
+          ),
+        if (local)
           IconButton(
             tooltip: '重新读取',
             icon: const Icon(Icons.refresh),
@@ -394,110 +398,281 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
   );
 }
 
-String _mcpCount(List<Json> groups, Set<String> grants) {
-  var active = 0, total = 0;
-  for (final g in groups) {
-    final count = (g['tools'] as List).length;
-    total += count;
-    if (g['id'] == 'read' || grants.contains(g['id'])) active += count;
-  }
-  return '已开放 $active / $total 个工具';
-}
+const _mcpModes = {'read': '只读', 'ask': '询问', 'full': '完全访问'};
+const _mcpHint = {
+  'read': '只开放查询与分析工具，不能修改设置或发送请求。',
+  'ask': '查询直接执行。写入、删除和发送请求前逐次询问，60 秒未确认将拒绝。',
+  'full': '所有已连接客户端都能直接调用全部工具，包括删除数据、编辑插件和发送请求。',
+};
 
 class _McpPermissions extends StatefulWidget {
-  const _McpPermissions({required this.groups, required this.initial});
-  final List<Json> groups;
-  final Set<String> initial;
-
+  const _McpPermissions({required this.initial});
+  final String initial;
   @override
   State<_McpPermissions> createState() => _McpPermissionsState();
 }
 
 class _McpPermissionsState extends State<_McpPermissions> {
-  late final draft = {...widget.initial};
-  bool showTools = false;
-
+  late String draft = widget.initial;
   @override
-  Widget build(BuildContext context) {
-    final changed =
-        draft.length != widget.initial.length ||
-        !draft.containsAll(widget.initial);
-    return AlertDialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
-      title: const Text('MCP 工具权限'),
-      content: SizedBox(
-        width: 580,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                '保存后立即对持有当前令牌的所有客户端生效。撤权不会撤销已保存的规则、插件和其他设置。客户端若缓存工具列表，请重新连接。',
+  Widget build(BuildContext context) => AlertDialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
+    title: const Text('管理权限'),
+    content: SizedBox(
+      width: 490,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final m in _mcpModes.entries)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(m.value),
+                subtitle: Text(_mcpHint[m.key]!, style: context.fl.compact),
+                trailing: Icon(
+                  draft == m.key
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                  color: draft == m.key ? context.fl.primary : context.fl.muted,
+                ),
+                onTap: () => setState(() => draft = m.key),
               ),
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        onPressed: draft == widget.initial
+            ? null
+            : () => Navigator.pop(context, draft),
+        child: const Text('保存权限'),
+      ),
+    ],
+  );
+}
+
+extension _McpApproval on _Desk {
+  Future<void> pollMcp() async {
+    final g = local;
+    if (!mounted ||
+        pollingMcp ||
+        (status['mcp'] == false && !working && mcpDialog == null) ||
+        g == null ||
+        !g.supportsMcp ||
+        g.remote ||
+        widget.captureOnly) {
+      return;
+    }
+    pollingMcp = true;
+    try {
+      final Json state = await g.read('$_mcpPath/pending');
+      if (!mounted || g != local) return;
+      final Json? item = state['request'];
+      final route = mcpDialog;
+      if (route != null) {
+        if (item?['ID'] != mcpRequestId && route.isActive) {
+          route.navigator?.removeRoute(route);
+        }
+        return;
+      }
+      if (item == null) return;
+      final id = item['ID'] as String;
+      final dialog = DialogRoute<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: const Text('允许本次 MCP 写入？'),
+          content: SizedBox(
+            width: 540,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    _mcpCount(widget.groups, draft),
-                    style: context.fl.compact,
+                    "${item['Group']} · ${item['Tool']}",
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
-                  TextButton(
-                    onPressed: () => setState(() => showTools = !showTools),
-                    child: Text(showTools ? '隐藏工具名' : '显示工具名'),
+                  space,
+                  const Text('以下参数来自客户端。敏感字段和正文已隐藏，请仅允许你发起的操作。'),
+                  space,
+                  SelectableText(item['Details'], style: mono),
+                  space,
+                  Text(
+                    "确认截止 ${_mcpTime(item['Until'])}，超时自动拒绝",
+                    style: ctx.fl.compact,
                   ),
                 ],
               ),
-              for (final group in widget.groups) ...[
-                divider,
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(group['title']),
-                  subtitle: Text(
-                    group['description'],
-                    style: context.fl.compact,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('拒绝'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('仅允许本次'),
+            ),
+          ],
+        ),
+      );
+      mcpRequestId = id;
+      mcpDialog = dialog;
+      unawaited(resolveMcp(g, dialog, id));
+      if (Platform.isWindows && widget.gateway == null) await _showResident();
+    } catch (_) {
+      /* A missing desktop or an unreachable core never grants access. */
+    } finally {
+      pollingMcp = false;
+    }
+  }
+
+  Future<void> resolveMcp(
+    Gateway g,
+    DialogRoute<bool> dialog,
+    String id,
+  ) async {
+    try {
+      final allow = await Navigator.of(
+        context,
+        rootNavigator: true,
+      ).push(dialog);
+      if (!mounted || local != g) return;
+      await g.post('$_mcpPath/decision', {'id': id, 'allow': allow == true});
+    } catch (_) {
+      if (mounted) notify('本次 MCP 请求已失效或未能确认，请查看调用历史。');
+    } finally {
+      mcpDialog = null;
+      mcpRequestId = null;
+    }
+  }
+}
+
+String _mcpTime(int ms) =>
+    DateTime.fromMillisecondsSinceEpoch(ms).toString().split('.').first;
+
+class _McpHistory extends StatefulWidget {
+  const _McpHistory(this.gateway);
+  final Gateway gateway;
+  @override
+  State<_McpHistory> createState() => _McpHistoryState();
+}
+
+class _McpHistoryState extends State<_McpHistory> {
+  List<Json> items = [];
+  String query = '';
+  bool busy = false, failed = false;
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    setState(() {
+      busy = true;
+      failed = false;
+    });
+    try {
+      final Json data = await widget.gateway.read('$_mcpPath/history');
+      items = List<Json>.from(data['items']);
+    } catch (_) {
+      failed = true;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = items
+        .where(
+          (r) => [
+            r['Tool'],
+            r['Group'],
+            r['Status'],
+            r['Decision'],
+            r['Details'],
+            _mcpModes[r['Mode']],
+            _mcpTime(r['Started']),
+          ].join(' ').toLowerCase().contains(query),
+        )
+        .toList();
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('MCP 调用历史'),
+        actions: [
+          IconButton(
+            tooltip: '刷新',
+            onPressed: busy ? null : load,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: '搜索工具、操作、状态或时间',
                   ),
-                  value: group['id'] == 'read' || draft.contains(group['id']),
-                  onChanged: group['id'] == 'read'
-                      ? null
-                      : (on) {
-                          setState(() {
-                            if (on) {
-                              draft.add(group['id']);
-                            } else {
-                              draft.remove(group['id']);
-                            }
-                          });
-                        },
+                  onChanged: (s) =>
+                      setState(() => query = s.trim().toLowerCase()),
                 ),
-                if (showTools)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: SelectableText(
-                      (group['tools'] as List).join('  ·  '),
-                      style: mono,
+                space,
+                Text(
+                  '本次内核运行期间最近 300 条 · 匹配 ${rows.length} 条',
+                  style: context.fl.compact,
+                ),
+                if (busy) const LinearProgressIndicator(),
+                if (failed) const Text('读取失败，请刷新重试'),
+                if (!busy && !failed && rows.isEmpty)
+                  Expanded(
+                    child: Center(
+                      child: Text(items.isEmpty ? '暂无调用记录' : '没有匹配的调用'),
                     ),
                   ),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: rows.length,
+                    itemBuilder: (_, i) {
+                      final r = rows[i];
+                      return ExpansionTile(
+                        key: ValueKey(r),
+                        title: Text("${r['Tool']} · ${r['Status']}"),
+                        subtitle: Text(
+                          "${_mcpTime(r['Started'])}  ·  ${_mcpModes[r['Mode']] ?? '自定义'}  ·  ${r['Duration']} ms",
+                        ),
+                        expandedAlignment: Alignment.centerLeft,
+                        childrenPadding: const EdgeInsets.all(16),
+                        children: [
+                          SelectableText(
+                            "${r['Group']} · ${r['Write'] == true ? '写入' : '查询'}  ${r['Decision']}\n${r['Details']}",
+                            style: mono,
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
               ],
-            ],
+            ),
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: draft.isEmpty ? null : () => setState(draft.clear),
-          child: const Text('恢复只读'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: changed ? () => Navigator.pop(context, draft) : null,
-          child: const Text('保存权限'),
-        ),
-      ],
     );
   }
 }

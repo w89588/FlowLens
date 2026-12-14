@@ -56,7 +56,7 @@ class DashboardEngine extends Gateway {
         'tun': tun,
         'system': system,
         'theme': theme,
-        'version': '0.20.1',
+        'version': '0.21.0',
         'upload': 238843212,
         'download': 42,
       };

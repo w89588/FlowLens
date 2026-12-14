@@ -19,7 +19,9 @@ class _Engine extends Gateway {
   @override
   bool get supportsMcp => hasMcp && !remote;
   final changes = <bool>[];
-  final permissions = <String>[];
+  String mode = 'read';
+  Json? pending;
+  bool? decision;
   int revision = 1;
   bool enabled = true, fail = false;
   int reads = 0;
@@ -39,6 +41,31 @@ class _Engine extends Gateway {
       };
     }
     if (path == '/flowlens/dashboard') return <String, dynamic>{'uptime': 0};
+    if (path == '/flowlens/mcp/pending') {
+      return {'request': pending};
+    }
+    if (path == '/flowlens/mcp/decision') {
+      decision = (body as Json)['allow'];
+      pending = null;
+      return {};
+    }
+    if (path == '/flowlens/mcp/history') {
+      return {
+        'items': [
+          {
+            'Tool': 'set_capture_scope',
+            'Write': true,
+            'Started': 10000,
+            'Mode': 'ask',
+            'Status': '已拒绝',
+            'Group': '流量会话',
+            'Details': 'mode=all',
+            'Duration': 56,
+            'Decision': '',
+          },
+        ],
+      };
+    }
     if (path != '/flowlens/mcp' && path != '/flowlens/mcp/permissions') {
       throw StateError('Unexpected $path');
     }
@@ -49,13 +76,11 @@ class _Engine extends Gateway {
       if (method != 'POST' || update['revision'] != '$revision' || !enabled) {
         throw StateError('stale revision');
       }
-      permissions
-        ..clear()
-        ..addAll(List<String>.from(update['permissions']));
+      mode = update['mode'];
       revision++;
     } else if (method == 'POST') {
       enabled = (body as Json)['enabled'];
-      if (!enabled) permissions.clear();
+      if (!enabled) mode = 'read';
       changes.add(enabled);
     }
     return <String, dynamic>{
@@ -64,7 +89,7 @@ class _Engine extends Gateway {
         'url': url,
         'token': key,
         'revision': '$revision',
-        'permissions': permissions,
+        'mode': mode,
         'groups': [
           for (final (id, title, tool) in [
             ('read', '查看与分析', 'get_status'),
@@ -193,7 +218,7 @@ void main() {
     final g = _Engine()..enabled = false;
     await _show(t, g, workbench: true);
     await _tap(t, find.byKey(const ValueKey('nav-7')));
-    final settings = find.text('本机 MCP · 只读');
+    final settings = find.text('MCP 客户端配置');
     await t.scrollUntilVisible(
       settings,
       400,
@@ -204,7 +229,9 @@ void main() {
           )
           .first,
     );
+    expect(find.textContaining('本机 MCP'), findsNothing);
     await _tap(t, settings);
+    await _tap(t, find.text('本机 MCP'));
     expect(find.byType(McpConfigPage), findsOneWidget);
     expect(g.changes, [true]);
     await t.pageBack();
@@ -254,12 +281,12 @@ void main() {
       final copies = await _show(t, g, width: 320);
       expect(find.textContaining('<端口>'), findsOneWidget);
       expect(g.changes, isEmpty);
-      await _tap(t, find.text('本机 MCP · 只读'));
+      await _tap(t, find.text('本机 MCP'));
       await _tap(t, find.text('Claude Code'));
       await _tap(t, find.text('VS Code').last);
       await _tap(t, find.text('复制完整配置'));
       expect(copies.single, McpClient.vsCode.render(_url, _token));
-      await _tap(t, find.text('本机 MCP · 只读'));
+      await _tap(t, find.text('本机 MCP'));
       expect(g.changes, [true, false]);
       expect(find.text(_url), findsNothing);
       expect(find.byTooltip('显示令牌'), findsOneWidget);
@@ -293,36 +320,69 @@ void main() {
     expect(find.textContaining('无法确认本机 MCP 状态'), findsOneWidget);
   });
 
+  testWidgets(
+    'Main window prompts for individual calls and dismisses stale requests',
+    (t) async {
+      final g = _Engine();
+      await _show(t, g, workbench: true);
+      for (final choice in ['拒绝', '仅允许本次', '撤销']) {
+        g.decision = null;
+        g.pending = {
+          'ID': choice,
+          'Group': '流量会话',
+          'Tool': 'set_capture_scope',
+          'Details': 'mode=all',
+          'Until': DateTime.now().millisecondsSinceEpoch + 60000,
+        };
+        await t.pump(const Duration(seconds: 1));
+        await t.pumpAndSettle();
+        expect(find.textContaining('set_capture_scope'), findsOneWidget);
+        expect(find.text('mode=all'), findsOneWidget);
+        if (choice == '撤销') {
+          g.pending = null;
+          await t.pump(const Duration(seconds: 1));
+          await t.pumpAndSettle();
+        } else {
+          await _tap(t, find.text(choice));
+        }
+        expect(g.decision, choice == '仅允许本次');
+        expect(find.text('允许本次 MCP 写入？'), findsNothing);
+      }
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final width in [320.0, 1100.0]) {
     testWidgets('MCP grants are explicit and revocable at width $width', (
       t,
     ) async {
       final g = _Engine();
       final copies = await _show(t, g, width: width);
-      expect(find.text('已开放 1 / 4 个工具'), findsOneWidget);
+      expect(find.text('只读'), findsOneWidget);
       await _tap(t, find.text('管理权限'));
-      await _tap(t, find.text('显示工具名'));
-      expect(find.text('save_breakpoint'), findsOneWidget);
-      await _tap(t, find.text('流量会话'));
+      await _tap(t, find.text('完全访问'));
       await _tap(t, find.text('取消'));
-      expect(g.permissions, isEmpty);
+      expect(g.mode, 'read');
+      for (final m in {'询问': 'ask', '完全访问': 'full', '只读': 'read'}.entries) {
+        await _tap(t, find.text('管理权限'));
+        await _tap(t, find.text(m.key).last);
+        await _tap(t, find.text('保存权限'));
+        expect(g.mode, m.value);
+        expect(find.text(m.key), findsOneWidget);
+      }
+      await _tap(t, find.text('调用历史'));
+      expect(find.textContaining('set_capture_scope'), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'other');
+      await t.pumpAndSettle();
+      expect(find.textContaining('set_capture_scope'), findsNothing);
+      await t.pageBack();
+      await t.pumpAndSettle();
       await _tap(t, find.text('管理权限'));
-      await _tap(t, find.text('断点'));
-      await _tap(t, find.text('保存权限'));
-      expect(g.permissions, ['breakpoints']);
-      expect(find.text('已开放 2 / 4 个工具'), findsOneWidget);
-      expect(find.text('本机 MCP · 已授权写入'), findsOneWidget);
-      await _tap(t, find.text('管理权限'));
-      await _tap(t, find.text('恢复只读'));
-      await _tap(t, find.text('保存权限'));
-      expect(g.permissions, isEmpty);
-      expect(find.text('本机 MCP · 只读'), findsOneWidget);
-      await _tap(t, find.text('管理权限'));
-      await _tap(t, find.text('发送与重放'));
+      await _tap(t, find.text('完全访问'));
       g.revision++;
       await _tap(t, find.text('保存权限'));
       expect(find.textContaining('权限保存未确认'), findsOneWidget);
-      expect(g.permissions, isEmpty);
+      expect(g.mode, 'read');
       expect(find.textContaining(g.key), findsNothing);
       expect(copies, isEmpty);
       expect(t.takeException(), isNull);

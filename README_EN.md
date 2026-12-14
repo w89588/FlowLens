@@ -131,11 +131,13 @@ On Windows you can switch the system proxy (**系统代理**) and virtual adapte
 
 The Windows app includes a local MCP server that makes network diagnostics available to your development tools. The Android app has no MCP server or MCP settings. Device pairing works independently of MCP.
 
-1. Go to **设置 → 调试与隐私 → MCP 客户端配置** and enable read-only MCP (**本机 MCP · 只读**). The service uses Streamable HTTP on a dynamically assigned loopback port.
+1. Go to **设置 → 调试与隐私 → MCP 客户端配置** and enable read-only MCP (**本机 MCP**). The service uses Streamable HTTP on a dynamically assigned loopback port.
 2. Choose your client, for example Codex, Claude Code, Cursor or VS Code. Select **复制完整配置** and merge the `flowlens` entry into your local configuration, keeping existing servers.
 3. Reconnect, inspect `tools/list` and call `get_status` to verify the connection. Try asking your client to “Check the FlowLens capture scope and summarize existing sessions by domain without making new requests.”
 
-The service exposes 16 read-only tools by default. Enable additional capabilities under **管理权限**. All nine optional permission groups bring the total to 40 tools. **Clients with the same token share the same permissions.** Turning off MCP or stopping the engine revokes the token and grants. Copy a fresh configuration after restarting. Keep tokens out of version control.
+Under **管理权限**, choose read-only (default), ask, or full access. Ask mode allows queries and prompts for each write with the tool name and a redacted argument summary. Unanswered requests are denied after 60 seconds. Full access lets all connected clients invoke all 40 tools, including deletion, plugin edits and network requests. Use it only with trusted clients.
+
+Search the last 300 calls under **调用历史** by tool, status, time or argument summary. History stays in memory until the engine exits. Disabling MCP revokes the token and pending requests. Re-enabling starts in read-only mode. Keep tokens out of version control.
 
 ### Build from source
 

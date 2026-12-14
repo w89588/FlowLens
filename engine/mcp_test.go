@@ -276,5 +276,84 @@ func testMCPPermissions(t *testing.T, e *Engine, api apiFunc, active map[string]
 	grant()
 	list()
 	call("save_breakpoint", `{"url":"*","onRequest":true}`, false)
+	mode := func(m string) {
+		var res struct {
+			Data struct{ Mode, Revision string }
+		}
+		if json.Unmarshal([]byte(api("POST", path, raw(map[string]string{"revision": revision, "mode": m}), 200)), &res) != nil || res.Data.Mode != m {
+			t.Fatal("mode", m)
+		}
+		revision = res.Data.Revision
+	}
+	mode("ask")
+	list(all...)
+	call("get_status", "{}", true)
+	call("manage_archive", `{"action":"status"}`, true)
+	for _, decision := range []string{"reject", "allow", "revoke"} {
+		done := make(chan mcpResult, 1)
+		go func() {
+			done <- rpc("tools/call", map[string]any{"name": "manage_archive", "arguments": map[string]any{"action": "enable", "enabled": false}})
+		}()
+		var pending struct {
+			Data struct {
+				Request struct{ ID, Tool, Details string }
+			}
+		}
+		for range 100 {
+			json.Unmarshal([]byte(api("GET", "/flowlens/mcp/pending", "", 200)), &pending)
+			if pending.Data.Request.ID != "" {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		p := pending.Data.Request
+		if p.Tool != "manage_archive" || !strings.Contains(p.Details, "enable") {
+			t.Fatal("no approval", p)
+		}
+		body := raw(map[string]any{"id": p.ID, "allow": decision == "allow"})
+		if decision == "revoke" {
+			mode("read")
+		} else {
+			api("POST", "/flowlens/mcp/decision", body, 200)
+		}
+		api("POST", "/flowlens/mcp/decision", body, 400)
+		select {
+		case result := <-done:
+			if (len(result.Error) == 0 && !result.Result.IsError) != (decision == "allow") {
+				t.Fatal("unexpected decision", decision)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("blocked tool")
+		}
+	}
+	mode("full")
+	list(all...)
+	call("manage_archive", `{"action":"enable","enabled":false}`, true)
+	history := api("GET", "/flowlens/mcp/history", "", 200)
+	for _, word := range []string{"已允许", "已拒绝", "已撤销", "manage_archive"} {
+		if !strings.Contains(history, word) {
+			t.Fatal("missing audit", word)
+		}
+	}
+	if strings.Contains(history, key) || strings.Contains(history, "mcp-loopback-result") {
+		t.Fatal("sensitive history")
+	}
+	mode("read")
+	list()
 	grant("sessions")
+}
+
+func TestMCPHistoryBoundAndPrivacy(t *testing.T) {
+	r := newMCPRecord("ask", "send_request", []byte(`{"url":"https://user:secret@example.org/path?key=secret#secret","headers":{"Cookie":"secret"},"body":"secret","method":"POST"}`))
+	if strings.Contains(r.Details, "secret") || !strings.Contains(r.Details, "https://example.org/path") || !r.Write {
+		t.Fatal(r)
+	}
+	var c mcpCalls
+	for i := 0; i < 301; i++ {
+		r.Started = int64(i)
+		c.finish(r, nil, nil)
+	}
+	if len(c.history) != 300 || c.history[0].Started != 1 {
+		t.Fatal("history limit")
+	}
 }

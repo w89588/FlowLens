@@ -691,20 +691,11 @@ extension _Controls on _Desk {
       ),
       if (local?.supportsMcp == true && !remote && status['mcp'] is bool) ...[
         divider,
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(
-            status['mcpWrite'] == true ? '本机 MCP · 已授权写入' : '本机 MCP · 只读',
-          ),
-          subtitle: Text('默认只读并脱敏，关闭后撤销令牌与写权限。', style: context.fl.compact),
-          value: status['mcp'] == true,
-          onChanged: working ? null : (v) => openMcp(enabled: v),
-        ),
         ListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('MCP 客户端配置'),
           subtitle: Text(
-            '管理工具权限，为 Claude Code、Cursor、Codex 等生成配置',
+            '管理权限、查询调用历史，为客户端生成连接配置',
             style: context.fl.compact,
           ),
           trailing: const Icon(Icons.chevron_right),

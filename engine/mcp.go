@@ -50,13 +50,16 @@ var mcpGroups = []mcpGroup{
 		"send_request"}},
 }
 
-type mcpState = atomic.Pointer[mcpSession]
+type mcpState struct {
+	atomic.Pointer[mcpSession]
+	calls mcpCalls
+}
 
 type mcpSession struct {
-	key, revision string
-	permissions   []string
-	handler       http.Handler
-	cancel        context.CancelFunc
+	key, revision, mode string
+	permissions         []string
+	handler             http.Handler
+	cancel              context.CancelFunc
 }
 
 func init() {
@@ -90,6 +93,9 @@ func (e *Engine) serveMCP(w http.ResponseWriter, r *http.Request) bool {
 
 // Called after local authorization and the paired-device permission check.
 func (e *Engine) manageMCP(w http.ResponseWriter, r *http.Request) bool {
+	if e.mcpCallAPI(w, r) {
+		return true
+	}
 	if r.URL.Path == "/flowlens/mcp/permissions" && r.Method == http.MethodPost {
 		e.updateMCPPermissions(w, r)
 		return true
@@ -115,7 +121,7 @@ func (e *Engine) manageMCP(w http.ResponseWriter, r *http.Request) bool {
 		if !cmd.Enabled {
 			e.closeMCP()
 		} else if e.mcp.Load() == nil {
-			e.replaceMCP(e.newMCP(token(), []string{}))
+			e.replaceMCP(e.newMCP(token(), []string{}, "read"))
 		}
 		e.logAction(r.URL.Path, nil)
 	}
@@ -125,9 +131,9 @@ func (e *Engine) manageMCP(w http.ResponseWriter, r *http.Request) bool {
 
 // Keep the credential stable for connected clients, but never mutate a live
 // registry. A stale HTTP request cannot acquire a new set of permissions.
-func (e *Engine) newMCP(key string, permissions []string) *mcpSession {
+func (e *Engine) newMCP(key string, permissions []string, mode string) *mcpSession {
 	ctx, cancel := context.WithCancel(e.lifecycle)
-	session := &mcpSession{key: key, revision: token(), permissions: permissions, cancel: cancel}
+	session := &mcpSession{mode: mode, key: key, revision: token(), permissions: permissions, cancel: cancel}
 	has := func(group string) bool { return group == "read" || slices.Contains(permissions, group) }
 	allowed := map[string]bool{}
 	for _, group := range mcpGroups {
@@ -147,13 +153,27 @@ func (e *Engine) newMCP(key string, permissions []string) *mcpSession {
 	e.registerDebugTools(s.SDK(), has)
 	e.registerWorkspaceTools(s.SDK(), has)
 	s.SDK().AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
-		return func(call context.Context, method string, req sdk.Request) (sdk.Result, error) {
+		return func(call context.Context, method string, req sdk.Request) (result sdk.Result, err error) {
 			if e.mcp.Load() != session || ctx.Err() != nil {
 				return nil, errors.New("本机 MCP 权限已变更，请刷新工具列表")
 			}
 			if r, ok := req.(*sdk.CallToolRequest); ok {
-				if r.Params == nil || !allowed[r.Params.Name] {
+				if r.Params == nil {
+					return nil, errors.New("缺少工具参数")
+				}
+				record := newMCPRecord(session.mode, r.Params.Name, r.Params.Arguments)
+				defer func() { e.mcp.calls.finish(record, result, err) }()
+				if !allowed[r.Params.Name] {
+					record.Status = "未授权"
 					return nil, errors.New("本机 MCP 未开放此工具")
+				}
+				if record.Write && session.mode == "ask" {
+					if err := e.awaitMCP(call, ctx, session, record); err != nil {
+						return nil, err
+					}
+				}
+				if record.Write && (session.mode == "ask" || session.mode == "full") {
+					call = mcp.WithLocalApproval(call)
 				}
 				// Sniffy's modify tier accepts any rule ID. Keep hand-written
 				// rules exclusively behind the edit_local_rule grant.
@@ -177,6 +197,9 @@ func (e *Engine) newMCP(key string, permissions []string) *mcpSession {
 			defer done()
 			stop := context.AfterFunc(ctx, done)
 			defer stop()
+			if e.mcp.Load() != session || ctx.Err() != nil || call.Err() != nil {
+				return nil, errors.New("MCP 调用已取消")
+			}
 			return next(call, method, req)
 		}
 	})
@@ -195,20 +218,38 @@ func (e *Engine) replaceMCP(next *mcpSession) {
 func (e *Engine) mcpConnection() map[string]any {
 	if s := e.mcp.Load(); s != nil {
 		return map[string]any{"enabled": true, "url": "http://" + e.addr + "/mcp", "token": s.key,
-			"revision": s.revision, "permissions": s.permissions, "groups": mcpGroups}
+			"mode": s.mode, "revision": s.revision, "permissions": s.permissions, "groups": mcpGroups}
 	}
 	return map[string]any{"enabled": false}
 }
 
 func (e *Engine) updateMCPPermissions(w http.ResponseWriter, r *http.Request) {
 	var in struct {
+		Mode        string
 		Revision    string   `json:"revision"`
 		Permissions []string `json:"permissions"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&in) != nil || dec.Decode(&struct{}{}) != io.EOF || in.Permissions == nil {
+	if dec.Decode(&in) != nil || dec.Decode(&struct{}{}) != io.EOF || (in.Mode == "") == (in.Permissions == nil) {
 		send(w, nil, errors.New("权限设置格式错误"))
+		return
+	}
+	switch in.Mode {
+	case "read":
+	case "ask", "full":
+		for _, g := range mcpGroups {
+			if g.ID != "read" {
+				in.Permissions = append(in.Permissions, g.ID)
+			}
+		}
+	case "": // Legacy local clients send explicit grants.
+		in.Mode = "read"
+		if len(in.Permissions) > 0 {
+			in.Mode = "custom"
+		}
+	default:
+		send(w, nil, errors.New("未知的 MCP 权限模式"))
 		return
 	}
 	ordered := []string{}
@@ -228,8 +269,8 @@ func (e *Engine) updateMCPPermissions(w http.ResponseWriter, r *http.Request) {
 		send(w, nil, errors.New("本机 MCP 状态已变更，请刷新后重试"))
 		return
 	}
-	if !slices.Equal(ordered, s.permissions) {
-		e.replaceMCP(e.newMCP(s.key, ordered))
+	if s.mode != in.Mode || !slices.Equal(ordered, s.permissions) {
+		e.replaceMCP(e.newMCP(s.key, ordered, in.Mode))
 		e.logAction("/flowlens/mcp/permissions", nil)
 	}
 	send(w, e.mcpConnection(), nil)

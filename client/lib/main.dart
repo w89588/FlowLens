@@ -170,7 +170,10 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
   StreamSubscription<String>? parentMessages;
   Gateway get api => device ?? local!;
   bool get remote => device != null;
-  Timer? timer;
+  Timer? timer, mcpTimer;
+  bool pollingMcp = false;
+  DialogRoute<bool>? mcpDialog;
+  String? mcpRequestId;
   String dismissedVersion = '';
   String get availableVersion => status['appUpdate'] as String? ?? '';
   _UpdateSession? updates;
@@ -256,6 +259,9 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
       if (!mounted) return;
       if (widget.captureOnly && !remote) unawaited(loadFavorites());
       initResident();
+      if (!widget.captureOnly && local?.supportsMcp == true) {
+        mcpTimer = Timer.periodic(const Duration(seconds: 1), (_) => pollMcp());
+      }
       timer = Timer.periodic(
         const Duration(milliseconds: 1500),
         (_) => refresh(),
@@ -272,6 +278,7 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
     feed.stop();
     batch.cancel();
     timer?.cancel();
+    mcpTimer?.cancel();
     updates?.dispose();
     disposeResident();
     unawaited(parentMessages?.cancel());
