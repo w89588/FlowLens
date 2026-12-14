@@ -66,6 +66,10 @@ Open **Assets** on the [latest GitHub release](https://github.com/w89588/FlowLen
 
 Windows binaries are unsigned. The Android test build uses a development key. Verify downloads against `SHA256SUMS.txt` from the same release. Export an encrypted backup before upgrading. On Windows, turn off TUN and exit the previous version first. If you're upgrading from Procs, download FlowLens manually once.
 
+**Android updates**　If an older build reports a signature mismatch before the system installer opens, download the ARM64 APK from [GitHub Releases](https://github.com/w89588/FlowLens/releases/latest) in your browser. Verify the download and install it over the existing app. If Android itself reports a signing conflict, stop and check the source. Keep the existing app and its data.
+
+Starting with 0.18.1, Check for Updates shows the number and total size of APKs stored inside the app. You can save a verified update to Downloads or delete the copies held by FlowLens. Cleanup preserves your settings and files in Downloads.
+
 ### First run on Linux and HarmonyOS
 
 Start the local proxy and set your test application's HTTP or SOCKS5 proxy to `127.0.0.1:17891`. Use the port shown on the dashboard. Remove the proxy setting from the test app before stopping FlowLens.

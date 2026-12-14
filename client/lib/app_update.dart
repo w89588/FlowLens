@@ -120,7 +120,14 @@ class _UpdateSession extends ChangeNotifier with WidgetsBindingObserver {
     // A response from a poll that predates cancellation must not revive it.
     revision++;
     failedPolls = 0;
-    if (const {'download', 'cancel', 'install', 'check'}.contains(name)) {
+    if (const {
+      'download',
+      'cancel',
+      'install',
+      'check',
+      'export',
+      'clear-apks',
+    }.contains(name)) {
       pending = null;
     }
     poll?.cancel();
@@ -138,7 +145,13 @@ class _UpdateSession extends ChangeNotifier with WidgetsBindingObserver {
         'viaGH': viaGH,
         'confirmed': true,
         if (digest != null &&
-            const {'download', 'install', 'folder', 'export'}.contains(name))
+            const {
+              'download',
+              'install',
+              'folder',
+              'export',
+              'clear-apks',
+            }.contains(name))
           'sha256': digest,
       });
       if (closed) return;
@@ -151,10 +164,21 @@ class _UpdateSession extends ChangeNotifier with WidgetsBindingObserver {
               'hapName': file,
             }) ??
             '已取消导出';
-      } else if (name == 'install' && android && !data.containsKey('stage')) {
+      } else if ((name == 'install' || name == 'export') &&
+          android &&
+          !data.containsKey('stage')) {
         final apk = data['apkName'];
         if (apk is! String || apk.isEmpty || apk != file || digest == null) {
           throw Exception('安装包与已确认的版本不一致，请重新检查更新');
+        }
+        if (name == 'export') {
+          note =
+              await Gateway.platform.invokeMethod<String>('saveUpdate', {
+                'apkName': apk,
+                'sha256': digest,
+              }) ??
+              '已保存到系统下载目录';
+          return;
         }
         if (!foreground) {
           pending = (name: file, digest: digest);
@@ -167,6 +191,9 @@ class _UpdateSession extends ChangeNotifier with WidgetsBindingObserver {
         note = result ?? '请在系统安装器中确认。';
       } else {
         status = data;
+        if (name == 'clear-apks' && status['message'] == null) {
+          note = '已删除应用内的安装包。';
+        }
         if (name == 'download' && android && digest != null && !viaGH) {
           pending = (name: file, digest: digest);
         }
@@ -216,6 +243,7 @@ class _AppUpdateState extends State<AppUpdatePage> {
   bool get windows => status['target'] == 'windows-x64';
   String get stage => status['stage'] ?? 'idle';
   bool get ready => stage == 'ready';
+  int get apkCount => status['apkCount'] ?? 0;
 
   @override
   void initState() {
@@ -289,6 +317,16 @@ class _AppUpdateState extends State<AppUpdatePage> {
         '打开下载目录？',
         '将打开系统文件管理器。未签名的安装包无法验证发布者身份，请仅在可信环境中使用。',
         '打开目录',
+      ),
+      'export' when android => (
+        '另存到下载目录？',
+        '$file\n\n核对文件和签名后，将安装包复制到手机的「下载」目录。你可以在文件管理中找到它。',
+        '确认另存',
+      ),
+      'clear-apks' => (
+        '删除应用内的安装包？',
+        '将删除应用内的 $apkCount 个安装包，释放 ${mb(status['apkBytes'] ?? 0)} MiB。已安装的应用、配置和另存到「下载」的文件都会保留。',
+        '确认删除',
       ),
       'export' => (
         '保存鸿蒙开发包？',
@@ -422,7 +460,14 @@ class _AppUpdateState extends State<AppUpdatePage> {
                         if (android && name.endsWith('-test.apk')) ...[
                           space,
                           Text(
-                            '这是测试签名版本。请确保签名与已装版本相同。',
+                            '这是测试签名版本。安装前会核对包名、版本号和签名。',
+                            style: context.fl.compact,
+                          ),
+                        ],
+                        if (android && ready) ...[
+                          space,
+                          Text(
+                            '安装包保存在应用内。另存到「下载」后，即可在文件管理中找到。',
                             style: context.fl.compact,
                           ),
                         ],
@@ -477,6 +522,11 @@ class _AppUpdateState extends State<AppUpdatePage> {
                                 onPressed: busy ? null : () => action('folder'),
                                 child: const Text('打开下载目录'),
                               ),
+                            if (android && ready)
+                              OutlinedButton(
+                                onPressed: busy ? null : () => action('export'),
+                                child: const Text('另存到下载目录'),
+                              ),
                             if (status.isEmpty || issue.isNotEmpty)
                               TextButton(
                                 onPressed: busy ? null : session.refresh,
@@ -484,6 +534,25 @@ class _AppUpdateState extends State<AppUpdatePage> {
                               ),
                           ],
                         ),
+                        if (android && apkCount > 0 && !working) ...[
+                          const Divider(),
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            children: [
+                              Text(
+                                '应用内 $apkCount 个安装包 · ${mb(status['apkBytes'] ?? 0)} MiB',
+                                style: context.fl.compact,
+                              ),
+                              TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () => action('clear-apks'),
+                                child: const Text('删除安装包'),
+                              ),
+                            ],
+                          ),
+                        ],
                       ]),
                       if (windows || android || harmony) ...[
                         heading('自动检查'),

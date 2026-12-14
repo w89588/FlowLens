@@ -114,11 +114,20 @@ func (e *Engine) checkReleaseLocked(ctx context.Context, viaGH, automatic bool, 
 	if err == nil {
 		s, err = parseAppRelease(buf.Bytes(), s)
 	}
+	// After a restart, reuse the private APK only if the current GitHub
+	// release still offers it and its contents pass verification again.
+	if err == nil && s.Target == "android-arm64" && s.Stage == "available" {
+		if dir, dirErr := appUpdateDir(e.home); dirErr == nil {
+			if signed, verifyErr := verifyUpdateFile(filepath.Join(dir, s.Name), s); verifyErr == nil {
+				s.Stage, s.Signed, s.Received = "ready", signed, s.Size
+			}
+		}
+	}
 	state.mu.Lock()
 	// An unchanged offer must keep the locally verified package and its
 	// platform signature result. Never reuse a package for a changed digest,
 	// missing asset or withdrawn release. Install still verifies the file.
-	if err == nil && old.Stage == "ready" && s.Stage == "available" &&
+	if err == nil && s.Target != "android-arm64" && old.Stage == "ready" && s.Stage == "available" &&
 		s.Version == old.Version && s.SHA256 == old.SHA256 && s.Name == old.Name && s.Size == old.Size {
 		s.Stage, s.Signed, s.Received = "ready", old.Signed, old.Received
 	}

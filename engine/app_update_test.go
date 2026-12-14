@@ -128,6 +128,8 @@ func TestAppUpdateLocalOnlyAndExplicit(t *testing.T) {
 	}{
 		{true, "GET", "", 403},
 		{true, "POST", "{}", 403},
+		{true, "POST", `{"action":"clear-apks","confirmed":true}`, 403},
+		{true, "POST", `{"action":"export","confirmed":true}`, 403},
 		{false, "GET", "", 200},
 		{false, "POST", "{\"action\":\"check\",\"viaGH\":true}", 400},
 		{false, "POST", "{\"action\":\"install\",\"confirmed\":true,\"path\":\"bad.exe\"}", 400},
@@ -150,6 +152,79 @@ func TestAppUpdateLocalOnlyAndExplicit(t *testing.T) {
 	}
 	if _, err := e.runUpdate(context.Background(), "download", true, true, st.SHA256); err == nil {
 		t.Fatal("switching to private API without a new check")
+	}
+}
+
+func TestAndroidCleanupOnlyRemovesLocalDownloads(t *testing.T) {
+	e := &Engine{home: t.TempDir()}
+	dir, err := appUpdateDir(e.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const current = "FlowLens-1.0.1-android-arm64-test.apk"
+	const previous = "FlowLens-1.0.0-android-arm64.apk"
+	keep := []string{"other.apk", "FlowLens-1.0.0-windows-x64.zip", ".procs-001.apk", "config.json"}
+	for _, name := range append(keep, current, previous) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("123"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sub := filepath.Join(dir, "FlowLens-1.0.2-android-arm64.apk")
+	if err := os.Mkdir(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	linked := "FlowLens-1.0.3-android-arm64.apk"
+	if os.Symlink(filepath.Join(dir, "config.json"), filepath.Join(dir, linked)) == nil {
+		keep = append(keep, linked)
+	}
+	state := &e.appUpdates.status
+	*state = appUpdateStatus{Current: "1.0.0", Target: "android-arm64", Stage: "ready", Name: current, Received: 3, SHA256: strings.Repeat("ab", 32)}
+	get := httptest.NewRecorder()
+	e.appUpdate(get, httptest.NewRequest("GET", "/procs/app-update", nil))
+	if !strings.Contains(get.Body.String(), `"apkCount":2`) || !strings.Contains(get.Body.String(), `"apkBytes":6`) ||
+		strings.Contains(get.Body.String(), previous) {
+		t.Fatal(get.Body.String())
+	}
+	for _, bad := range []struct {
+		target, stage, digest string
+		confirmed, private    bool
+	}{
+		{"windows-x64", "ready", state.SHA256, true, false},
+		{"android-arm64", "downloading", state.SHA256, true, false},
+		{"android-arm64", "ready", state.SHA256, false, false},
+		{"android-arm64", "ready", "other", true, false},
+		{"android-arm64", "ready", state.SHA256, true, true},
+	} {
+		state.Target, state.Stage = bad.target, bad.stage
+		if _, err := e.runUpdate(t.Context(), "clear-apks", bad.private, bad.confirmed, bad.digest); err == nil {
+			t.Fatalf("unexpected cleanup: %+v", bad)
+		}
+	}
+	if files, _, _ := cachedAPKs(e.home); len(files) != 2 {
+		t.Fatal("cleanup before confirmation")
+	}
+	if _, err := e.runUpdate(t.Context(), "clear-apks", false, true, state.SHA256); err != nil {
+		t.Fatal(err)
+	}
+	if files, _, err := cachedAPKs(e.home); err != nil || len(files) != 0 || state.Stage != "available" || state.Received != 0 {
+		t.Fatal("failed cleanup", files, err, state)
+	}
+	for _, file := range append(keep, filepath.Base(sub)) {
+		if _, err := os.Lstat(filepath.Join(dir, file)); err != nil {
+			t.Fatalf("unrelated entry removed: %s", file)
+		}
+	}
+	// After a manual app upgrade, there may be no active release offer.
+	state.Stage, state.SHA256 = "latest", ""
+	path := filepath.Join(dir, previous)
+	if err := os.WriteFile(path, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.runUpdate(t.Context(), "clear-apks", false, true, ""); err != nil || state.Stage != "latest" {
+		t.Fatal(err, state)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("previous download remains after restart")
 	}
 }
 

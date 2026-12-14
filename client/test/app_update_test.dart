@@ -70,6 +70,8 @@ class _AndroidUpdateMock extends _UpdateMock {
       'sha256': _digest,
       'size': 10240,
       'received': stage == 'ready' ? 10240 : 0,
+      if (stage == 'ready') 'apkCount': 1,
+      if (stage == 'ready') 'apkBytes': 10240,
     });
   }
 
@@ -101,6 +103,11 @@ class _AndroidUpdateMock extends _UpdateMock {
           // Cancellation can race the worker finishing the queued download.
           // The core may still return the last "downloading" status.
           break;
+        case 'clear-apks':
+          status.remove('apkCount');
+          status.remove('apkBytes');
+          if (status['stage'] == 'ready') status['stage'] = 'available';
+        case 'export':
         case 'install':
           if (installName == null) {
             status.addAll({'stage': 'available', 'message': '安装包校验失败，请重新下载'});
@@ -128,6 +135,7 @@ Future<_AndroidUpdateMock> _openAndroid(
   messenger.setMockMethodCallHandler(Gateway.platform, (call) async {
     if (call.method == 'windowTheme') return null;
     api.native.add(call);
+    if (call.method == 'saveUpdate') return '已另存到 下载/$_apk';
     return '请在系统安装器中确认。';
   });
   addTearDown(() => messenger.setMockMethodCallHandler(Gateway.platform, null));
@@ -200,6 +208,64 @@ Future<void> _press(WidgetTester t, String label) async {
 
 void main() {
   group('Android update installation', () {
+    testWidgets(
+      'exports a verified APK by name without running the installer',
+      (t) async {
+        final api = await _openAndroid(t, stage: 'ready');
+        expect(find.textContaining('安装包保存在应用内'), findsOneWidget);
+        await _press(t, '另存到下载目录');
+        await _press(t, '取消');
+        expect(api.calls, isEmpty);
+        await _press(t, '另存到下载目录');
+        await _press(t, '确认另存');
+        expect(api.calls.single['action'], 'export');
+        expect(api.calls.single['sha256'], _digest);
+        expect(api.native.single.method, 'saveUpdate');
+        expect(api.native.single.arguments, {
+          'apkName': _apk,
+          'sha256': _digest,
+        });
+        expect(find.text('已另存到 下载/$_apk'), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+
+    for (final name in <String?>[null, 'FlowLens-0.15.2-android-arm64.apk']) {
+      testWidgets('rejects stale or failed Android export ($name)', (t) async {
+        final api = await _openAndroid(t, stage: 'ready');
+        api.installName = name;
+        await _press(t, '另存到下载目录');
+        await _press(t, '确认另存');
+        expect(api.calls.single['action'], 'export');
+        expect(api.native, isEmpty);
+        expect(find.textContaining('已另存到'), findsNothing);
+        await t.pumpWidget(const SizedBox());
+      });
+    }
+
+    testWidgets(
+      'only explicit cleanup clears the private APK and restores download',
+      (t) async {
+        final api = await _openAndroid(t, stage: 'ready');
+        await _press(t, '删除安装包');
+        await _press(t, '取消');
+        expect(api.calls, isEmpty);
+        await _press(t, '删除安装包');
+        await _press(t, '确认删除');
+        expect(api.calls.single, {
+          'action': 'clear-apks',
+          'confirmed': true,
+          'viaGH': false,
+          'sha256': _digest,
+        });
+        expect(find.text('删除安装包'), findsNothing);
+        expect(find.text('打开系统安装器'), findsNothing);
+        expect(find.text('下载并安装'), findsOneWidget);
+        expect(api.native, isEmpty);
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+
     testWidgets('verified user download prompts once without a second dialog', (
       t,
     ) async {

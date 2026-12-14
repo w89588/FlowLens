@@ -79,30 +79,33 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }.onFailure { result.error("page", "无法打开浏览器", null) }
                 "installUpdate" -> installUpdate(call.argument<String>("apkName").orEmpty(), result)
+                "saveUpdate" -> {
+                    val name = call.argument<String>("apkName").orEmpty()
+                    val digest = call.argument<String>("sha256").orEmpty()
+                    exports.execute {
+                        runCatching { saveUpdate(name, digest) }
+                            .onSuccess { path -> runOnUiThread { result.success("已另存到 $path") } }
+                            .onFailure { error ->
+                                val message = if (error is IllegalArgumentException) error.message
+                                    else "另存失败，请检查安装包和下载目录的剩余空间"
+                                runOnUiThread { result.error("save", message, null) }
+                            }
+                    }
+                }
                 "save" -> {
                     val bytes = call.argument<ByteArray>("data")!!
                     val name = call.argument<String>("name")!!
-                    val meta = android.content.ContentValues().apply {
-                        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,name)
-                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, when {name.endsWith(".crt") -> "application/x-x509-ca-cert"; name.endsWith(".flowlens") || name.endsWith(".procs") -> "application/octet-stream"; else -> "application/json"})
+                    val mime = when {
+                        name.endsWith(".crt") -> "application/x-x509-ca-cert"
+                        name.endsWith(".flowlens") || name.endsWith(".procs") -> "application/octet-stream"
+                        else -> "application/json"
                     }
-                    meta.put(android.provider.MediaStore.MediaColumns.IS_PENDING,1)
                     exports.execute {
                         runCatching {
-                            val uri=contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,meta)
-                                ?: error("无法创建文件")
                             try {
-                                val stream=contentResolver.openOutputStream(uri) ?: error("无法写入文件")
-                                stream.use { it.write(bytes) }
-                                val done = android.content.ContentValues().apply {
-                                    put(android.provider.MediaStore.MediaColumns.IS_PENDING,0)
-                                }
-                                check(contentResolver.update(uri,done,null,null)>0)
-                            } catch(e:Exception) {
-                                runCatching { contentResolver.delete(uri,null,null) }
-                                throw e
+                                contentResolver.writeDownload(name, mime) { it.write(bytes) }
                             } finally { bytes.fill(0) }
-                        }.onSuccess { runOnUiThread { result.success("下载/$name") } }
+                        }.onSuccess { path -> runOnUiThread { result.success(path) } }
                          .onFailure { runOnUiThread { result.error("save","导出失败，请检查剩余空间和下载目录",null) } }
                     }
                 }

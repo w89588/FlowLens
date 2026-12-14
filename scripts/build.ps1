@@ -115,7 +115,7 @@ if ($Target -ne 'windows') {
         @("flutter.sdk=$flutterRoot","sdk.dir=$sdk","flutter.versionName=$($release.Version)","flutter.versionCode=$($release.Build)","flutter.buildMode=release") | Set-Content local.properties -Encoding ascii
         $gradleOptions = @()
         if ($Offline) { $gradleOptions += '--offline' }
-        & .\gradlew.bat @gradleOptions :app:assembleRelease -Ptarget-platform=android-arm64 -Psplit-per-abi=true --console plain
+        & .\gradlew.bat @gradleOptions :app:assembleRelease -Ptarget-platform=android-arm64 -Psplit-per-abi=true -Ptree-shake-icons=true --console plain
         Assert-ProcsSuccess
         $apk = (Join-Path "$root\dist" $release.Android)
         Copy-Item "$root\client\build\app\outputs\apk\release\app-arm64-v8a-release.apk" $apk -Force

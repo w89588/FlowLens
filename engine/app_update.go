@@ -49,6 +49,8 @@ type appUpdateStatus struct {
 	ViaGH     bool   `json:"viaGH"`
 	Signed    bool   `json:"signed"`
 	Message   string `json:"message,omitempty"`
+	APKCount  int    `json:"apkCount,omitempty"`
+	APKBytes  int64  `json:"apkBytes,omitempty"`
 	assetID   int64
 }
 
@@ -234,6 +236,33 @@ func appUpdateDir(home string) (string, error) {
 	return dir, nil
 }
 
+var updateAPK = regexp.MustCompile(`^FlowLens-[0-9]+\.[0-9]+\.[0-9]+-android-arm64(-test)?\.apk$`)
+
+// Only manage completed downloads in our private update directory. This also
+// finds packages left by a previous process or an older version of the app.
+func cachedAPKs(home string) ([]string, int64, error) {
+	dir, err := appUpdateDir(home)
+	if err != nil {
+		return nil, 0, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, 0, err
+	}
+	var files []string
+	var size int64
+	for _, entry := range entries {
+		if !updateAPK.MatchString(entry.Name()) || !entry.Type().IsRegular() {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() {
+			files = append(files, filepath.Join(dir, entry.Name()))
+			size += info.Size()
+		}
+	}
+	return files, size, nil
+}
+
 func verifyUpdateFile(path string, s appUpdateStatus) (bool, error) {
 	invalid := errors.New("安装包已变更或 SHA-256 验证失败，请重新下载")
 	st, err := os.Lstat(path)
@@ -373,6 +402,11 @@ func (e *Engine) appUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status, err := e.runUpdate(r.Context(), cmd.Action, cmd.ViaGH, cmd.Confirmed, cmd.SHA256)
+	if s, ok := status.(appUpdateStatus); ok && s.Target == "android-arm64" && !s.busy() {
+		files, size, _ := cachedAPKs(e.home)
+		s.APKCount, s.APKBytes = len(files), size
+		status = s
+	}
 	send(w, status, err)
 }
 
@@ -414,6 +448,26 @@ func (e *Engine) runUpdate(ctx context.Context, action string, viaGH, confirmed 
 		}
 		return e.checkReleaseLocked(ctx, viaGH, false, time.Now(), e.readUpdate), nil
 	}
+	if action == "clear-apks" && old.Target == "android-arm64" && !viaGH && digest == old.SHA256 {
+		files, _, err := cachedAPKs(e.home)
+		if err != nil {
+			return nil, errors.New("无法读取应用内的更新目录")
+		}
+		var failed bool
+		for _, file := range files {
+			if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+				failed = true
+			}
+		}
+		if old.Stage == "ready" {
+			state.status.Stage, state.status.Received, state.status.Signed = "available", 0, false
+		}
+		state.status.Message = ""
+		if failed {
+			state.status.Message = "部分安装包未能删除，请重试"
+		}
+		return state.status, nil
+	}
 	if digest == "" || digest != old.SHA256 || viaGH != old.ViaGH {
 		return nil, errors.New("发布信息已变化，请重新检查")
 	}
@@ -432,7 +486,9 @@ func (e *Engine) runUpdate(ctx context.Context, action string, viaGH, confirmed 
 		return old, openAppUpdate(dir)
 	}
 	hap := strings.HasPrefix(old.Target, "harmonyos-")
-	if (hap && action != "export") || (!hap && action != "install") {
+	canExport := hap || old.Target == "android-arm64"
+	canInstall := old.Target == "windows-x64" || old.Target == "android-arm64"
+	if !(action == "export" && canExport || action == "install" && canInstall) {
 		return nil, errors.New("不支持的升级操作")
 	}
 	if old.Target == "windows-x64" && (old.Portable || !old.Signed) {
