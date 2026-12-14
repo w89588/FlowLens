@@ -1,8 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:procs/capture_endpoint.dart';
-import 'package:procs/capture_filter.dart';
+import 'package:flowlens/capture_endpoint.dart';
+import 'package:flowlens/capture_filter.dart';
 
 void main() {
   test('同一连接的域名、地址和端口统一展示，IPv6 不重复或丢失端口', () {

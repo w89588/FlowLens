@@ -14,7 +14,7 @@ export default class EntryAbility extends FlutterAbility implements MethodCallHa
 
   configureFlutterEngine(engine: FlutterEngine): void {
     super.configureFlutterEngine(engine)
-    this.channel = new MethodChannel(engine.getDartExecutor(), 'dev.procs/core')
+    this.channel = new MethodChannel(engine.getDartExecutor(), 'dev.flowlens/core')
     this.channel.setMethodCallHandler(this)
   }
 

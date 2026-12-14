@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot)
 Add-Type -AssemblyName System.Drawing
-function New-ProcsIconBytes([int]$size) {
+function New-FlowLensIconBytes([int]$size) {
     $bitmap = [Drawing.Bitmap]::new($size,$size)
     $g = [Drawing.Graphics]::FromImage($bitmap)
     $g.SmoothingMode = 'AntiAlias'
@@ -33,7 +33,7 @@ function New-ProcsIconBytes([int]$size) {
 $sizes=@{mdpi=48;hdpi=72;xhdpi=96;xxhdpi=144;xxxhdpi=192}
 foreach ($entry in $sizes.GetEnumerator()) {
     $path=Join-Path (Get-Location) "client/android/app/src/main/res/mipmap-$($entry.Key)/ic_launcher.png"
-    [IO.File]::WriteAllBytes($path,(New-ProcsIconBytes $entry.Value))
+    [IO.File]::WriteAllBytes($path,(New-FlowLensIconBytes $entry.Value))
 }
 $icons = @(16,24,32,48,64,128,256)
 $dir = [IO.MemoryStream]::new()
@@ -44,7 +44,7 @@ $writer.Write([uint16]$icons.Count)
 $offset = 6+16*$icons.Count
 $images = @()
 foreach ($n in $icons) {
-    $bytes = New-ProcsIconBytes $n
+    $bytes = New-FlowLensIconBytes $n
     $images += ,$bytes
     $writer.Write([byte]($n % 256))
     $writer.Write([byte]($n % 256))

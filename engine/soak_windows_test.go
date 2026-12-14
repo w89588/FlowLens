@@ -1,4 +1,4 @@
-//go:build windows && procs_soak
+//go:build windows && flowlens_soak
 
 package engine
 
@@ -56,10 +56,10 @@ func TestLocalCaptureSoak(t *testing.T) {
 	report()
 	const workers = 8
 	rounds := 300
-	if value := os.Getenv("PROCS_SOAK_ROUNDS"); value != "" {
+	if value := os.Getenv("FLOWLENS_SOAK_ROUNDS"); value != "" {
 		n, err := strconv.Atoi(value)
 		if err != nil || n < 50 || n > 144000 {
-			t.Fatal("PROCS_SOAK_ROUNDS must be between 50 and 144000")
+			t.Fatal("FLOWLENS_SOAK_ROUNDS must be between 50 and 144000")
 		}
 		rounds = n
 	}

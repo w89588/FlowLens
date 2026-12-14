@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart' show MethodCall;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _UpdateMock extends Gateway {
   @override
@@ -26,7 +26,7 @@ class _UpdateMock extends Gateway {
     String method = 'GET',
     Object? body,
   }) async {
-    expect(path, '/procs/app-update');
+    expect(path, '/flowlens/app-update');
     if (method == 'POST') {
       final request = body as Json;
       calls.add(request);
@@ -86,11 +86,11 @@ class _AndroidUpdateMock extends _UpdateMock {
     String method = 'GET',
     Object? body,
   }) async {
-    if (path == '/procs/status') {
+    if (path == '/flowlens/status') {
       return <String, dynamic>{'appUpdate': status['version'], 'port': 0};
     }
-    if (path == '/procs/dashboard') return <String, dynamic>{'uptime': 0};
-    expectSync(path, '/procs/app-update');
+    if (path == '/flowlens/dashboard') return <String, dynamic>{'uptime': 0};
+    expectSync(path, '/flowlens/app-update');
     if (method == 'GET') {
       reads++;
     } else {
@@ -131,7 +131,7 @@ Future<_AndroidUpdateMock> _openAndroid(
   addTearDown(api.close);
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  expect(Gateway.platform.name, 'dev.procs/core');
+  expect(Gateway.platform.name, 'dev.flowlens/core');
   messenger.setMockMethodCallHandler(Gateway.platform, (call) async {
     if (call.method == 'windowTheme') return null;
     api.native.add(call);

@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -325,11 +324,11 @@ func (e *Engine) archivePayload(key string) ([]byte, error) {
 	// Normal archives contain at most two 1 MiB text previews plus headers.
 	// A corrupt or replaced file must not allocate memory based on arbitrary
 	// disk contents, especially when several cold reads are in flight.
-	if err != nil || !info.Mode().IsRegular() || info.Size() < int64(len(localHeader)) || info.Size() > 32<<20 {
+	if err != nil || !info.Mode().IsRegular() || info.Size() < int64(len(legacyLocalHeader)) || info.Size() > 32<<20 {
 		return nil, invalid
 	}
 	data := make([]byte, int(info.Size()))
-	if _, err = io.ReadFull(file, data); err != nil || !bytes.HasPrefix(data, []byte(localHeader)) {
+	if _, err = io.ReadFull(file, data); err != nil || settingsHeader(data) == "" {
 		return nil, invalid
 	}
 	data, err = e.openSettings(data)

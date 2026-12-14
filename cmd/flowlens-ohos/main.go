@@ -20,8 +20,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/mintfog/sniffy/procs/engine"
-	"github.com/mintfog/sniffy/procs/internal/ohvpn"
+	"github.com/mintfog/sniffy/flowlens/engine"
+	"github.com/mintfog/sniffy/flowlens/internal/ohvpn"
 )
 
 var host struct {

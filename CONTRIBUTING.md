@@ -78,9 +78,9 @@ Pop-Location
 
 ### Linux x64
 
-运行 `bash scripts/build-linux.sh`，脚本准备上游代码、检查 Go、执行 Flutter 测试、构建 GTK 桌面程序并验证打包内核。若单独构建内核，先在 Linux 执行配套的 Go 测试，再传入 `--core /absolute/path/to/procs-core`。解压 tar.gz，在普通用户会话启动主窗口和独立抓包窗口，关闭主窗口后检查内核是否退出。
+运行 `bash scripts/build-linux.sh`，脚本准备上游代码、检查 Go、执行 Flutter 测试、构建 GTK 桌面程序并验证打包内核。若单独构建内核，先在 Linux 执行配套的 Go 测试，再传入 `--core /absolute/path/to/flowlens-core`。解压 tar.gz，在普通用户会话启动主窗口和独立抓包窗口，关闭主窗口后检查内核是否退出。
 
-Run `bash scripts/build-linux.sh` to prepare the pinned dependencies, check Go, run the Flutter tests, build GTK and exercise the packaged engine. For a split build, run the corresponding Go tests on Linux first, then pass `--core /absolute/path/to/procs-core`. Extract the tarball, open the dashboard and separate capture window as a regular user, then exit and check that the worker terminates.
+Run `bash scripts/build-linux.sh` to prepare the pinned dependencies, check Go, run the Flutter tests, build GTK and exercise the packaged engine. For a split build, run the corresponding Go tests on Linux first, then pass `--core /absolute/path/to/flowlens-core`. Extract the tarball, open the dashboard and separate capture window as a regular user, then exit and check that the worker terminates.
 
 ### HarmonyOS
 
@@ -92,7 +92,7 @@ pwsh -NoProfile -File scripts/build-harmony.ps1 -DevEco "D:\DevEco Studio"
 
 脚本在 `.tools/` 内单独准备 Go 1.27.3 副本，应用 `patches/ohos-go.patch` 后编译动态库。构建使用独立缓存和 `build/hap-*` 工程，不修改系统 Go 或使用本地签名。可用 `-Abi x86_64` 或 `-Abi arm64-v8a` 单独构建。升级 Go 时需重新审查线程本地存储和运行时初始化补丁。
 
-在 API 24 的专用 x86_64 模拟器安装 `dist/` 中的模拟器 HAP。启动 `dev.procs.flowlens` 的 `EntryAbility`，新增并应用直连示例，重启后核对配置。启动本机代理，用自己的测试应用发送 HTTP 请求，核对最近连接。指定测试主机并确认抓包，再次发送请求，检查会话、关闭抓包并停止代理。ARM64 真机测试需单独签名，不将证书、Profile 或私钥提交到仓库。
+在 API 24 的专用 x86_64 模拟器安装 `dist/` 中的模拟器 HAP。按 `harmony/AppScope/app.json5` 的 bundleName 启动 `EntryAbility`，新增并应用直连示例，重启后核对配置。启动本机代理，用自己的测试应用发送 HTTP 请求，核对最近连接。指定测试主机并确认抓包，再次发送请求，检查会话、关闭抓包并停止代理。ARM64 真机测试需单独签名，不将证书、Profile 或私钥提交到仓库。
 
 使用 HDC 配对后验证同一个码只能用一次，电脑无法管理订阅、备份和更新。公开包不申请受限包名权限。仅在签名 Profile 已获得相应授权的情况下，使用 `-PrivilegedBundleInfo` 构建单独的受限权限测试包。该包不进入公开发布清单。
 
@@ -102,7 +102,7 @@ The first build downloads CPF Flutter `3.41.9+ohos-1.0.4`. Use `-FlutterOhos` fo
 
 The script patches a separate Go 1.27.3 tree under `.tools/`, uses an isolated cache and creates unsigned HAPs in independent `build/hap-*` projects. Pass `-Abi x86_64` or `-Abi arm64-v8a` to build one ABI. Review the dynamic TLS and runtime initialization changes in `patches/ohos-go.patch` when upgrading Go.
 
-Install the emulator HAP on a dedicated API 24 x86_64 emulator. Launch `dev.procs.flowlens` / `EntryAbility`, apply the direct example and restart to verify persistence. Start the proxy, send a test request through it, verify recent connections and explicitly select your test host for capture. Repeat the request, inspect the session and stop capture and proxying. Sign separately for physical devices. Keep private keys, profiles and signing files out of Git.
+Install the emulator HAP on a dedicated API 24 x86_64 emulator. Launch `EntryAbility` with the bundleName from `harmony/AppScope/app.json5`, apply the direct example and restart to verify persistence. Start the proxy, send a test request through it, verify recent connections and explicitly select your test host for capture. Repeat the request, inspect the session and stop capture and proxying. Sign separately for physical devices. Keep private keys, profiles and signing files out of Git.
 
 Test HDC pairing, one-use codes and remote access restrictions. Only use `-PrivilegedBundleInfo` with an approved profile for that restricted permission. The resulting package stays outside public releases. On a physical device test VPN approval and revocation, route exclusions, DNS, network changes, background use, package attribution and CA trust. An emulator without the system approval dialog only exercises the timeout path.
 

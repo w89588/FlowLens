@@ -22,7 +22,7 @@ extension _DnsActions on _MihomoState {
               result = null;
             });
             try {
-              final Json data = await widget.gateway.post('/procs/dns-test', {
+              final Json data = await widget.gateway.post('/flowlens/dns-test', {
                 'domain': domain.trim(),
               });
               if (!c.mounted) return;

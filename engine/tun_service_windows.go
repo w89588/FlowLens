@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/mintfog/sniffy/procs/internal/winservice"
+	"github.com/mintfog/sniffy/flowlens/internal/winservice"
 )
 
 func (e *Engine) tunServiceAPI(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +35,7 @@ func (e *Engine) handleTunService(w http.ResponseWriter, r *http.Request, inspec
 			return
 		}
 		err := e.manageTunService(in.Action, inspect, request)
-		e.logAction("/procs/tun-service", err)
+		e.logAction("/flowlens/tun-service", err)
 		send(w, nil, err)
 	default:
 		http.Error(w, "GET or POST required", http.StatusMethodNotAllowed)

@@ -17,20 +17,20 @@ case "$#" in
     pwsh -NoProfile -File scripts/prepare.ps1
     go vet -mod=readonly -tags=with_gvisor ./...
     go test -mod=readonly -tags=with_gvisor -count=1 -timeout=120s ./...
-    go build -mod=readonly -tags=with_gvisor -trimpath -ldflags '-s -w' -o build/procs-core ./cmd/procs
-    core="$root/build/procs-core"
+    go build -mod=readonly -tags=with_gvisor -trimpath -ldflags '-s -w' -o build/flowlens-core ./cmd/flowlens
+    core="$root/build/flowlens-core"
     ;;
   2)
     [[ "$1" == "--core" ]] || exit 2
     core=$(realpath "$2")
     ;;
-  *) echo 'Usage: bash scripts/build-linux.sh [--core /path/to/procs-core]' >&2; exit 2 ;;
+  *) echo 'Usage: bash scripts/build-linux.sh [--core /path/to/flowlens-core]' >&2; exit 2 ;;
 esac
 stage=$(mktemp -d "$root/build/linux.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 out="$stage/$name"
 mkdir -p "$out/docs/images"
-install -m755 "$core" "$out/procs-core"
+install -m755 "$core" "$out/flowlens-core"
 (
   cd client
   flutter pub get --enforce-lockfile
@@ -38,7 +38,7 @@ install -m755 "$core" "$out/procs-core"
   flutter test --no-pub -r expanded
   flutter build linux --release --no-pub
   cp -a build/linux/x64/release/bundle/. "$out/"
-  PROCS_RELEASE_DIR="$out" flutter test --no-pub test/integration_test.dart --plain-name 'Packaged Linux core'
+  FLOWLENS_RELEASE_DIR="$out" flutter test --no-pub test/integration_test.dart --plain-name 'Packaged Linux core'
 )
 test -x "$out/flowlens"
 cp -a LICENSE LICENSES NOTICE.md README.md README_EN.md CONTRIBUTING.md "$out/"

@@ -62,7 +62,7 @@ func TestDiagnosticDNSUpstreamAndCache(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	e := &Engine{}
-	e.queryDNS(w, httptest.NewRequest("POST", "/procs/dns-test", strings.NewReader(`{"domain":"other.test"}`)), r.LookupIP)
+	e.queryDNS(w, httptest.NewRequest("POST", "/flowlens/dns-test", strings.NewReader(`{"domain":"other.test"}`)), r.LookupIP)
 	var result struct {
 		Data struct {
 			Trace   []dnsStep
@@ -87,7 +87,7 @@ func TestDiagnosticDNSIsolation(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	e := &Engine{}
-	e.queryDNS(w, httptest.NewRequest("POST", "/procs/dns-test", strings.NewReader(`{"domain":"example.test"}`)), func(context.Context, string) ([]netip.Addr, error) {
+	e.queryDNS(w, httptest.NewRequest("POST", "/flowlens/dns-test", strings.NewReader(`{"domain":"example.test"}`)), func(context.Context, string) ([]netip.Addr, error) {
 		return nil, errors.New("upstream secret auth token")
 	})
 	if strings.Contains(w.Body.String(), "secret") || !strings.Contains(w.Body.String(), "issue") {

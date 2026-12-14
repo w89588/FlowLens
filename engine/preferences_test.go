@@ -72,7 +72,7 @@ func TestGeoRecovery(t *testing.T) {
 }
 
 func testPreferences(t *testing.T, e *Engine, request func(string, string, string, int) string) {
-	for _, path := range []string{"/procs/filters", "/procs/port", "/procs/config", "/procs/startup", "/procs/entry", "/procs/system", "/procs/tun"} {
+	for _, path := range []string{"/flowlens/filters", "/flowlens/port", "/flowlens/config", "/flowlens/startup", "/flowlens/entry", "/flowlens/system", "/flowlens/tun"} {
 		request("POST", path, "{}", 401)
 		w := httptest.NewRecorder()
 		e.dispatch(w, httptest.NewRequest("POST", path, strings.NewReader("{}")), true)
@@ -80,7 +80,7 @@ func testPreferences(t *testing.T, e *Engine, request func(string, string, strin
 			t.Errorf("remote access for %s: %d", path, w.Code)
 		}
 	}
-	const path = "/procs/filters"
+	const path = "/flowlens/filters"
 	request("POST", path, `{"hosts":["*.example.test"],"excludeStatuses":["403"]}`, 200)
 	for _, body := range []string{"null", "{}{}", "[]", `{"host":["test"]}`, `{"paths":null}`, `{"apps":[""]}`} {
 		request("POST", path, body, 400)
@@ -89,19 +89,19 @@ func testPreferences(t *testing.T, e *Engine, request func(string, string, strin
 		t.Error("lost last valid filter")
 	}
 	request("POST", path, "{}", 200)
-	request("POST", "/procs/port", `{"port":12345}`, 400)
-	request("POST", "/procs/stop", "{}", 200)
-	request("POST", "/procs/port", `{"port":12345}`, 200)
-	request("POST", "/procs/port", `{"port":80}`, 400)
+	request("POST", "/flowlens/port", `{"port":12345}`, 400)
+	request("POST", "/flowlens/stop", "{}", 200)
+	request("POST", "/flowlens/port", `{"port":12345}`, 200)
+	request("POST", "/flowlens/port", `{"port":80}`, 400)
 	if readPreferredPort(e.home) != 12345 {
 		t.Fatal("port preference not saved")
 	}
-	request("POST", "/procs/entry", `{"mode":"tun"}`, 400)
-	request("POST", "/procs/entry", `{"mode":"system"}`, 400)
-	request("POST", "/procs/entry", `{"mode":"both"}`, 400)
-	request("POST", "/procs/entry", `{"mode":"unknown"}`, 400)
-	request("POST", "/procs/system", `{"enabled":true}`, 400)
-	request("POST", "/procs/tun", `{"enabled":true}`, 400)
+	request("POST", "/flowlens/entry", `{"mode":"tun"}`, 400)
+	request("POST", "/flowlens/entry", `{"mode":"system"}`, 400)
+	request("POST", "/flowlens/entry", `{"mode":"both"}`, 400)
+	request("POST", "/flowlens/entry", `{"mode":"unknown"}`, 400)
+	request("POST", "/flowlens/system", `{"enabled":true}`, 400)
+	request("POST", "/flowlens/tun", `{"enabled":true}`, 400)
 	for _, mode := range []bool{true, false} {
 		yaml := fmt.Sprintf(`mode: rule
 geodata-mode: %t
@@ -123,8 +123,8 @@ rules:
   - MATCH,DIRECT
 `, mode)
 		b, _ := json.Marshal(map[string]Profile{"profile": {YAML: yaml}})
-		request("POST", "/procs/profile", string(b), 200)
-		reply := request("GET", "/procs/config", "", 200)
+		request("POST", "/flowlens/profile", string(b), 200)
+		reply := request("GET", "/flowlens/config", "", 200)
 		if !strings.Contains(reply, "GEOIP,PRIVATE,DIRECT,no-resolve") || e.profile.YAML != yaml {
 			t.Errorf("profile changed in geodata-mode %t", mode)
 		}
@@ -132,19 +132,26 @@ rules:
 		if err := json.Unmarshal([]byte(reply), &v); err != nil {
 			t.Fatal(err)
 		}
-		request("POST", "/procs/config", fmt.Sprintf(`{"revision":"%s","checkOnly":true,"changes":{"mode":"global"}}`, v.Data.Revision), 200)
+		request("POST", "/flowlens/config", fmt.Sprintf(`{"revision":"%s","checkOnly":true,"changes":{"mode":"global"}}`, v.Data.Revision), 200)
 	}
 }
 
-type testStartupStore struct{ value string }
+type testStartupStore struct{ value, legacy string }
 
 func (k *testStartupStore) GetStringValue(name string) (string, uint32, error) {
+	if name == oldStartupValue && k.legacy != "" {
+		return k.legacy, registry.SZ, nil
+	}
 	if name != startupValue || k.value == "" {
 		return "", 0, registry.ErrNotExist
 	}
 	return k.value, registry.SZ, nil
 }
 func (k *testStartupStore) SetStringValue(name, value string) error {
+	if name == oldStartupValue {
+		k.legacy = value
+		return nil
+	}
 	if name != startupValue {
 		return errors.New("unexpected name")
 	}
@@ -173,8 +180,15 @@ func TestLoginStartup(t *testing.T) {
 func TestStartupRename(t *testing.T) {
 	const cmd = `"E:\中文 安装\Procs\FlowLens.exe"`
 	const old = `"e:\中文 安装\Procs\procs.exe"`
-	if startupValue != "Procs" {
-		t.Fatal("changing the Run value name leaves an extra startup entry")
+	for _, name := range []string{old, cmd} {
+		k := &testStartupStore{legacy: name}
+		if err := migrateStartupValue(k, cmd); err != nil || k.legacy != "" || k.value != cmd {
+			t.Fatal("failed to move the previous Run value", k, err)
+		}
+	}
+	k := &testStartupStore{legacy: old, value: cmd + " --capture"}
+	if err := migrateStartupValue(k, cmd); err != nil || k.legacy != old || k.value != cmd+" --capture" {
+		t.Fatal("overwrote another Run entry", k, err)
 	}
 	for initial, want := range map[string]string{"": "", old: cmd, cmd: cmd, old + " --capture": old + " --capture", `"D:\Other\procs.exe"`: `"D:\Other\procs.exe"`} {
 		k := &testStartupStore{value: initial}

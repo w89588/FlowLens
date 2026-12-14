@@ -113,7 +113,7 @@ func (d *dnsObservation) observe(r dns.QueryRecord) {
 
 func traceDNS(ctx context.Context, domain string, lookup healthLookup) ([]netip.Addr, []dnsStep, error) {
 	d := dnsObservation{domain: domain}
-	ips, err := lookup(dns.WithProcsQueryNotify(ctx, d.observe), domain)
+	ips, err := lookup(dns.WithFlowLensQueryNotify(ctx, d.observe), domain)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.done = true

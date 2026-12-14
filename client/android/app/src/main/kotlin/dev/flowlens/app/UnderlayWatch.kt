@@ -1,4 +1,4 @@
-package dev.procs.app
+package dev.flowlens.app
 
 import android.content.Context
 import android.net.ConnectivityManager

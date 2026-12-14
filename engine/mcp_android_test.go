@@ -23,7 +23,7 @@ func TestAndroidNoMCP(t *testing.T) {
 		return w
 	}
 	// Even the local app credential cannot enable a server or issue a token.
-	for _, path := range []string{"/mcp", "/procs/mcp", "/procs/mcp/permissions"} {
+	for _, path := range []string{"/mcp", "/flowlens/mcp", "/flowlens/mcp/permissions"} {
 		for _, method := range []string{"GET", "POST"} {
 			w := call(method, path, `{"enabled":true}`)
 			if w.Code != http.StatusNotFound && w.Code != http.StatusBadRequest {
@@ -34,7 +34,7 @@ func TestAndroidNoMCP(t *testing.T) {
 			}
 		}
 	}
-	w := call("GET", "/procs/status", "")
+	w := call("GET", "/flowlens/status", "")
 	var result struct{ Data map[string]any }
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Data["version"] != Version {
 		t.Fatal("local app status unavailable")
@@ -44,7 +44,7 @@ func TestAndroidNoMCP(t *testing.T) {
 			t.Fatalf("unexpected status field %s", key)
 		}
 	}
-	if _, ok := result.Data["markRevision"]; !ok || call("POST", "/procs/clear", "{}").Code != http.StatusOK {
+	if _, ok := result.Data["markRevision"]; !ok || call("POST", "/flowlens/clear", "{}").Code != http.StatusOK {
 		t.Fatal("local session management unavailable")
 	}
 }

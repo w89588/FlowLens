@@ -75,10 +75,10 @@ func diagnosticHost(authority string) string {
 
 var packageNamePattern = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)+$")
 
-// ProcsTLSOwner scopes client trust decisions to the verified package returned
+// FlowLensTLSOwner scopes client trust decisions to the verified package returned
 // by the mobile VPN. Shared UIDs and missing owners use a separate, anonymous bucket.
 // Never derive an owner from a request header or a remote client address.
-func (s source) ProcsTLSOwner() (string, bool) {
+func (s source) FlowLensTLSOwner() (string, bool) {
 	if !s.androidTun {
 		return "", false
 	}
@@ -88,9 +88,9 @@ func (s source) ProcsTLSOwner() (string, bool) {
 	return "", true
 }
 
-// ProcsTLS is called on the original RemoteAddr by the embedded Sniffy engine.
+// FlowLensTLS is called on the original RemoteAddr by the embedded Sniffy engine.
 // Later events inherit the SNI from this connection, not the HTTP Host header.
-func (s source) ProcsTLS(host, code string) {
+func (s source) FlowLensTLS(host, code string) {
 	d, reason := s.diag, tlsReasons[code]
 	if d == nil || reason == "" {
 		return
@@ -112,7 +112,7 @@ func (s source) ProcsTLS(host, code string) {
 		if host == "" && s.md != nil {
 			host = s.md.RemoteAddress()
 		}
-		process, _ := s.ProcsTLSOwner()
+		process, _ := s.FlowLensTLSOwner()
 		el = d.recent.PushFront(&tlsDiagnostic{route: s.id, Host: diagnosticHost(host), Process: process})
 		d.byRoute[s.id] = el
 	} else {

@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 const _source =
     'proxies:\n - {name: demo, type: http, server: example.invalid, port: 443, password: test-secret}\nrules: ["MATCH,DIRECT"]\n';
@@ -33,13 +33,13 @@ class _ImportGateway extends Gateway {
     Object? body,
   }) async {
     switch (path) {
-      case '/procs/status':
+      case '/flowlens/status':
         return {
           'port': 17891,
           'capture': {'mode': 'off'},
           'mode': 'rule',
         };
-      case '/procs/config':
+      case '/flowlens/config':
         return <String, dynamic>{
           'mode': 'rule',
           'subscription': false,
@@ -55,9 +55,9 @@ class _ImportGateway extends Gateway {
           'rules': ['MATCH,DIRECT'],
           'dns': <String, dynamic>{'enable': false},
         };
-      case '/procs/nodes':
+      case '/flowlens/nodes':
         return <String, dynamic>{};
-      case '/procs/library':
+      case '/flowlens/library':
         final cmd = body as Json?;
         if (cmd != null) {
           commands.add(cmd);
@@ -247,7 +247,7 @@ void main() {
       ),
     );
     if (Platform.isWindows) {
-      final dir = await Directory.systemTemp.createTemp('procs-file-test-');
+      final dir = await Directory.systemTemp.createTemp('flowlens-file-test-');
       final file = File('${dir.path}${Platform.pathSeparator}中文文件.yml');
       try {
         await file.writeAsBytes(_encode('\ufeff$_source'));

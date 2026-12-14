@@ -17,7 +17,7 @@ import (
 	P "github.com/metacubex/mihomo/constant/provider"
 )
 
-const providerCacheHeader = "PROCS-RESOURCE\x01"
+const providerCacheHeader = "FLOWLENS-RESOURCE\x01"
 const maxLocalProvider = 64 << 20
 
 // Only change the parser's working copy. Provider paths in the retained source
@@ -76,10 +76,14 @@ func readProviderCache(path string) ([]byte, error) {
 		return nil, err
 	}
 	invalid := errors.New("提供器缓存无效")
-	if !bytes.HasPrefix(data, []byte(providerCacheHeader)) {
+	header := providerCacheHeader
+	if legacy := "PROCS-RESOURCE\x01"; bytes.HasPrefix(data, []byte(legacy)) {
+		header = legacy
+	}
+	if !bytes.HasPrefix(data, []byte(header)) {
 		return nil, invalid
 	}
-	plain, err := localCrypt(data[len(providerCacheHeader):], false)
+	plain, err := localCrypt(data[len(header):], false)
 	binding := []byte(filepath.Base(path) + "\n")
 	if err != nil || !bytes.HasPrefix(plain, binding) {
 		return nil, invalid

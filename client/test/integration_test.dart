@@ -2,11 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/mcp_config.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/usb_bridge.dart';
+import 'package:flowlens/mcp_config.dart';
 
 Future<void> _checkMcp(Gateway g) async {
-  const path = '/procs/mcp';
+  const path = '/flowlens/mcp';
   await g.post(path, {'enabled': true});
   final Json connection = await g.read(path);
   final config = McpClient.vsCode.render(
@@ -55,19 +56,20 @@ Future<void> _checkMcp(Gateway g) async {
 }
 
 void main() {
-  final binary = Platform.environment['PROCS_RELEASE_DIR'];
-  final port = Platform.environment['PROCS_USB_LOCAL'];
-  final code = Platform.environment['PROCS_USB_PIN'];
+  final binary = Platform.environment['FLOWLENS_RELEASE_DIR'];
+  final port = Platform.environment['FLOWLENS_USB_LOCAL'];
+  final code = Platform.environment['FLOWLENS_USB_PIN'];
+  final phonePort = Platform.environment['FLOWLENS_USB_REMOTE'];
   final system = Platform.isLinux ? 'Linux' : 'Windows';
   test('Packaged $system core starts closed and stops on disconnect', () async {
-    final temp = await Directory.systemTemp.createTemp('procs-test-');
+    final temp = await Directory.systemTemp.createTemp('flowlens-test-');
     try {
       final g = await Gateway.start(
         executableDir: Directory(binary!),
         isolatedHome: temp,
       );
       try {
-        final status = await g.read('/procs/status');
+        final status = await g.read('/flowlens/status');
         expect(status['port'], 0);
         expect(status['capture']['mode'], 'off');
         if (Platform.isWindows) {
@@ -75,9 +77,9 @@ void main() {
           await _checkMcp(g);
         } else {
           expect(status.containsKey('mcp'), isFalse);
-          await expectLater(g.read('/procs/mcp'), throwsException);
+          await expectLater(g.read('/flowlens/mcp'), throwsException);
           await expectLater(
-            g.post('/procs/system', {'enabled': true}),
+            g.post('/flowlens/system', {'enabled': true}),
             throwsException,
           );
           await expectLater(
@@ -95,29 +97,35 @@ void main() {
         expect(status['theme'], 'system');
         expect(status['sidebarCollapsed'], isFalse);
         expect(status['captureSidebarCollapsed'], isFalse);
-        await g.post('/procs/sidebar', {'window': 'main', 'collapsed': true});
-        await g.post('/procs/sidebar', {
+        await g.post('/flowlens/sidebar', {
+          'window': 'main',
+          'collapsed': true,
+        });
+        await g.post('/flowlens/sidebar', {
           'window': 'capture',
           'collapsed': true,
         });
-        await g.post('/procs/sidebar', {'window': 'main', 'collapsed': false});
+        await g.post('/flowlens/sidebar', {
+          'window': 'main',
+          'collapsed': false,
+        });
         expect(status['preferredLan'], false);
         expect(status['lan'], false);
-        final overview = await g.read('/procs/dashboard');
+        final overview = await g.read('/flowlens/dashboard');
         expect(overview['uptime'], 0);
         expect(overview['connections'], 0);
         expect(overview['recent'], isEmpty);
-        await g.post('/procs/theme', {'mode': 'dark'});
-        expect((await g.read('/procs/report'))['version'], '0.18.2');
-        expect((await g.read('/procs/app-update'))['stage'], 'idle');
+        await g.post('/flowlens/theme', {'mode': 'dark'});
+        expect((await g.read('/flowlens/report'))['version'], '0.19.0');
+        expect((await g.read('/flowlens/app-update'))['stage'], 'idle');
         if (Platform.isWindows) {
-          final broker = await g.read('/procs/tun-service');
+          final broker = await g.read('/flowlens/tun-service');
           expect(broker['tun'], isFalse);
           expect(broker['busy'], isFalse);
           expect(broker['service']['manageable'], isFalse);
           expect(broker['service']['message'], contains('便携版'));
         } else {
-          await expectLater(g.read('/procs/tun-service'), throwsException);
+          await expectLater(g.read('/flowlens/tun-service'), throwsException);
         }
         expect(
           (await g.liveEvents().first.timeout(
@@ -125,17 +133,17 @@ void main() {
           ))['kind'],
           'ready',
         );
-        final net = await g.read('/procs/network');
-        final smart = await g.read('/procs/smart-routing');
+        final net = await g.read('/flowlens/network');
+        final smart = await g.read('/flowlens/smart-routing');
         expect(smart['enabled'], isNot(true));
         expect(smart['running'], false);
-        final health = await g.read('/procs/network-health');
+        final health = await g.read('/flowlens/network-health');
         expect(health['scenes']['enabled'], false);
         expect(health['scenes']['items'], isEmpty);
-        final env = await g.post('/procs/workspace', {
+        final env = await g.post('/flowlens/workspace', {
           'action': 'env-save',
           'environment': {
-            'baseUrl': 'https://local.procs.test',
+            'baseUrl': 'https://local.flowlens.test',
             'name': '本地测试',
             'version': 'v2',
             'locale': 'zh-CN',
@@ -143,7 +151,7 @@ void main() {
             'pageSize': '20',
           },
         });
-        final book = await g.post('/procs/workspace', {
+        final book = await g.post('/flowlens/workspace', {
           'action': 'request-save',
           'template': {
             'method': 'GET',
@@ -152,28 +160,28 @@ void main() {
             'url': '{{baseUrl}}/{{version}}/items?page={{page}}',
           },
         });
-        final rendered = await g.post('/procs/workspace', {
+        final rendered = await g.post('/flowlens/workspace', {
           'action': 'request-preview',
           'id': book['requests'].single['id'],
           'environmentId': env['environments'].single['id'],
         });
-        expect(rendered['url'], 'https://local.procs.test/v2/items?page=2');
+        expect(rendered['url'], 'https://local.flowlens.test/v2/items?page=2');
         expect(await g.list('/api/sessions'), isEmpty);
-        await g.post('/procs/network', {
+        await g.post('/flowlens/network', {
           ...net['settings'],
           'mtu': 1420,
           'exclude': ['192.168.1.9/24'],
         });
-        await g.post('/procs/port', {'port': 17895});
-        await g.post('/procs/filters', {
+        await g.post('/flowlens/port', {'port': 17895});
+        await g.post('/flowlens/filters', {
           'hosts': ['*.example.test'],
         });
-        await g.post('/procs/profile', {
+        await g.post('/flowlens/profile', {
           'profile': {
             'yaml': '''
 mode: rule
 hosts:
-  local.procs.test: 192.0.2.11
+  local.flowlens.test: 192.0.2.11
 proxy-groups:
   - {name: SELECT, type: select, proxies: [DIRECT, REJECT]}
 rules:
@@ -188,21 +196,21 @@ rules:
 ''',
           },
         });
-        final localDns = await g.post('/procs/dns-test', {
-          'domain': 'local.procs.test',
+        final localDns = await g.post('/flowlens/dns-test', {
+          'domain': 'local.flowlens.test',
         });
         expect(localDns['source'], 'hosts');
         expect(localDns['answers'], ['192.0.2.11']);
-        final profile = await g.read('/procs/config');
+        final profile = await g.read('/flowlens/config');
         expect(profile['rules'][4], 'GEOIP,PRIVATE,DIRECT,no-resolve');
-        final checked = await g.post('/procs/config', {
+        final checked = await g.post('/flowlens/config', {
           'revision': profile['revision'],
           'changes': <String, dynamic>{},
           'checkOnly': true,
           'inspect': true,
         });
         expect(checked['valid'], true);
-        final simulation = await g.post('/procs/config', {
+        final simulation = await g.post('/flowlens/config', {
           'revision': profile['revision'],
           'changes': <String, dynamic>{},
           'checkOnly': true,
@@ -210,7 +218,7 @@ rules:
         });
         expect(simulation['simulation']['matched'], 3);
         expect(simulation['simulation']['chain'], ['SELECT', 'DIRECT']);
-        final preview = await g.post('/procs/config', {
+        final preview = await g.post('/flowlens/config', {
           'revision': profile['revision'],
           'changes': {
             'app-policies': [
@@ -228,12 +236,12 @@ rules:
         expect(preview['captureApps'], ['demo.exe']);
         expect(preview['simulation']['result'], 'REJECT');
         expect(preview['simulation']['before']['chain'], ['SELECT', 'DIRECT']);
-        expect((await g.read('/procs/status'))['capture']['mode'], 'off');
-        final graph = await g.read('/procs/topology');
+        expect((await g.read('/flowlens/status'))['capture']['mode'], 'off');
+        final graph = await g.read('/flowlens/topology');
         expect(graph['nodes'], isNotEmpty);
         expect(graph['mode'], 'rule');
         expect(
-          (await g.read('/procs/config'))['revision'],
+          (await g.read('/flowlens/config'))['revision'],
           profile['revision'],
         );
         final changes = {
@@ -246,12 +254,12 @@ rules:
             },
           },
         };
-        await g.post('/procs/config', {...changes, 'checkOnly': true});
-        expect((await g.read('/procs/config'))['mode'], 'rule');
-        await g.post('/procs/config', changes);
-        await expectLater(g.post('/procs/config', changes), throwsException);
+        await g.post('/flowlens/config', {...changes, 'checkOnly': true});
+        expect((await g.read('/flowlens/config'))['mode'], 'rule');
+        await g.post('/flowlens/config', changes);
+        await expectLater(g.post('/flowlens/config', changes), throwsException);
         final backup = await g.bytes(
-          '/procs/backup',
+          '/flowlens/backup',
           method: 'POST',
           body: {'action': 'export', 'password': 'only-in-temporary-test'},
         );
@@ -260,32 +268,32 @@ rules:
           isNot(contains('a.test')),
         );
         await expectLater(
-          g.post('/procs/backup', {
+          g.post('/flowlens/backup', {
             'action': 'import',
             'password': 'wrong-password',
             'file': base64Encode(backup),
           }),
           throwsException,
         );
-        await g.post('/procs/mode', {'mode': 'rule'});
-        await g.post('/procs/backup', {
+        await g.post('/flowlens/mode', {'mode': 'rule'});
+        await g.post('/flowlens/backup', {
           'action': 'import',
           'password': 'only-in-temporary-test',
           'file': base64Encode(backup),
         });
-        expect((await g.read('/procs/config'))['mode'], 'direct');
-        final library = await g.read('/procs/library');
+        expect((await g.read('/flowlens/config'))['mode'], 'direct');
+        final library = await g.read('/flowlens/library');
         final file = {
           'revision': library['revision'],
           'format': 'json',
           'yaml': '{"mode":"rule","rules":["MATCH,DIRECT"]}',
         };
-        final summary = await g.post('/procs/library', {
+        final summary = await g.post('/flowlens/library', {
           ...file,
           'action': 'file-check',
         });
         expect(summary['rules'], 1);
-        final added = await g.post('/procs/library', {
+        final added = await g.post('/flowlens/library', {
           ...file,
           'action': 'create',
           'name': '本机文件测试',
@@ -293,7 +301,7 @@ rules:
         expect(added['active'], library['active']);
         expect(added['createdID'], isNotEmpty);
         expect(added['applied'], isFalse);
-        final log = jsonEncode(await g.read('/procs/report'));
+        final log = jsonEncode(await g.read('/flowlens/report'));
         expect(log, isNot(contains('本机文件测试')));
         expect(log, isNot(contains('a.test')));
         expect(log, isNot(contains('only-in-temporary-test')));
@@ -303,20 +311,20 @@ rules:
         expect(ca['trusted'], false);
         expect(await g.list('/api/server-certs'), isEmpty);
         expect(await g.list('/api/tun/decrypt-bypass'), isEmpty);
-        expect(await g.list('/procs/https/diagnostics'), isEmpty);
-        final https = await g.post('/procs/https', {
+        expect(await g.list('/flowlens/https/diagnostics'), isEmpty);
+        final https = await g.post('/flowlens/https', {
           'enabled': true,
           'mode': 'allow',
           'allow': ['Localhost'],
         });
         expect(https['allow'], ['localhost']);
         expect(https['enabled'], true);
-        expect((await g.read('/procs/status'))['capture']['mode'], 'off');
-        expect(await Directory('${temp.path}/Procs').exists(), true);
-        await g.post('/procs/start', {'port': 0});
-        final active = await g.read('/procs/status');
+        expect((await g.read('/flowlens/status'))['capture']['mode'], 'off');
+        expect(await Directory('${temp.path}/FlowLens').exists(), true);
+        await g.post('/flowlens/start', {'port': 0});
+        final active = await g.read('/flowlens/status');
         expect(active['port'], greaterThan(0));
-        expect(await g.list('/procs/history'), isEmpty);
+        expect(await g.list('/flowlens/history'), isEmpty);
         // Verify the packaged mixed listener reports the actual inbound,
         // independently of Windows proxy settings and packet capture.
         final origin = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -336,7 +344,8 @@ rules:
           );
           expect(await utf8.decoder.bind(response).join(), 'local-ok');
           expect(requests, 1);
-          final recent = (await g.read('/procs/dashboard'))['recent'] as List;
+          final recent =
+              (await g.read('/flowlens/dashboard'))['recent'] as List;
           expect(recent, hasLength(1));
           expect(recent.single['inbound'], 'HTTP');
           expect(recent.single['network'], 'TCP');
@@ -347,13 +356,13 @@ rules:
         }
         expect(await g.list('/api/breakpoints'), isEmpty);
         expect(await g.list('/api/plugins'), isNotEmpty);
-        expect((await g.read('/procs/status'))['capture']['mode'], 'off');
-        await g.post('/procs/stop');
-        expect((await g.read('/procs/status'))['port'], 0);
+        expect((await g.read('/flowlens/status'))['capture']['mode'], 'off');
+        await g.post('/flowlens/stop');
+        expect((await g.read('/flowlens/status'))['port'], 0);
         // Persist the preference with the listener stopped. Do not expose a
         // live LAN proxy on the host during a packaged integration test.
-        await g.post('/procs/lan', {'enabled': true});
-        final stopped = await g.read('/procs/status');
+        await g.post('/flowlens/lan', {'enabled': true});
+        final stopped = await g.read('/flowlens/status');
         expect(stopped['preferredLan'], true);
         expect(stopped['lan'], false);
       } finally {
@@ -368,34 +377,40 @@ rules:
         isolatedHome: temp,
       );
       try {
-        final restored = await restarted.read('/procs/status');
+        final restored = await restarted.read('/flowlens/status');
         expect(restored['theme'], 'dark');
         expect(restored['sidebarCollapsed'], isFalse);
         expect(restored['captureSidebarCollapsed'], isTrue);
         expect(restored['preferredLan'], true);
         expect(restored['port'], 0);
         expect(restored['lan'], false);
-        await restarted.post('/procs/lan', {'enabled': false});
-        expect((await restarted.read('/procs/status'))['preferredLan'], false);
-        final net = await restarted.read('/procs/network');
+        await restarted.post('/flowlens/lan', {'enabled': false});
+        expect(
+          (await restarted.read('/flowlens/status'))['preferredLan'],
+          false,
+        );
+        final net = await restarted.read('/flowlens/network');
         expect(net['settings']['exclude'], ['192.168.1.0/24']);
         expect(net['settings']['mtu'], 1420);
-        final persistedBook = await restarted.post('/procs/workspace', {
+        final persistedBook = await restarted.post('/flowlens/workspace', {
           'action': 'collections',
         });
         expect(persistedBook['requests'].single['name'], '列表');
         expect(persistedBook['environments'].single['name'], '本地测试');
-        final stored = await restarted.read('/procs/library');
+        final stored = await restarted.read('/flowlens/library');
         expect(stored['entries'].last['name'], '本机文件测试');
         expect(stored['entries'].last['id'], isNot(stored['active']));
-        final current = await restarted.read('/procs/config');
+        final current = await restarted.read('/flowlens/config');
         expect(current['mode'], 'direct');
         expect(current['dns']['nameserver'], ['223.5.5.5']);
-        expect((await restarted.read('/procs/status'))['preferredPort'], 17895);
-        expect((await restarted.read('/procs/filters'))['hosts'], [
+        expect(
+          (await restarted.read('/flowlens/status'))['preferredPort'],
+          17895,
+        );
+        expect((await restarted.read('/flowlens/filters'))['hosts'], [
           '*.example.test',
         ]);
-        final saved = await restarted.read('/procs/https');
+        final saved = await restarted.read('/flowlens/https');
         expect(saved['enabled'], false);
         expect(saved['allow'], ['localhost']);
       } finally {
@@ -410,9 +425,22 @@ rules:
     }
   }, skip: binary == null);
   test('Pair over a real USB forward with a one-use code', () async {
-    final g = await Gateway.usb(int.parse(port!), code!);
+    UsbForward? link;
+    if (phonePort != null) {
+      const bridge = UsbBridge(harmony: false);
+      final tool = await bridge.locate();
+      expect(tool, isNotNull, reason: bridge.missing);
+      link = await bridge.forward(
+        tool!,
+        Platform.environment['FLOWLENS_USB_SERIAL'] ?? '',
+        int.parse(phonePort),
+      );
+      addTearDown(link.close);
+    }
+    final localPort = link?.port ?? int.parse(port!);
+    final g = await Gateway.usb(localPort, code!);
     try {
-      final mobileStatus = await g.read('/procs/status');
+      final mobileStatus = await g.read('/flowlens/status');
       expect(mobileStatus['paired'], true);
       expect(mobileStatus.containsKey('libraryRevision'), false);
       expect(mobileStatus.containsKey('sceneTicket'), false);
@@ -441,11 +469,11 @@ rules:
         'dns-test',
         'smart-routing',
       ]) {
-        await expectLater(g.read('/procs/$path'), throwsException);
+        await expectLater(g.read('/flowlens/$path'), throwsException);
       }
-      await expectLater(Gateway.usb(int.parse(port), code), throwsException);
+      await expectLater(Gateway.usb(localPort, code), throwsException);
     } finally {
       g.close();
     }
-  }, skip: port == null || code == null);
+  }, skip: (phonePort == null && port == null) || code == null);
 }

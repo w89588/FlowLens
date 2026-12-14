@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _WorkspaceGateway extends Gateway {
   _WorkspaceGateway() : super(Uri.parse('http://127.0.0.1:1'), 'test');
@@ -65,16 +65,16 @@ class _WorkspaceGateway extends Gateway {
   }) async {
     reads.add(path);
     switch (Uri.parse(path).path) {
-      case '/procs/status':
+      case '/flowlens/status':
         return {
           'port': 17891,
           'mode': 'rule',
           'capture': {'mode': 'all'},
         };
-      case '/procs/filters':
+      case '/flowlens/filters':
         if (method == 'POST') filter = body as Json;
         return filter;
-      case '/procs/history':
+      case '/flowlens/history':
         return <Json>[
           {
             'id': 1,
@@ -98,7 +98,7 @@ class _WorkspaceGateway extends Gateway {
         return <Json>[stream];
       case '/api/stream-sessions/s1':
         return stream;
-      case '/procs/workspace':
+      case '/flowlens/workspace':
         final r = body as Json?;
         if (r != null) commands.add(r);
         if (r?['action'] == 'request-save') {

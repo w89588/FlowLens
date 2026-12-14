@@ -121,5 +121,9 @@ func localCrypt(data []byte, seal bool) ([]byte, error) {
 	if seal {
 		return a.Seal(nil, nil, data, []byte(localHeader)), nil
 	}
-	return a.Open(nil, nil, data, []byte(localHeader))
+	plain, err := a.Open(nil, nil, data, []byte(localHeader))
+	if err != nil {
+		return a.Open(nil, nil, data, []byte(legacyLocalHeader))
+	}
+	return plain, nil
 }

@@ -14,7 +14,7 @@
 class ResidentTray {
  public:
   ResidentTray(HWND hwnd, flutter::BinaryMessenger* messenger)
-      : channel_(messenger, "dev.procs/core",
+      : channel_(messenger, "dev.flowlens/core",
                  &flutter::StandardMethodCodec::GetInstance()) {
     icon_.cbSize = sizeof(icon_);
     icon_.hWnd = hwnd;

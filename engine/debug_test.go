@@ -59,7 +59,7 @@ func testTools(t *testing.T, e *Engine, api apiFunc, call func(string) string, b
 		defer c.Close()
 		c.SetDeadline(time.Now().Add(4 * time.Second))
 		packet := binary.BigEndian.AppendUint16([]byte{0, 0, 0, 1, 127, 0, 0, 1}, uint16(server.LocalAddr().(*net.UDPAddr).Port))
-		packet = append(packet, []byte("procs-udp")...)
+		packet = append(packet, []byte("flowlens-udp")...)
 		if _, err = c.Write(packet); err != nil {
 			t.Fatal(err)
 		}
@@ -68,14 +68,14 @@ func testTools(t *testing.T, e *Engine, api apiFunc, call func(string) string, b
 		if err != nil || !bytes.Equal(b[:n], packet) {
 			t.Errorf("SOCKS5 UDP mismatch %v", err)
 		}
-		if !strings.Contains(strings.ToLower(api("GET", "/procs/history", "", 200)), `"protocol":"udp"`) {
+		if !strings.Contains(strings.ToLower(api("GET", "/flowlens/history", "", 200)), `"protocol":"udp"`) {
 			t.Error("UDP rule trace missing")
 		}
 	})
 	t.Run("JavaScript", func(t *testing.T) {
-		api("POST", "/api/plugins", `{"manifest":{"id":"procs-test","name":"Test script","version":"1.0.0","enabled":false},"source":"function onResponse(f){if(f.url.indexOf('/script')>=0){ f.response.body='script-applied'; }}"}`, 200)
-		api("POST", "/api/plugins/procs-test/enable", "{}", 200)
-		defer api("DELETE", "/api/plugins/procs-test", "", 200)
+		api("POST", "/api/plugins", `{"manifest":{"id":"flowlens-test","name":"Test script","version":"1.0.0","enabled":false},"source":"function onResponse(f){if(f.url.indexOf('/script')>=0){ f.response.body='script-applied'; }}"}`, 200)
+		api("POST", "/api/plugins/flowlens-test/enable", "{}", 200)
+		defer api("DELETE", "/api/plugins/flowlens-test", "", 200)
 		if v := call(base + "/script"); v != "script-applied" {
 			t.Errorf("JS result %s", v)
 		}
@@ -271,7 +271,11 @@ func testPairing(t *testing.T, e *Engine) {
 	check := func(method, path, pin string, want int) {
 		r, _ := http.NewRequest(method, v["base"]+path, nil)
 		if pin != "" {
-			r.Header.Set("X-Procs-Pin", pin)
+			if pin == "legacy" {
+				r.Header.Set("X-Procs-Pin", strings.Split(v["code"], "-")[1])
+			} else {
+				r.Header.Set("X-FlowLens-Pin", pin)
+			}
 		} else {
 			r.Header.Set("Authorization", "Bearer "+v["token"])
 		}
@@ -286,21 +290,27 @@ func testPairing(t *testing.T, e *Engine) {
 	}
 	pin := strings.Split(v["code"], "-")[1]
 	check("POST", "/usb", "invalid", 403)
-	check("POST", "/usb", pin, 200)
+	check("POST", "/usb", "legacy", 200)
 	check("POST", "/usb", pin, 403)
+	if v["api"] != "flowlens" {
+		t.Fatal("missing pairing protocol version")
+	}
+	check("GET", "/flowlens/status", "", 200)
 	check("GET", "/procs/status", "", 200)
-	check("GET", "/procs/pair-addresses", "", 403)
+	check("GET", "/procs/profile", "", 403)
+	check("POST", "/procs/system", "", 403)
+	check("GET", "/flowlens/pair-addresses", "", 403)
 	check("GET", "/api/sessions", "", 200)
 	check("POST", "/api/sessions/clear", "", 403)
-	check("POST", "/procs/system", "", 403)
-	check("GET", "/procs/mcp", "", 403)
-	check("POST", "/procs/mcp", "", 403)
+	check("POST", "/flowlens/system", "", 403)
+	check("GET", "/flowlens/mcp", "", 403)
+	check("POST", "/flowlens/mcp", "", 403)
 	check("GET", "/api/certificate/ca", "", 403)
-	check("GET", "/procs/profile", "", 403)
+	check("GET", "/flowlens/profile", "", 403)
 	check("GET", "/api/plugins", "", 403)
 }
 func testMCP(t *testing.T, e *Engine, api apiFunc) {
-	const path = "/procs/mcp"
+	const path = "/flowlens/mcp"
 	config := func(method, body string) map[string]any {
 		t.Helper()
 		var reply struct{ Data map[string]any }
@@ -311,7 +321,7 @@ func testMCP(t *testing.T, e *Engine, api apiFunc) {
 	}
 	key := token()
 	check := func(want int) string {
-		r, _ := http.NewRequest("POST", "http://"+e.addr+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"procs-test","version":"0.1"}}}`))
+		r, _ := http.NewRequest("POST", "http://"+e.addr+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"flowlens-test","version":"0.1"}}}`))
 		r.Header.Set("Authorization", "Bearer "+key)
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Accept", "application/json, text/event-stream")
@@ -340,7 +350,7 @@ func testMCP(t *testing.T, e *Engine, api apiFunc) {
 	if config("GET", "")["token"] != key || config("POST", enable)["token"] != key {
 		t.Fatal("reading settings or enabling again rotated the MCP token")
 	}
-	if strings.Contains(api("GET", "/procs/status", "", 200), key) || strings.Contains(api("GET", "/procs/report", "", 200), key) {
+	if strings.Contains(api("GET", "/flowlens/status", "", 200), key) || strings.Contains(api("GET", "/flowlens/report", "", 200), key) {
 		t.Fatal("MCP credential leaked outside settings")
 	}
 	r := httptest.NewRequest("GET", "http://"+e.addr+path, nil)

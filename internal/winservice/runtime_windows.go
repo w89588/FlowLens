@@ -13,8 +13,14 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-const runtimeName = "Procs Runtime"
-const installationKey = `Software\Procs`
+const runtimeName = "FlowLens Runtime"
+const installationKey = `Software\FlowLens`
+
+// Only the verified installer can open the previous registration for migration.
+const legacyInstallationKey = `Software\Procs`
+const legacyServiceName = "ProcsTun"
+const legacyServiceBinary = "procs-service.exe"
+const legacyClientBinary = "procs-core.exe"
 const signingKey = "TunServiceSHA256"
 const coreKey = "CoreSHA256"
 
@@ -69,7 +75,11 @@ func desktopExecutable(core, runtimeDir string, read func() (string, error)) (st
 func openInstallation() (registry.Key, error) { return openInstallRecord(0) }
 
 func openInstallRecord(extra uint32) (registry.Key, error) {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, installationKey, registry.READ|registry.WOW64_64KEY|extra)
+	return openNamedInstallRecord(installationKey, extra)
+}
+
+func openNamedInstallRecord(name string, extra uint32) (registry.Key, error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, name, registry.READ|registry.WOW64_64KEY|extra)
 	if err != nil {
 		return 0, errInstall
 	}
@@ -224,14 +234,26 @@ func CheckRuntime() error {
 	// This preview grants no authority. Maintain repeats the checks on the
 	// same SCM handle that performs the transition.
 	reg, err := queryRegistration()
-	if err != nil || !reg.exists {
+	if err != nil {
 		return err
 	}
-	if !validRegistration(reg.config, filepath.Join(dir, serviceBinary)) &&
-		!validRegistration(reg.config, filepath.Join(filepath.Dir(dir), "Procs", serviceBinary)) {
+	previous, err := queryNamedRegistration(legacyServiceName)
+	if err != nil {
+		return err
+	}
+	if !reg.exists && !previous.exists {
+		return nil
+	}
+	key := installationKey
+	if previous.exists {
+		if reg.exists || legacyExecutable(previous.config, dir) == "" {
+			return errIdentity
+		}
+		key = legacyInstallationKey
+	} else if !validRegistration(reg.config, filepath.Join(dir, serviceBinary)) {
 		return errIdentity
 	}
-	k, err := openInstallation()
+	k, err := openNamedInstallRecord(key, 0)
 	if err != nil {
 		return err
 	}

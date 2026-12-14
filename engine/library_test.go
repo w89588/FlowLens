@@ -54,7 +54,7 @@ func TestLibraryMigrationAndFailures(t *testing.T) {
 	}
 	for _, remote := range []bool{false, true} {
 		rr := httptest.NewRecorder()
-		e.dispatch(rr, httptest.NewRequest("GET", "/procs/library", nil), remote)
+		e.dispatch(rr, httptest.NewRequest("GET", "/flowlens/library", nil), remote)
 		if remote && rr.Code != 403 || !remote && rr.Code != 200 || strings.Contains(rr.Body.String(), "lib-private") {
 			t.Fatal("metadata access")
 		}

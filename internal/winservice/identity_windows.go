@@ -13,10 +13,10 @@ import (
 )
 
 const (
-	Name             = "ProcsTun"
-	pipeName         = `\\.\pipe\Procs.Tun.Device.v1`
-	serviceBinary    = "procs-service.exe"
-	clientBinary     = "procs-core.exe"
+	Name             = "FlowLensTun"
+	pipeName         = `\\.\pipe\FlowLens.Tun.Device.v1`
+	serviceBinary    = "flowlens-service.exe"
+	clientBinary     = "flowlens-core.exe"
 	trustedInstaller = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
 )
 

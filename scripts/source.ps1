@@ -4,7 +4,7 @@ $root = Split-Path $PSScriptRoot
 Set-Location -LiteralPath $root
 New-Item -ItemType Directory -Force -Path dist | Out-Null
 . "$PSScriptRoot/version.ps1"
-$release = Get-ProcsVersion -ProjectRoot $root
+$release = Get-FlowLensVersion -ProjectRoot $root
 $source = "$root\dist\$($release.BaseName)-source.zip"
 $files = git -c core.quotepath=false ls-files --cached -- .gitattributes .gitignore go.mod go.sum LICENSE LICENSES NOTICE.md README.md README_EN.md CONTRIBUTING.md client cmd engine harmony internal mobile patches scripts
 if ($LASTEXITCODE -ne 0 -or !$files) { throw 'Cannot list project files' }
@@ -25,4 +25,4 @@ try {
     $archive.Dispose()
     $stream.Dispose()
 }
-Write-ProcsChecksums -ProjectRoot $root -Release $release
+Write-FlowLensChecksums -ProjectRoot $root -Release $release

@@ -69,14 +69,14 @@ func TestNetworkHealthOnlyAuthorizedLocalUser(t *testing.T) {
 		`{"action":"site","nodes":["DIRECT"],"domain":"example.com","confirm":true} {}`,
 	} {
 		w := httptest.NewRecorder()
-		e.networkHealthAPI(w, httptest.NewRequest("POST", "/procs/network-health", strings.NewReader(input)))
+		e.networkHealthAPI(w, httptest.NewRequest("POST", "/flowlens/network-health", strings.NewReader(input)))
 		if w.Code != 400 || strings.Contains(w.Body.String(), "secret") {
 			t.Fatal(w.Code, w.Body.String())
 		}
 	}
 	for _, verb := range []string{"GET", "POST"} {
 		w := httptest.NewRecorder()
-		e.dispatch(w, httptest.NewRequest(verb, "/procs/network-health", nil), true)
+		e.dispatch(w, httptest.NewRequest(verb, "/flowlens/network-health", nil), true)
 		if w.Code != 403 {
 			t.Fatal("paired client was not rejected", w.Code)
 		}

@@ -184,7 +184,7 @@ extension _NodeActions on _MihomoState {
         'checkOnly': true,
         'changes': {'node-import': text},
       };
-      final Json result = await widget.gateway.post('/procs/config', request);
+      final Json result = await widget.gateway.post('/flowlens/config', request);
       preview = _maps(result['local-proxies']).skip(localNodes.length).toList();
     });
     if (!mounted || preview == null || request == null || preview!.isEmpty) {
@@ -204,7 +204,7 @@ extension _NodeActions on _MihomoState {
     }
     await task(() async {
       request!['checkOnly'] = false;
-      final Json applied = await widget.gateway.post('/procs/config', request);
+      final Json applied = await widget.gateway.post('/flowlens/config', request);
       draft.replace(applied);
       if (!mounted) return;
       widget.notify('已导入 ${preview!.length} 个节点');

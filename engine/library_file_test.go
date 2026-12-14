@@ -77,7 +77,7 @@ func TestLibraryFileTransportBoundary(t *testing.T) {
 			t.Fatal(err)
 		}
 		rr := httptest.NewRecorder()
-		e.dispatch(rr, httptest.NewRequest("POST", "/procs/library", bytes.NewReader(b)), false)
+		e.dispatch(rr, httptest.NewRequest("POST", "/flowlens/library", bytes.NewReader(b)), false)
 		return rr
 	}
 	if rr := post(); rr.Code != 400 || strings.Contains(rr.Body.String(), "private.yaml") {
@@ -128,7 +128,7 @@ func TestLibraryFileRejectsInvalidWithoutWrite(t *testing.T) {
 	b, _ := json.Marshal(r)
 	for _, remote := range []bool{true, false} {
 		rr := httptest.NewRecorder()
-		e.dispatch(rr, httptest.NewRequest("POST", "/procs/library", bytes.NewReader(b)), remote)
+		e.dispatch(rr, httptest.NewRequest("POST", "/flowlens/library", bytes.NewReader(b)), remote)
 		if remote && rr.Code != 403 || !remote && rr.Code != 400 || strings.Contains(rr.Body.String(), "lib-private") || strings.Contains(rr.Body.String(), "fake.test") {
 			t.Fatalf("unexpected response to invalid import (remote=%t, status=%d)", remote, rr.Code)
 		}

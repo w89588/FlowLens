@@ -8,7 +8,7 @@ param(
 )
 . "$PSScriptRoot/env.ps1"
 . "$PSScriptRoot/version.ps1"
-$release = Get-ProcsVersion -ProjectRoot $root
+$release = Get-FlowLensVersion -ProjectRoot $root
 if (!$IsWindows -or !$DevEco) { throw 'Supply -DevEco <DevEco Studio 26.0.0 directory> on Windows x64' }
 $DevEco = (Resolve-Path -LiteralPath $DevEco).Path
 $env:DEVECO_SDK_HOME = "$DevEco\sdk"
@@ -19,7 +19,7 @@ if (!(Test-Path "$native\llvm\bin\clang.exe") -or
     (Get-Content "$DevEco\sdk\default\sdk-pkg.json" -Raw | ConvertFrom-Json).data.apiVersion -ne '26') { throw 'Install the HarmonyOS API 26 SDK in DevEco Studio' }
 if ($Offline) {
     . "$PSScriptRoot/dependencies.ps1"
-    Assert-ProcsSources -ProjectRoot $root
+    Assert-FlowLensSources -ProjectRoot $root
     $env:GOPROXY = 'off'
     & "$PSScriptRoot/geodata.ps1"
 } else {
@@ -31,7 +31,7 @@ if (!$FlutterOhos) { $FlutterOhos = Join-Path $root '.tools\flutter-ohos' }
 $flutterRef = '4496580ac8668b23e2dfbd0b732c889f818e6e05'
 if (!(Test-Path "$FlutterOhos\bin\flutter.bat") -and !$Offline) {
     git -c core.autocrlf=false -c core.longpaths=true clone --depth 1 --single-branch --branch '3.41.9+ohos-1.0.4' https://gitcode.com/CPF-Flutter/flutter_flutter.git $FlutterOhos
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
 }
 if ((git -C $FlutterOhos rev-parse HEAD) -ne $flutterRef) { throw 'Expected CPF-Flutter 3.41.9+ohos-1.0.4' }
 $env:FLUTTER_ROOT = (Resolve-Path $FlutterOhos).Path
@@ -39,7 +39,7 @@ $env:OHOS_SDK_HOME = $env:DEVECO_SDK_HOME
 $env:PATH = "$env:FLUTTER_ROOT\bin;$env:PATH"
 if (!$Offline) {
     flutter --no-version-check precache --ohos
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
 }
 $ui = Join-Path $root ('build\oh-ui-' + [guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $ui -Force | Out-Null
@@ -49,17 +49,17 @@ try {
     $pub = @('pub','get','--enforce-lockfile')
     if ($Offline) { $pub += '--offline' }
     flutter --no-version-check @pub
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
     dart analyze lib material_ui
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
     foreach ($platform in 'x64','arm64') {
         if (($Abi -eq 'arm64-v8a' -and $platform -eq 'x64') -or ($Abi -eq 'x86_64' -and $platform -eq 'arm64')) { continue }
         flutter --no-version-check assemble "--output=build/ohos-$platform" '-dBuildMode=release' '-dTargetFile=lib/main.dart' "-dTargetPlatform=ohos-$platform" '-dTreeShakeIcons=false' "ohos_aot_bundle_release_ohos-$platform"
-        Assert-ProcsSuccess
+        Assert-FlowLensSuccess
     }
 } finally { Pop-Location }
 $stock = go env GOROOT
-Assert-ProcsSuccess
+Assert-FlowLensSuccess
 if ((go env GOVERSION) -ne 'go1.27.3' -or (go env GOHOSTARCH) -ne 'amd64') {
     throw 'Expected Go 1.27.3 for Windows x64'
 }
@@ -81,9 +81,9 @@ if (!(Test-Path "$tools\.ready")) {
         (Get-Item -LiteralPath "$tmp\$target").IsReadOnly = $false
     }
     git -C $tmp init -q
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
     git -C $tmp -c core.autocrlf=false apply --whitespace=error-all $patch
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
     $dest = "$tmp\pkg\tool\windows_amd64"
     foreach ($name in 'asm','compile') { (Get-Item "$dest\$name.exe").IsReadOnly = $false }
     $overlay = @{ Replace = @{ (Join-Path $stock $asm) = (Join-Path $tmp $asm) } }
@@ -92,7 +92,7 @@ if (!(Test-Path "$tools\.ready")) {
     try {
         $env:GOMODCACHE = "$root\build\ohos-gomod"
         & "$stock\bin\go.exe" build "-overlay=$tmp\overlay.json" -o "$dest\" cmd/asm cmd/compile
-        Assert-ProcsSuccess
+        Assert-FlowLensSuccess
     } finally { $env:GOMODCACHE = $oldCache }
     New-Item -ItemType File -Path "$tmp\.ready" | Out-Null
     if (Test-Path $tools) { throw "Private toolchain directory already exists: $tools" }
@@ -149,16 +149,16 @@ foreach ($arch in 'arm64-v8a','x86_64') {
     Copy-Item "$env:FLUTTER_ROOT\bin\cache\artifacts\engine\ohos-$platform-release\flutter.har" "$stage\entry\flutter.har"
     $env:CC = '"{0}\llvm\bin\clang.exe" --target={1}-linux-ohos "--sysroot={0}\sysroot"' -f $native,$target
     & "$tools\bin\go.exe" build -mod=readonly -tags 'ohos,with_gvisor' -buildmode=c-shared -trimpath -ldflags '-s -w -extldflags=-Wl,-soname,libflowlens.so' -o $lib ./cmd/flowlens-ohos
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
     $tls = & "$native\llvm\bin\llvm-readelf.exe" -r $lib | Select-String 'TPOFF|TPREL|TLSDESC'
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
     if (@($tls).Count -ne 1 -or $tls[0] -notmatch 'TLSDESC') { throw "Unexpected TLS model for $arch" }
     Push-Location -LiteralPath $stage
     try {
         ohpm install
-        Assert-ProcsSuccess
+        Assert-FlowLensSuccess
         hvigorw --mode module -p module=entry@default -p product=default -p buildMode=debug assembleHap --no-daemon
-        Assert-ProcsSuccess
+        Assert-FlowLensSuccess
         $hap = 'entry/build/default/outputs/default/entry-default-unsigned.hap'
         $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $hap).Path)
         try {
@@ -173,4 +173,4 @@ foreach ($arch in 'arm64-v8a','x86_64') {
         Write-Host "$file ($arch, unsigned) built in $stage"
     } finally { Pop-Location }
 }
-if (!$PrivilegedBundleInfo) { Write-ProcsChecksums -ProjectRoot $root -Release $release }
+if (!$PrivilegedBundleInfo) { Write-FlowLensChecksums -ProjectRoot $root -Release $release }

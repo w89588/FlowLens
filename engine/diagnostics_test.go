@@ -16,12 +16,12 @@ func TestTLSDiagnosticUpdatesAndClear(t *testing.T) {
 	e.initDiagnostics()
 	first := source{id: e.history.next.Add(1), diag: &e.diagnostics}
 	second := source{id: e.history.next.Add(1), diag: &e.diagnostics}
-	first.ProcsTLS("EXAMPLE.TEST:443", "handshake")
-	first.ProcsTLS("", "decrypted")
-	second.ProcsTLS("[::1]:8443", "no_sni")
+	first.FlowLensTLS("EXAMPLE.TEST:443", "handshake")
+	first.FlowLensTLS("", "decrypted")
+	second.FlowLensTLS("[::1]:8443", "no_sni")
 	initial := e.diagnosticsList().([]tlsDiagnostic)
-	first.ProcsTLS("", "origin_cert")
-	first.ProcsTLS("secret", "unknown-code")
+	first.FlowLensTLS("", "origin_cert")
+	first.FlowLensTLS("secret", "unknown-code")
 	current := e.diagnosticsList().([]tlsDiagnostic)
 	if len(initial) != 2 || initial[0].Host != "[::1]:8443" || initial[1].Code != "decrypted" {
 		t.Fatalf("unexpected snapshot: %+v", initial)
@@ -35,12 +35,12 @@ func TestTLSDiagnosticUpdatesAndClear(t *testing.T) {
 		t.Fatalf("unexpected annotations: %+v", routes)
 	}
 	e.clearDiagnostics()
-	first.ProcsTLS("example.test:443", "decrypted")
+	first.FlowLensTLS("example.test:443", "decrypted")
 	if len(e.diagnosticsList().([]tlsDiagnostic)) != 0 || e.annotateTLS([]Route{{ID: first.id}})[0].TLS != "" {
 		t.Fatal("late callbacks resurrected cleared records")
 	}
 	after := source{id: e.history.next.Add(1), diag: &e.diagnostics}
-	after.ProcsTLS("host.test:443", "client_rejected")
+	after.FlowLensTLS("host.test:443", "client_rejected")
 	if len(e.diagnosticsList().([]tlsDiagnostic)) != 1 {
 		t.Fatal("new connections were discarded after clear")
 	}
@@ -56,7 +56,7 @@ func TestTLSDiagnosticBoundedAndRedacted(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < tlsDiagnosticLimit/2; j++ {
 				src := source{id: e.history.next.Add(1), diag: &e.diagnostics}
-				src.ProcsTLS("test.local:443", "out_of_scope")
+				src.FlowLensTLS("test.local:443", "out_of_scope")
 				_ = e.annotateTLS([]Route{{ID: src.id}})
 			}
 		}()
@@ -64,7 +64,7 @@ func TestTLSDiagnosticBoundedAndRedacted(t *testing.T) {
 	wg.Wait()
 	for _, name := range []string{"secret@example.test:443", "secret.test/api:443", "test.local:secret", "secret\nmalformed:443", "test.local?secret:443"} {
 		src := source{id: e.history.next.Add(1), diag: &e.diagnostics}
-		src.ProcsTLS(name, "disabled")
+		src.FlowLensTLS(name, "disabled")
 	}
 	rows := e.diagnosticsList().([]tlsDiagnostic)
 	if len(rows) != tlsDiagnosticLimit || len(e.diagnostics.byRoute) != tlsDiagnosticLimit {
@@ -87,7 +87,7 @@ func TestPairedTLSOutcomes(t *testing.T) {
 	defer server.Close()
 	client := server.Client()
 	client.Timeout = 5 * time.Second
-	resp, err := client.Get(server.URL + "/procs/changes")
+	resp, err := client.Get(server.URL + "/flowlens/changes")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,8 +105,8 @@ func TestPairedTLSOutcomes(t *testing.T) {
 		return ev.Row
 	}
 	next("ready")
-	src.ProcsTLS("private-only.test:443", "unknown raw error")
-	src.ProcsTLS("private-only.test:443", "client_rejected")
+	src.FlowLensTLS("private-only.test:443", "unknown raw error")
+	src.FlowLensTLS("private-only.test:443", "client_rejected")
 	update := next("tls")
 	if len(update) != 2 || update["id"] != float64(src.id) || update["tls"] != tlsReasons["client_rejected"] {
 		t.Fatalf("unexpected remote TLS fields: %+v", update)
@@ -115,9 +115,9 @@ func TestPairedTLSOutcomes(t *testing.T) {
 	if row := next("route"); row["tls"] != update["tls"] || row["host"] != nil {
 		t.Fatalf("unexpected route update: %+v", row)
 	}
-	src.ProcsTLS("", "origin_cert")
+	src.FlowLensTLS("", "origin_cert")
 	rec := httptest.NewRecorder()
-	e.dispatch(rec, httptest.NewRequest("GET", "/procs/history", nil), true)
+	e.dispatch(rec, httptest.NewRequest("GET", "/flowlens/history", nil), true)
 	var result struct{ Data []Route }
 	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || len(result.Data) != 1 ||
 		result.Data[0].TLS != tlsReasons["origin_cert"] || strings.Contains(rec.Body.String(), "private-only") {

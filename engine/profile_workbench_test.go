@@ -27,7 +27,7 @@ func workbenchCall(t *testing.T, e *Engine, req map[string]any, status int) map[
 		method = "GET"
 	}
 	rr := httptest.NewRecorder()
-	e.configEditor(rr, httptest.NewRequest(method, "/procs/config", bytes.NewReader(encoded)))
+	e.configEditor(rr, httptest.NewRequest(method, "/flowlens/config", bytes.NewReader(encoded)))
 	if rr.Code != status || strings.Contains(rr.Body.String(), "private-credential") {
 		t.Fatalf("unexpected editor response status %d %s", rr.Code, rr.Body.String())
 	}
@@ -164,7 +164,7 @@ func TestProfileRejectsStaleNodeSelection(t *testing.T) {
 	e := &Engine{}
 	e.library.Revision = "new"
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest("POST", "/procs/select", strings.NewReader(`{"group":"Main","name":"Node","revision":"old"}`))
+	r := httptest.NewRequest("POST", "/flowlens/select", strings.NewReader(`{"group":"Main","name":"Node","revision":"old"}`))
 	e.dispatch(w, r, false)
 	if w.Code != 400 || !strings.Contains(w.Body.String(), staleLibrary.Error()) || len(e.profile.Selections) != 0 || e.library.Revision != "new" {
 		t.Fatalf("stale node selection did not fail before accessing the new profile: %d %s", w.Code, w.Body.String())

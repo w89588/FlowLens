@@ -74,7 +74,7 @@ export async function exportUpdate(context: common.UIAbilityContext, name: strin
   if (!/^FlowLens-[0-9]+\.[0-9]+\.[0-9]+-harmonyos-(arm64-unsigned|x64-emulator)\.hap$/.test(name)) {
     throw new Error('无效的 HAP 文件名')
   }
-  const source = await fs.open(context.filesDir + '/Procs/updates/' + name, fs.OpenMode.READ_ONLY)
+  const source = await fs.open(context.filesDir + '/FlowLens/updates/' + name, fs.OpenMode.READ_ONLY)
   try {
     const files = await new picker.DocumentViewPicker(context).save({ newFileNames: [name] })
     if (files.length === 0) {

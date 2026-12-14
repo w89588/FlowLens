@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"github.com/metacubex/mihomo/listener/sing_tun"
 	tun "github.com/metacubex/sing-tun"
-	"github.com/mintfog/sniffy/procs/internal/winservice"
+	"github.com/mintfog/sniffy/flowlens/internal/winservice"
 	"golang.org/x/sys/windows"
 
 	"github.com/metacubex/mihomo/tunnel"
@@ -62,7 +62,7 @@ func (e *Engine) setTun(on bool) error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		// The only TUN creation path in this host is serialized by Engine.mu.
 		// Narrow the injected factory to this one listener construction.
-		sing_tun.ProcsDeviceFactory = func(options tun.Options) (tun.Tun, error) {
+		sing_tun.FlowLensDeviceFactory = func(options tun.Options) (tun.Tun, error) {
 			var err error
 			broker, err = winservice.Connect(options)
 			if err != nil {
@@ -70,7 +70,7 @@ func (e *Engine) setTun(on bool) error {
 			}
 			return broker, nil
 		}
-		defer func() { sing_tun.ProcsDeviceFactory = nil }()
+		defer func() { sing_tun.FlowLensDeviceFactory = nil }()
 	}
 	l, err := sing_tun.New(opts, tunnel.Tunnel)
 	if err != nil {

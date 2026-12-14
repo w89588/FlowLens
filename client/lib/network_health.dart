@@ -15,7 +15,7 @@ class NetworkHealthPage extends StatefulWidget {
   State<NetworkHealthPage> createState() => _HealthState();
 }
 
-const _healthPath = '/procs/network-health';
+const _healthPath = '/flowlens/network-health';
 const _resolverLabels = {
   'default': '当前 Mihomo DNS',
   'direct': '直连域名解析器',
@@ -168,7 +168,7 @@ class _HealthState extends State<NetworkHealthPage>
       issue = '';
     });
     try {
-      await widget.gateway.post('/procs/resident', {
+      await widget.gateway.post('/flowlens/resident', {
         'action': changePort ? 'freePort' : 'retry',
         'confirm': true,
       });
@@ -187,7 +187,7 @@ class _HealthState extends State<NetworkHealthPage>
       issue = '';
     });
     try {
-      await widget.gateway.post('/procs/resident', {'action': 'cancelStartup'});
+      await widget.gateway.post('/flowlens/resident', {'action': 'cancelStartup'});
       if (mounted) await fetch();
     } catch (_) {
       if (mounted) {

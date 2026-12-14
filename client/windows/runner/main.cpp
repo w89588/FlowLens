@@ -13,9 +13,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     return EXIT_FAILURE;
   }
   HANDLE singleton = CreateMutexW(nullptr, FALSE, capture
-      ? L"Local\\Procs-Desktop-Capture-v1" : L"Local\\Procs-Desktop-UI-v1");
+      ? L"Local\\FlowLens-Desktop-Capture-v1" : L"Local\\FlowLens-Desktop-UI-v1");
+  // Keep mixed-version sessions mutually exclusive throughout the upgrade.
+  HANDLE previous = nullptr;
+  if (singleton && GetLastError() != ERROR_ALREADY_EXISTS) {
+    previous = CreateMutexW(nullptr, FALSE, capture
+        ? L"Local\\Procs-Desktop-Capture-v1" : L"Local\\Procs-Desktop-UI-v1");
+  }
   const wchar_t* title = capture ? L"FlowLens - \u6293\u5305\u5de5\u4f5c\u53f0" : L"FlowLens";
-  if (!singleton || GetLastError() == ERROR_ALREADY_EXISTS) {
+  if (!previous || GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND existing = FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", title);
     if (!existing) {
       // Both versions share a mutex while the existing session is running.
@@ -27,6 +33,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       ShowWindow(existing, SW_SHOW);
       SetForegroundWindow(existing);
     }
+    if (previous) CloseHandle(previous);
     if (singleton) CloseHandle(singleton);
     return EXIT_SUCCESS;
   }
@@ -59,6 +66,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
 
   ::CoUninitialize();
+  CloseHandle(previous);
   CloseHandle(singleton);
   return EXIT_SUCCESS;
 }

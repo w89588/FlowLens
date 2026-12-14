@@ -312,7 +312,7 @@ class _ArchivePageState extends State<_ArchivePage> {
   String get label =>
       period == null ? '全部日期' : '${date(period!.start)} 至 ${date(period!.end)}';
   Future<Json> call([Json? req]) async => await widget.gateway.read(
-    '/procs/workspace',
+    '/flowlens/workspace',
     method: req == null ? 'GET' : 'POST',
     body: req,
   );
@@ -339,7 +339,7 @@ class _ArchivePageState extends State<_ArchivePage> {
     checking = true;
     try {
       final latest = CaptureFilter.fromJson(
-        await widget.gateway.read('/procs/filters'),
+        await widget.gateway.read('/flowlens/filters'),
       );
       if (!mounted || generation != revision) return;
       if (latest.signature != policy.signature) {
@@ -506,7 +506,7 @@ class _ArchivePageState extends State<_ArchivePage> {
       }
       if (!mounted) return;
       final initial = CaptureFilter.fromJson(
-        await widget.gateway.read('/procs/filters'),
+        await widget.gateway.read('/flowlens/filters'),
       );
       if (!mounted) return;
       if (initial.signature != policy.signature) {
@@ -536,7 +536,7 @@ class _ArchivePageState extends State<_ArchivePage> {
       }
       // A display filter can change while a rare term is being searched.
       final latest = CaptureFilter.fromJson(
-        await widget.gateway.read('/procs/filters'),
+        await widget.gateway.read('/flowlens/filters'),
       );
       if (!mounted) return;
       if (initial.signature != latest.signature) {
@@ -735,7 +735,7 @@ class _ArchivePageState extends State<_ArchivePage> {
         rows.any((v) => v['key'] == item['key']);
     try {
       final latest = CaptureFilter.fromJson(
-        await widget.gateway.read('/procs/filters'),
+        await widget.gateway.read('/flowlens/filters'),
       );
       if (!current()) return;
       if (!latest.matches(item) || latest.signature != policy.signature) {
@@ -745,7 +745,7 @@ class _ArchivePageState extends State<_ArchivePage> {
       final data = await call({'action': 'read', 'key': item['key']});
       if (!current()) return;
       final latestAfterRead = CaptureFilter.fromJson(
-        await widget.gateway.read('/procs/filters'),
+        await widget.gateway.read('/flowlens/filters'),
       );
       if (!mounted || !current()) return;
       if (latest.signature != latestAfterRead.signature ||

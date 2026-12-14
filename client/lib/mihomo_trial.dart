@@ -113,7 +113,7 @@ extension _TrialControls on _MihomoState {
   Future<void> tryDraft() => task(() async {
     if (!draft.dirty || conflict || trialDeadline > 0) return;
     final Json preview = await widget.gateway.post(
-      '/procs/config',
+      '/flowlens/config',
       draft.request(check: true),
     );
     if (!mounted) return;
@@ -168,7 +168,7 @@ extension _TrialControls on _MihomoState {
       ),
     );
     if (!mounted || duration == null) return;
-    final Json active = await widget.gateway.post('/procs/config', {
+    final Json active = await widget.gateway.post('/flowlens/config', {
       ...draft.request(check: false),
       'trialSeconds': duration,
     });
@@ -178,7 +178,7 @@ extension _TrialControls on _MihomoState {
 
   Future<void> finishTrial(bool keep) => task(() async {
     try {
-      final Json active = await widget.gateway.post('/procs/config', {
+      final Json active = await widget.gateway.post('/flowlens/config', {
         'revision': cfg['revision'],
         'trialUntil': trialDeadline,
         'trialAction': keep ? 'keep' : 'revert',
@@ -190,7 +190,7 @@ extension _TrialControls on _MihomoState {
       // An expired trial or failed save may already have restored the active
       // profile while the normal status refresh was blocked by this task.
       if (mounted) {
-        final Json active = await widget.gateway.read('/procs/config');
+        final Json active = await widget.gateway.read('/flowlens/config');
         if (mounted) syncActive(active);
       }
       rethrow;
@@ -258,7 +258,7 @@ extension _TrialControls on _MihomoState {
         'revision': cfg['revision'],
         'restore': selected.toList(),
       };
-      final Json preview = await widget.gateway.post('/procs/config', {
+      final Json preview = await widget.gateway.post('/flowlens/config', {
         ...request,
         'checkOnly': true,
       });
@@ -270,7 +270,7 @@ extension _TrialControls on _MihomoState {
           )) {
         return;
       }
-      draft.replace(await widget.gateway.post('/procs/config', request));
+      draft.replace(await widget.gateway.post('/flowlens/config', request));
       if (mounted) await widget.onApplied();
     });
   }
@@ -295,11 +295,11 @@ extension _TrialControls on _MihomoState {
       return;
     }
     await task(() async {
-      await widget.gateway.post('/procs/library', {
+      await widget.gateway.post('/flowlens/library', {
         'action': 'rollback',
         ...body,
       });
-      draft.replace(await widget.gateway.read('/procs/config'));
+      draft.replace(await widget.gateway.read('/flowlens/config'));
       if (mounted) await widget.onApplied();
     });
   }
@@ -408,7 +408,7 @@ class _ExitComparisonState extends State<_ExitComparison> {
       rows = [];
     });
     try {
-      final Json result = await widget.gateway.post('/procs/config', {
+      final Json result = await widget.gateway.post('/flowlens/config', {
         ...widget.request,
         'compare': [
           for (final host in targets)

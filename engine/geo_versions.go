@@ -258,7 +258,7 @@ func (e *Engine) startGeo(ctx context.Context) {
 	client := e.updateClient()
 	defer client.CloseIdleConnections()
 	v, err := e.fetchGeo(ctx, client, active)
-	e.logAction("/procs/geo", err)
+	e.logAction("/flowlens/geo", err)
 	e.geo.mu.Lock()
 	defer e.geo.mu.Unlock()
 	e.geo.busy = false
@@ -352,7 +352,7 @@ func (e *Engine) geoAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		err := e.storePreference("geo-releases.json", cfg)
-		e.logAction("/procs/geo", err)
+		e.logAction("/flowlens/geo", err)
 		if err != nil {
 			send(w, nil, err)
 			return

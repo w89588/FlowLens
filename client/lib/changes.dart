@@ -295,7 +295,7 @@ extension _LiveFeed on _Desk {
             'after': '${prior['messageCount']}',
           },
         ).query;
-        final Json reply = await api.read('/procs/timeline?$query');
+        final Json reply = await api.read('/flowlens/timeline?$query');
         next = mergeCaptureTimeline(prior, reply);
       } else {
         next = await api.read('${paths[view]}/$id');

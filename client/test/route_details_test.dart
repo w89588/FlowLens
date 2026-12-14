@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _G extends Gateway {
   _G() : super(Uri.parse('http://127.0.0.1:1'), 'test');
@@ -15,13 +15,13 @@ class _G extends Gateway {
   }) async {
     final uri = Uri.parse(path);
     switch (uri.path) {
-      case '/procs/status':
+      case '/flowlens/status':
         return {
           'port': 0,
           'mode': 'rule',
           'capture': {'mode': 'off'},
         };
-      case '/procs/history':
+      case '/flowlens/history':
         return <Json>[
           {
             'id': 7,
@@ -34,19 +34,19 @@ class _G extends Gateway {
             'chain': ['Node', 'Pick'],
           },
         ];
-      case '/procs/filters':
+      case '/flowlens/filters':
         if (body != null) {
           policy = body as Json;
         }
         return policy;
-      case '/procs/timing':
+      case '/flowlens/timing':
         expect(uri.queryParameters['flow'], 'http-id');
         return <String, dynamic>{
           'tls': 25.0,
           'tlsVersion': 'TLS 1.3',
           'ttfb': 4.25,
         };
-      case '/procs/config':
+      case '/flowlens/config':
         if (method == 'POST') {
           writes.add(body as Json);
           return {

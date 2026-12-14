@@ -64,14 +64,14 @@ func TestRequestBookLocalOnly(t *testing.T) {
 		`{"action":"env-save","environment":{"token":"private"}}`,
 	} {
 		rr := httptest.NewRecorder()
-		e.dispatch(rr, httptest.NewRequest("POST", "/procs/workspace", strings.NewReader(text)), false)
+		e.dispatch(rr, httptest.NewRequest("POST", "/flowlens/workspace", strings.NewReader(text)), false)
 		if rr.Code < 400 || strings.Contains(rr.Body.String(), "private") {
 			t.Fatal("unknown field stored or echoed")
 		}
 	}
 	for _, action := range []string{"collections", "request-preview", "request-save", "env-save", "env-delete", "request-delete"} {
 		rr := httptest.NewRecorder()
-		e.dispatch(rr, httptest.NewRequest("POST", "/procs/workspace", strings.NewReader(`{"action":"`+action+`"}`)), true)
+		e.dispatch(rr, httptest.NewRequest("POST", "/flowlens/workspace", strings.NewReader(`{"action":"`+action+`"}`)), true)
 		if rr.Code != 403 {
 			t.Fatal("remote collection access")
 		}

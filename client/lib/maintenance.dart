@@ -34,7 +34,7 @@ extension _Maintenance on _Desk {
       if (!mounted) return;
       await perform(() async {
         if (restore) {
-          await api.post('/procs/backup', {
+          await api.post('/flowlens/backup', {
             'action': 'import',
             'password': password,
             'file': base64Encode(file!),
@@ -42,11 +42,11 @@ extension _Maintenance on _Desk {
           batch.cancel();
           speeds.clear();
           nodes = {};
-          mihomoDraft.replace(await api.read('/procs/config'));
+          mihomoDraft.replace(await api.read('/flowlens/config'));
           notify('配置库已恢复，网络入口仍为关闭状态');
         } else {
           final out = await api.bytes(
-            '/procs/backup',
+            '/flowlens/backup',
             method: 'POST',
             body: {
               'action': 'export',

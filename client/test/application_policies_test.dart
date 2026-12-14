@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _Apps extends Gateway {
   _Apps() : super(Uri.parse('http://127.0.0.1:1'), 'test');
@@ -35,7 +35,7 @@ class _Apps extends Gateway {
     Object? body,
   }) async {
     switch (Uri.parse(path).path) {
-      case '/procs/status':
+      case '/flowlens/status':
         return <String, dynamic>{
           'port': 17891,
           'mode': 'rule',
@@ -47,21 +47,21 @@ class _Apps extends Gateway {
             'others': 0,
           },
         };
-      case '/procs/config':
+      case '/flowlens/config':
         if (body == null) return active;
         final cmd = body as Json;
         writes.add(cmd);
         final next = <String, dynamic>{...active, ...(cmd['changes'] as Json)};
         if (cmd['checkOnly'] != true) active = next;
         return next;
-      case '/procs/capture':
+      case '/flowlens/capture':
         capture = (body as Json)['capture'];
         writes.add(body);
         return null;
-      case '/procs/workspace':
+      case '/flowlens/workspace':
         if ((body as Json?)?['action'] == 'processes') return ['demo.exe'];
         return <Json>[];
-      case '/procs/network-health':
+      case '/flowlens/network-health':
         if (path.endsWith('?scenes=1')) {
           scenes.add(body as Json);
           library = 'R2';
@@ -75,7 +75,7 @@ class _Apps extends Gateway {
             {'app': 'UID 42'},
           ],
         };
-      case '/procs/filters':
+      case '/flowlens/filters':
         return <String, dynamic>{};
       default:
         return <Json>[];

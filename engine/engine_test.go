@@ -133,7 +133,7 @@ rules:
 	apiCall("GET", "/api/sessions", "", 401)
 	apiCall("GET", "/api/certificate/export", "", 403)
 	apiCall("GET", "/api/sessions", "", 200)
-	apiCall("POST", "/procs/profile", `{"profile":{"yaml":"not a profile"}}`, 400)
+	apiCall("POST", "/flowlens/profile", `{"profile":{"yaml":"not a profile"}}`, 400)
 	if e.profile.YAML != yaml {
 		t.Fatal("failed import replaced active profile")
 	}

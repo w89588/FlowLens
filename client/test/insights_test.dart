@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _Fixture extends Gateway {
   _Fixture() : super(Uri.parse('http://127.0.0.1:1'), 'test');
@@ -18,7 +18,7 @@ class _Fixture extends Gateway {
   }) async {
     if (method == 'POST') {
       changes.add('$path $body');
-      if (path != '/procs/insights') return <String, dynamic>{};
+      if (path != '/flowlens/insights') return <String, dynamic>{};
       final cmd = body as Json;
       expect(cmd['confirm'], isTrue);
       switch (cmd['action']) {
@@ -35,20 +35,20 @@ class _Fixture extends Gateway {
     final uri = Uri.parse(path);
     final day = uri.queryParameters['day'] ?? '2026-12-13';
     switch (uri.path) {
-      case '/procs/rule-hits':
+      case '/flowlens/rule-hits':
         return <String, dynamic>{
           'revision': 'A',
           'since': 100000,
           'hits': <String, dynamic>{'0': 7},
         };
-      case '/procs/status':
+      case '/flowlens/status':
         return <String, dynamic>{
           'port': 0,
           'mode': 'rule',
           'capture': {'mode': 'off'},
           'libraryRevision': 'A',
         };
-      case '/procs/config':
+      case '/flowlens/config':
         return <String, dynamic>{
           'proxies': [],
           'rules': rules,
@@ -56,7 +56,7 @@ class _Fixture extends Gateway {
           'revision': 'cfg',
           'dns': <String, dynamic>{},
         };
-      case '/procs/library':
+      case '/flowlens/library':
         return <String, dynamic>{
           'revision': 'A',
           'active': '1',
@@ -65,7 +65,7 @@ class _Fixture extends Gateway {
             {'id': '2', 'name': '备用配置'},
           ],
         };
-      case '/procs/nodes':
+      case '/flowlens/nodes':
         return <String, dynamic>{
           '策略': {
             'type': 'Selector',
@@ -74,7 +74,7 @@ class _Fixture extends Gateway {
             'all': ['DIRECT', '测试节点'],
           },
         };
-      case '/procs/insights':
+      case '/flowlens/insights':
         reports.add(path);
         final Json volume = {'up': 1024, 'down': 3072};
         return <String, dynamic>{
@@ -150,10 +150,10 @@ void main() {
       await t.tap(find.byTooltip('前一天'));
       await t.pumpAndSettle();
       expect(find.text('2026-12-12'), findsOneWidget);
-      expect(fixture.reports.last, '/procs/insights?day=2026-12-12');
+      expect(fixture.reports.last, '/flowlens/insights?day=2026-12-12');
       await t.pumpWidget(MaterialApp(home: NodeHealthPage(gateway: fixture)));
       await t.pumpAndSettle();
-      expect(fixture.reports.last, '/procs/insights');
+      expect(fixture.reports.last, '/flowlens/insights');
       expect(find.text('节点健康'), findsOneWidget);
       expect(find.text('每日流量'), findsNothing);
       expect(find.text('流量统计'), findsNothing);
@@ -163,7 +163,7 @@ void main() {
       expect(find.text('120 ms'), findsOneWidget);
       await t.pumpWidget(MaterialApp(home: traffic));
       await t.pumpAndSettle();
-      expect(fixture.reports.last, '/procs/insights');
+      expect(fixture.reports.last, '/flowlens/insights');
       expect(find.text('Example.exe'), findsOneWidget);
       expect(find.text('120 ms'), findsNothing);
       expect(t.takeException(), isNull);
@@ -205,7 +205,7 @@ void main() {
       expect(find.byTooltip('清空统计'), findsOneWidget);
       await t.tap(find.byTooltip('刷新统计'));
       await t.pumpAndSettle();
-      expect(fixture.reports, ['/procs/insights', '/procs/insights']);
+      expect(fixture.reports, ['/flowlens/insights', '/flowlens/insights']);
       await t.tap(find.byType(SwitchListTile));
       await t.pumpAndSettle();
       await t.tap(find.text('暂停'));
@@ -294,7 +294,7 @@ void main() {
       await shortcut(LogicalKeyboardKey.keyN);
       await t.tap(find.text('测试节点').last);
       await t.pumpAndSettle();
-      expect(gateway.changes.single, contains('/procs/select'));
+      expect(gateway.changes.single, contains('/flowlens/select'));
       expect(gateway.changes.single, contains('revision: node-rev'));
       await shortcut(LogicalKeyboardKey.keyL);
       await t.tap(find.text('备用配置').last);

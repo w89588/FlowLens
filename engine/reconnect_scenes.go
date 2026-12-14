@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -82,7 +81,7 @@ func (e *Engine) loadScenes() {
 	if err == nil {
 		defer f.Close()
 		b, err := io.ReadAll(io.LimitReader(f, 128<<10))
-		if err == nil && bytes.HasPrefix(b, []byte(localHeader)) {
+		if err == nil && settingsHeader(b) != "" {
 			var prefs sceneSettings
 			plain, err := e.openSettings(b)
 			if err == nil && json.Unmarshal(plain, &prefs) == nil && validSceneSettings(prefs) {

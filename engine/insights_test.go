@@ -75,9 +75,9 @@ func TestInsightPersistenceAndAccess(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	const path = "/procs/insights"
+	const path = "/flowlens/insights"
 	invoke(path, "", true, 403)
-	invoke("/procs/rule-hits", "", true, 403)
+	invoke("/flowlens/rule-hits", "", true, 403)
 	invoke(path+"?day=tomorrow", "", false, 400)
 	invoke(path, `{"action":"enable"}`, false, 400)
 	e.insights.probe("SecretNode")(30, nil)
@@ -162,7 +162,7 @@ func TestInsightSettingsPersistenceFailure(t *testing.T) {
 		if action == "" {
 			method = "GET"
 		}
-		e.insightsAPI(w, httptest.NewRequest(method, "/procs/insights", body))
+		e.insightsAPI(w, httptest.NewRequest(method, "/flowlens/insights", body))
 		if w.Code != status || !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("action %s: %d %s", action, w.Code, w.Body.String())
 		}

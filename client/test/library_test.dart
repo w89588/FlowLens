@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _LibraryMock extends Gateway {
   _LibraryMock() : super(Uri.parse('http://127.0.0.1:1'), 'fixture');
@@ -13,7 +13,7 @@ class _LibraryMock extends Gateway {
     String method = 'GET',
     Object? body,
   }) async {
-    expect(path, '/procs/library');
+    expect(path, '/flowlens/library');
     final r = body as Json?;
     if (r != null) {
       commands.add(r);

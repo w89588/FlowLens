@@ -34,7 +34,9 @@ func TestServiceRegistrationIdentityAndStatus(t *testing.T) {
 	}
 	for _, apply := range []func(*mgr.Config){
 		func(c *mgr.Config) { c.BinaryPathName += " extra" },
-		func(c *mgr.Config) { c.BinaryPathName = strings.Replace(c.BinaryPathName, "Procs Runtime", "Procs", 1) },
+		func(c *mgr.Config) {
+			c.BinaryPathName = strings.Replace(c.BinaryPathName, "FlowLens Runtime", "FlowLens", 1)
+		},
 		func(c *mgr.Config) { c.BinaryPathName = strings.Replace(c.BinaryPathName, account, "S-1-5-18", 1) },
 		func(c *mgr.Config) { c.ServiceType = windows.SERVICE_WIN32_SHARE_PROCESS },
 		func(c *mgr.Config) { c.ServiceStartName = "LocalService" },

@@ -305,7 +305,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
   Future<void> reload({bool discard = false}) => task(() async {
     final previousRevision = loadedRevision;
     loadedRevision = widget.revision;
-    final Json latest = await widget.gateway.read('/procs/config');
+    final Json latest = await widget.gateway.read('/flowlens/config');
     if (!mounted) return;
     // A background refresh must not replace the list a dialog is editing.
     if (!discard &&
@@ -366,7 +366,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
     await widget.source(subscription);
     if (!mounted) return;
     await task(() async {
-      final Json latest = await widget.gateway.read('/procs/config');
+      final Json latest = await widget.gateway.read('/flowlens/config');
       if (!mounted) return;
       if (!draft.dirty || old != latest['revision']) draft.replace(latest);
       conflict = false;
@@ -379,7 +379,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
   }) => task(() async {
     final api = widget.gateway;
     final Json data = await api.post(
-      '/procs/config',
+      '/flowlens/config',
       draft.request(check: true, reset: reset),
     );
     if (!mounted) return;
@@ -402,7 +402,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
     setState(() => busy = true);
     final current = draft;
     final Json active = await api.post(
-      '/procs/config',
+      '/flowlens/config',
       current.request(check: false, reset: reset),
     );
     current.replace(active);

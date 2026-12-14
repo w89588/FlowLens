@@ -1,4 +1,4 @@
-name: procs
+name: flowlens
 description: FlowLens HarmonyOS host for the shared client
 publish_to: none
 environment:

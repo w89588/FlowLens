@@ -24,7 +24,7 @@ bool IsInstalledDesktop() {
   app.resize(n);
   std::wstring dir(32768, L'\0');
   DWORD bytes = static_cast<DWORD>(dir.size() * sizeof(wchar_t));
-  if (RegGetValueW(HKEY_LOCAL_MACHINE, L"Software\\Procs", L"InstallDir",
+  if (RegGetValueW(HKEY_LOCAL_MACHINE, L"Software\\FlowLens", L"InstallDir",
                    RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr,
                    dir.data(), &bytes) != ERROR_SUCCESS) return false;
   dir.resize(wcslen(dir.c_str()));
@@ -57,7 +57,7 @@ bool FlutterWindow::OnCreate() {
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter::MethodChannel<flutter::EncodableValue> files(
-      flutter_controller_->engine()->messenger(), "dev.procs/core",
+      flutter_controller_->engine()->messenger(), "dev.flowlens/core",
       &flutter::StandardMethodCodec::GetInstance());
   files.SetMethodCallHandler(
       [this](const auto& call, auto result) {
@@ -82,7 +82,7 @@ bool FlutterWindow::OnCreate() {
             result->Error("runtime", "Cannot locate Program Files");
             return;
           }
-          const auto path = std::wstring(base) + L"\\Procs Runtime";
+          const auto path = std::wstring(base) + L"\\FlowLens Runtime";
           CoTaskMemFree(base);
           result->Success(flutter::EncodableValue(Utf8FromUtf16(path.c_str())));
           return;
@@ -118,11 +118,13 @@ bool FlutterWindow::OnCreate() {
           result->Success();
           return;
         }
+        const bool adb = call.method_name() == "openAdb";
+        const bool hdc = call.method_name() == "openHdc";
         const bool pem = call.method_name() == "openPem";
         const bool backup = call.method_name() == "openBackup";
         const bool qr = call.method_name() == "openNodeQr";
         const bool profile = call.method_name() == "openProfile";
-        if (!pem && !backup && !qr && !profile && call.method_name() != "openArchive") {
+        if (!adb && !hdc && !pem && !backup && !qr && !profile && call.method_name() != "openArchive") {
           result->NotImplemented();
           return;
         }
@@ -130,16 +132,18 @@ bool FlutterWindow::OnCreate() {
         OPENFILENAMEW picker{};
         picker.lStructSize = sizeof(picker);
         picker.hwndOwner = GetHandle();
-        picker.lpstrFilter = pem
+        picker.lpstrFilter = adb ? L"Android Debug Bridge (adb.exe)\0adb.exe\0\0"
+            : hdc ? L"HarmonyOS Device Connector (hdc.exe)\0hdc.exe\0\0"
+            : pem
             ? L"PEM files (*.crt;*.pem;*.key;*.cer)\0*.crt;*.pem;*.key;*.cer\0All files\0*.*\0\0"
             : profile ? L"Mihomo / Clash (*.yaml;*.yml;*.json)\0*.yaml;*.yml;*.json\0YAML (*.yaml;*.yml)\0*.yaml;*.yml\0JSON (*.json)\0*.json\0\0"
             : qr ? L"QR image (*.png;*.jpg;*.jpeg)\0*.png;*.jpg;*.jpeg\0\0"
-            : backup ? L"FlowLens Backup (*.flowlens;*.procs)\0*.flowlens;*.procs\0\0"
+            : backup ? L"FlowLens Backup (*.flowlens)\0*.flowlens;*.procs\0\0"
                      : L"HTTP Archive (*.har)\0*.har\0All files\0*.*\0\0";
         picker.lpstrFile = buffer.data();
         picker.nMaxFile = static_cast<DWORD>(buffer.size());
         picker.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-        if (pem || backup || qr || profile) picker.Flags |= OFN_DONTADDTORECENT;
+        if (adb || hdc || pem || backup || qr || profile) picker.Flags |= OFN_DONTADDTORECENT;
         if (GetOpenFileNameW(&picker)) {
           result->Success(flutter::EncodableValue(Utf8FromUtf16(buffer.data())));
         } else if (CommDlgExtendedError() != 0) {

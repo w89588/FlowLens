@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _TopologyGateway extends Gateway {
   _TopologyGateway({bool paired = false})
@@ -33,7 +33,7 @@ class _TopologyGateway extends Gateway {
       'upload': 1536,
       'download': 6144,
       'ready': requests.length > 1,
-      if (path == '/procs/topology')
+      if (path == '/flowlens/topology')
         'nodes': <Json>[
           {'name': '未知', 'kind': 'Unknown'},
           {
@@ -126,7 +126,7 @@ void main() {
         api.closed = true;
         await t.pump(const Duration(milliseconds: 2100));
         await t.pumpAndSettle();
-        expect(api.requests.last, '/procs/topology?graph=Fixture');
+        expect(api.requests.last, '/flowlens/topology?graph=Fixture');
         expect(find.text('此路径已不在活跃列表'), findsOneWidget);
         await _click(t, find.text('取消高亮'));
         expect(find.text('连接实际路径'), findsNothing);

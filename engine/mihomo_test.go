@@ -55,7 +55,7 @@ func TestMihomoLocalNodes(t *testing.T) {
 		t.Fatal("leaked credentials or mixed source and local nodes")
 	}
 	e.profile = source
-	for _, path := range []string{"/procs/profile", "/procs/config"} {
+	for _, path := range []string{"/flowlens/profile", "/flowlens/config"} {
 		// The original YAML editor may return its own imported YAML, but must
 		// never expose credentials that belong only to the local extension.
 		r := httptest.NewRecorder()
@@ -211,14 +211,14 @@ func TestMihomoVisualRouting(t *testing.T) {
 func TestMihomoDNSQuery(t *testing.T) {
 	e := &Engine{}
 	denied := httptest.NewRecorder()
-	e.dispatch(denied, httptest.NewRequest("POST", "/procs/dns-test", nil), true)
+	e.dispatch(denied, httptest.NewRequest("POST", "/flowlens/dns-test", nil), true)
 	if denied.Code != 403 {
 		t.Fatal("remote DNS lookup allowed")
 	}
 	for domain, status := range map[string]int{"example.test": 200, "https://test.invalid": 400, "127.0.0.1": 400, "a.example,b.example": 400, "a.test:443": 400, "a..test": 400} {
 		data, _ := json.Marshal(map[string]string{"domain": domain})
 		w := httptest.NewRecorder()
-		e.queryDNS(w, httptest.NewRequest("POST", "/procs/dns-test", strings.NewReader(string(data))), func(ctx context.Context, s string) ([]netip.Addr, error) {
+		e.queryDNS(w, httptest.NewRequest("POST", "/flowlens/dns-test", strings.NewReader(string(data))), func(ctx context.Context, s string) ([]netip.Addr, error) {
 			if _, ok := ctx.Deadline(); !ok || s != "example.test" {
 				t.Fatal("invalid lookup accepted")
 			}

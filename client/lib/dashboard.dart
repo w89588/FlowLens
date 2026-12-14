@@ -9,7 +9,7 @@ class _LiveSummary {
   Future<Json> fetch(Gateway gateway) async {
     try {
       final result = await gateway
-          .read('/procs/dashboard')
+          .read('/flowlens/dashboard')
           .timeout(const Duration(seconds: 2));
       if (result is Json && result.containsKey('uptime')) return result;
     } catch (_) {
@@ -645,7 +645,7 @@ extension _Dashboard on _Desk {
                                 notify('请先处理 Mihomo 配置中的未应用草稿。');
                                 return;
                               }
-                              await command('/procs/mode', {'mode': option.$1});
+                              await command('/flowlens/mode', {'mode': option.$1});
                             },
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(minHeight: 48),

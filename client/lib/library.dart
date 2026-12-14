@@ -37,7 +37,7 @@ class _LibraryPageState extends State<LibraryPage> {
     });
     try {
       final Json value = await widget.gateway.read(
-        '/procs/library',
+        '/flowlens/library',
         method: command == null ? 'GET' : 'POST',
         body: command == null
             ? null

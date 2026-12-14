@@ -1,8 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _ConfigMock extends Gateway {
   _ConfigMock() : super(Uri.parse('http://127.0.0.1:1'), 'test');
@@ -50,21 +50,21 @@ class _ConfigMock extends Gateway {
     Object? body,
   }) async {
     switch (path) {
-      case '/procs/status':
+      case '/flowlens/status':
         return {
           'port': 17891,
           'capture': {'mode': 'off'},
           'mode': active['mode'],
         };
-      case '/procs/profile':
+      case '/flowlens/profile':
         return {
           'yaml': 'mode: rule',
           'url': 'https://example.invalid',
           'auto': true,
         };
-      case '/procs/nodes':
+      case '/flowlens/nodes':
         return <String, dynamic>{};
-      case '/procs/rule-market':
+      case '/flowlens/rule-market':
         if (method == 'GET') {
           return <Json>[
             {
@@ -84,7 +84,7 @@ class _ConfigMock extends Gateway {
           'type': 'inline',
           'payload': ['+.example.test', 'example.invalid'],
         };
-      case '/procs/dns-test':
+      case '/flowlens/dns-test':
         return {
           'domain': (body as Json)['domain'],
           'elapsedMs': 3,
@@ -108,7 +108,7 @@ class _ConfigMock extends Gateway {
             },
           ],
         };
-      case '/procs/config':
+      case '/flowlens/config':
         if (method == 'GET') return active;
         final cmd = body as Json;
         final changes = Json.of(cmd['changes']);

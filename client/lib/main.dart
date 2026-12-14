@@ -9,6 +9,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'gateway.dart';
+import 'usb_bridge.dart';
 import 'capture_endpoint.dart';
 import 'capture_filter.dart';
 import 'mcp_config.dart';
@@ -137,7 +138,7 @@ const icons = [
 ];
 const views = ['连接', 'HTTP', 'WebSocket', '流式', '已标记'];
 const paths = [
-  '/procs/history',
+  '/flowlens/history',
   '/api/sessions',
   '/api/websocket-sessions',
   '/api/stream-sessions',
@@ -201,11 +202,8 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
   bool routeDialogOpen = false;
   final filter = TextEditingController();
   int view = 0, page = 0, requestTab = 0, generation = 0;
-  int? usb;
-  String? adbPath;
-  bool usingHdc = false;
-  int? hdcRemotePort;
-  String? serial;
+  UsbForward? usbForward;
+  final usbTools = <String, String>{};
   Json status = {}, detail = {}, nodes = {};
   List<Json> rows = [], routes = [], items = [], paused = [];
   Map<String, Json> routeByFlow = {};
@@ -387,7 +385,7 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
     refreshing = true;
     final g = api;
     try {
-      Json current = await g.read('/procs/status');
+      Json current = await g.read('/flowlens/status');
       if (!mounted || generation != key || g != api) return;
       if (!remote &&
           !widget.captureOnly &&
@@ -400,14 +398,14 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
         try {
           await applyNetworkScene(g, current['sceneTicket'] as String);
           if (!mounted || generation != key || g != api) return;
-          current = await g.read('/procs/status');
+          current = await g.read('/flowlens/status');
         } finally {
           applyingScene = false;
         }
       }
       if (!mounted || generation != key || g != api) return;
       final Json preferences = remote
-          ? await local!.read('/procs/status')
+          ? await local!.read('/flowlens/status')
           : current;
       if (!mounted || generation != key || g != api) return;
       context.findAncestorStateOfType<_FlowLensAppState>()?.sync(
@@ -433,14 +431,14 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
           ? await liveSummary.fetch(g)
           : null;
       final nextPolicy = page == 0
-          ? CaptureFilter.fromJson(await local!.read('/procs/filters'))
+          ? CaptureFilter.fromJson(await local!.read('/flowlens/filters'))
           : null;
       if (page == 0 &&
           !remote &&
           (view == 1 || view == 4) &&
           current['markRevision'] is int &&
           current['markRevision'] != workspace.markRevision) {
-        final Json snapshot = await g.read('/procs/session-marks');
+        final Json snapshot = await g.read('/flowlens/session-marks');
         if (!mounted || generation != key || g != api) return;
         if ((snapshot['revision'] as int) >= (workspace.markRevision ?? 0)) {
           setState(() => syncMarks(snapshot));
@@ -453,7 +451,7 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
       List<Json>? history, data, resources;
       Json? groups;
       if (page == 0 && (force || feed.reconcile)) {
-        history = await g.list('/procs/history');
+        history = await g.list('/flowlens/history');
         if (view == 0) {
           data = history;
         } else {
@@ -486,7 +484,7 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
               nodes.isEmpty ||
               libraryChanged ||
               current['smartRevision'] != status['smartRevision'])) {
-        groups = await g.read('/procs/nodes');
+        groups = await g.read('/flowlens/nodes');
       }
       if (page == 3 || page == 4 || page == 5) {
         resources = await g.list(
@@ -601,7 +599,7 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
         throw Exception('局域网权限未授予，请检查应用权限。');
       }
       if (mounted && !remote) {
-        await local!.post('/procs/lan', {'enabled': enabled});
+        await local!.post('/flowlens/lan', {'enabled': enabled});
       }
     });
   }

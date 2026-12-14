@@ -120,7 +120,7 @@ func (e *Engine) pair(on, lan bool, host string, invite bool) (any, error) {
 	tlsLn := tls.NewListener(ln, &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}})
 	sum := sha256.Sum256(der)
 	secret := token()
-	info := map[string]string{"base": "https://" + ln.Addr().String(), "token": secret, "sha256": hex.EncodeToString(sum[:])}
+	info := map[string]string{"api": "flowlens", "base": "https://" + ln.Addr().String(), "token": secret, "sha256": hex.EncodeToString(sum[:])}
 	var claimed atomic.Bool
 	var attempts atomic.Int32
 	pin := ""
@@ -139,7 +139,11 @@ func (e *Engine) pair(on, lan bool, host string, invite bool) (any, error) {
 			return
 		}
 		if !lan && r.URL.Path == "/usb" && r.Method == "POST" {
-			if attempts.Add(1) > 5 || !eq(r.Header.Get("X-Procs-Pin"), pin) || claimed.Swap(true) {
+			provided := r.Header.Get("X-FlowLens-Pin")
+			if provided == "" {
+				provided = r.Header.Get("X-Procs-Pin") // Desktop before 0.19.
+			}
+			if attempts.Add(1) > 5 || !eq(provided, pin) || claimed.Swap(true) {
 				http.Error(w, "denied", 403)
 				return
 			}

@@ -137,7 +137,7 @@ func TestAppUpdateLocalOnlyAndExplicit(t *testing.T) {
 		{false, "POST", "{\"action\":\"page\"}", 400},
 	} {
 		r := httptest.NewRecorder()
-		e.dispatch(r, httptest.NewRequest(item.method, "/procs/app-update", strings.NewReader(item.body)), item.remote)
+		e.dispatch(r, httptest.NewRequest(item.method, "/flowlens/app-update", strings.NewReader(item.body)), item.remote)
 		if r.Code != item.code {
 			t.Fatalf("unexpected response %d: %s", r.Code, r.Body.String())
 		}
@@ -163,7 +163,7 @@ func TestAndroidCleanupOnlyRemovesLocalDownloads(t *testing.T) {
 	}
 	const current = "FlowLens-1.0.1-android-arm64-test.apk"
 	const previous = "FlowLens-1.0.0-android-arm64.apk"
-	keep := []string{"other.apk", "FlowLens-1.0.0-windows-x64.zip", ".procs-001.apk", "config.json"}
+	keep := []string{"other.apk", "FlowLens-1.0.0-windows-x64.zip", ".flowlens-001.apk", "config.json"}
 	for _, name := range append(keep, current, previous) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("123"), 0600); err != nil {
 			t.Fatal(err)
@@ -180,7 +180,7 @@ func TestAndroidCleanupOnlyRemovesLocalDownloads(t *testing.T) {
 	state := &e.appUpdates.status
 	*state = appUpdateStatus{Current: "1.0.0", Target: "android-arm64", Stage: "ready", Name: current, Received: 3, SHA256: strings.Repeat("ab", 32)}
 	get := httptest.NewRecorder()
-	e.appUpdate(get, httptest.NewRequest("GET", "/procs/app-update", nil))
+	e.appUpdate(get, httptest.NewRequest("GET", "/flowlens/app-update", nil))
 	if !strings.Contains(get.Body.String(), `"apkCount":2`) || !strings.Contains(get.Body.String(), `"apkBytes":6`) ||
 		strings.Contains(get.Body.String(), previous) {
 		t.Fatal(get.Body.String())

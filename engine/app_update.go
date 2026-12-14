@@ -299,7 +299,7 @@ func verifyUpdateFile(path string, s appUpdateStatus) (bool, error) {
 				if name == prefix+"FlowLens.exe" {
 					app = true
 				}
-				if name == prefix+"procs-core.exe" {
+				if name == prefix+"flowlens-core.exe" {
 					core = true
 				}
 			}
@@ -320,7 +320,7 @@ func storeUpdate(ctx context.Context, home string, s appUpdateStatus, read appRe
 		return false, err
 	}
 	saveErr := errors.New("无法保存更新，请检查目录权限及剩余空间")
-	f, err := os.CreateTemp(dir, ".procs-*"+filepath.Ext(s.Name))
+	f, err := os.CreateTemp(dir, ".flowlens-*"+filepath.Ext(s.Name))
 	if err != nil {
 		return false, saveErr
 	}

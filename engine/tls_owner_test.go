@@ -22,12 +22,12 @@ import (
 func TestTLSOwner(t *testing.T) {
 	for _, name := range []string{"", "UID 10000", "bad\x00name.test", "app.test/other", "app..test", "app." + strings.Repeat("a", 252)} {
 		s := source{androidTun: true, md: &C.Metadata{Process: name}}
-		if owner, scoped := s.ProcsTLSOwner(); !scoped || owner != "" {
+		if owner, scoped := s.FlowLensTLSOwner(); !scoped || owner != "" {
 			t.Fatalf("invalid app identity %q", name)
 		}
 	}
 	s := source{md: &C.Metadata{Process: "browser.exe"}}
-	if owner, scoped := s.ProcsTLSOwner(); scoped || owner != "" {
+	if owner, scoped := s.FlowLensTLSOwner(); scoped || owner != "" {
 		t.Fatal("desktop client acquired an Android identity")
 	}
 }

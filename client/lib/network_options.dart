@@ -55,8 +55,8 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
     try {
       final g = widget.gateway;
       final Json data = settings == null
-          ? await g.read('/procs/network')
-          : await g.post('/procs/network', settings);
+          ? await g.read('/flowlens/network')
+          : await g.post('/flowlens/network', settings);
       if (!mounted) return;
       defaults = data['defaults'];
       android = data['android'] as bool? ?? Gateway.mobileHost;
@@ -112,8 +112,8 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
     try {
       final g = widget.gateway;
       final Json reply = action == null
-          ? await g.read('/procs/geo')
-          : await g.post('/procs/geo', {'action': action, 'enabled': ?enabled});
+          ? await g.read('/flowlens/geo')
+          : await g.post('/flowlens/geo', {'action': action, 'enabled': ?enabled});
       if (!mounted) return;
       geo = reply['config'];
       checking = reply['busy'] == true;

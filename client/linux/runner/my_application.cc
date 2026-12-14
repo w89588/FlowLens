@@ -43,6 +43,8 @@ static void handle_method(FlMethodChannel*, FlMethodCall* call, gpointer data) {
   } else {
     const bool save = strcmp(method, "saveDownload") == 0;
     const char* patterns = nullptr;
+    if (strcmp(method, "openAdb") == 0) patterns = "adb";
+    if (strcmp(method, "openHdc") == 0) patterns = "hdc";
     if (strcmp(method, "openProfile") == 0) patterns = "*.yml;*.yaml;*.json";
     if (strcmp(method, "openPem") == 0) patterns = "*.pem;*.crt;*.key";
     if (strcmp(method, "openNodeQr") == 0) patterns = "*.png;*.jpeg;*.jpg";
@@ -137,7 +139,7 @@ static void my_application_activate(GApplication* application) {
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   g_autoptr(FlMethodChannel) channel = fl_method_channel_new(
       fl_engine_get_binary_messenger(fl_view_get_engine(view)),
-      "dev.procs/core", FL_METHOD_CODEC(codec));
+      "dev.flowlens/core", FL_METHOD_CODEC(codec));
   fl_method_channel_set_method_call_handler(channel, handle_method, window, nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));

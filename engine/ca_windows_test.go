@@ -24,7 +24,7 @@ func testPublicCA(t *testing.T) *x509.Certificate {
 
 func TestCALocalOnly(t *testing.T) {
 	e := &Engine{addr: "127.0.0.1:56812", token: "local-only"}
-	for path, method := range map[string]string{"/procs/ca": "GET", "/procs/ca/install": "POST"} {
+	for path, method := range map[string]string{"/flowlens/ca": "GET", "/flowlens/ca/install": "POST"} {
 		req := httptest.NewRequest(method, "http://"+e.addr+path, nil)
 		reply := httptest.NewRecorder()
 		e.serve(reply, req)

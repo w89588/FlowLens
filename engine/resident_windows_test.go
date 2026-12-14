@@ -75,7 +75,7 @@ func TestIndependentEntryAPI(t *testing.T) {
 	e.platform.tun = tun
 	post := func(name string, enabled bool, code int) {
 		t.Helper()
-		localDashboardCall(t, e, "/procs/"+name, "POST", fmt.Sprintf(`{"enabled":%t}`, enabled), false, code)
+		localDashboardCall(t, e, "/flowlens/"+name, "POST", fmt.Sprintf(`{"enabled":%t}`, enabled), false, code)
 	}
 	store.fail = "ProxyEnable"
 	post("system", true, 400)
@@ -163,7 +163,7 @@ func TestDualEntryStopReleasesTunDuringProxyRecovery(t *testing.T) {
 	e.platform.tun = &sing_tun.Listener{}
 	e.resident.prefs = e.networkPrefs(residentPrefs{Remember: true})
 	store.fail = "ProxyServer"
-	if err := e.trackResident("/procs/stop", e.stopNetwork()); err == nil || e.tunActive() ||
+	if err := e.trackResident("/flowlens/stop", e.stopNetwork()); err == nil || e.tunActive() ||
 		e.listener == nil || !e.resident.recovery || !e.resident.stopPending || e.resident.prefs.Running {
 		t.Fatal("failed cleanup left TUN running or lost recovery state", err)
 	}
@@ -258,7 +258,7 @@ func TestResidentOptInAndThirdPartyChange(t *testing.T) {
 	call := func(json string, want int) {
 		t.Helper()
 		w := httptest.NewRecorder()
-		e.residentAPI(w, httptest.NewRequest("POST", "/procs/resident", strings.NewReader(json)))
+		e.residentAPI(w, httptest.NewRequest("POST", "/flowlens/resident", strings.NewReader(json)))
 		if w.Code != want {
 			t.Fatalf("got %d want %d: %s", w.Code, want, w.Body.String())
 		}
@@ -299,10 +299,10 @@ func TestResidentOptInAndThirdPartyChange(t *testing.T) {
 func TestResidentPortError(t *testing.T) {
 	e, _, _ := fakeWindowsEngine(t)
 	err := fmt.Errorf("TCP 端口 %d 无法监听", 17891)
-	if e.trackResident("/procs/start", err) != err || !e.resident.portConflict {
+	if e.trackResident("/flowlens/start", err) != err || !e.resident.portConflict {
 		t.Fatal("port issue not reported")
 	}
-	if e.trackResident("/procs/port", nil) != nil || e.resident.portConflict {
+	if e.trackResident("/flowlens/port", nil) != nil || e.resident.portConflict {
 		t.Fatal("resolved issue still displayed")
 	}
 }

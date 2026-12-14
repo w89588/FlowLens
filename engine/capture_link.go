@@ -9,9 +9,9 @@ type captureLink struct {
 	entry   Route
 }
 
-// ProcsFlow runs on Sniffy's original RemoteAddr before the first session
+// FlowLensFlow runs on Sniffy's original RemoteAddr before the first session
 // snapshot. Each HTTP/2 stream or keep-alive request gets its own callback.
-func (s source) ProcsFlow(id string) (string, func()) {
+func (s source) FlowLensFlow(id string) (string, func()) {
 	link := s.link
 	if id == "" || s.id == 0 || link == nil || link.history == nil || !link.entry.Capture || link.entry.ID != s.id {
 		return "", nil

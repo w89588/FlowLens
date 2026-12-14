@@ -99,7 +99,7 @@ class _RequestCollectionState extends State<_RequestCollection> {
 
   Future<Json> local(Json body) async {
     if (!active) throw StateError('本机调试窗口已变更');
-    final Json result = await widget.gateway.post('/procs/workspace', body);
+    final Json result = await widget.gateway.post('/flowlens/workspace', body);
     return result;
   }
 

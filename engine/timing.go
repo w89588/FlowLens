@@ -124,7 +124,7 @@ func lookupTrace(ctx context.Context, host string) context.Context {
 	if c == nil || host == "" {
 		return ctx
 	}
-	return dialer.WithProcsLookup(ctx, func(name string, ips []netip.Addr, d time.Duration, err error) {
+	return dialer.WithFlowLensLookup(ctx, func(name string, ips []netip.Addr, d time.Duration, err error) {
 		// Don't mistake a proxy server's IP or resolver bootstrap traffic for the destination.
 		if !strings.EqualFold(host, name) {
 			return

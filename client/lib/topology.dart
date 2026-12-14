@@ -60,7 +60,7 @@ class _TopologyPageState extends State<TopologyPage>
     try {
       final revision = live?.data['revision'];
       final Json data = await widget.gateway.read(
-        '/procs/topology${revision == null ? '' : '?graph=$revision'}',
+        '/flowlens/topology${revision == null ? '' : '?graph=$revision'}',
       );
       if (!mounted ||
           widget.gateway.remote ||

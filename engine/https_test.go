@@ -58,7 +58,7 @@ func TestHTTPSPreferences(t *testing.T) {
 
 func testHTTPSControls(t *testing.T, e *Engine, api apiFunc, proxy *url.URL) {
 	defer func() { e.applyCapture(Capture{Mode: "off"}, defaultHTTPS()); e.app.Engine.ClearBypass() }()
-	for _, path := range []string{"/procs/ca", "/procs/ca/install", "/procs/https", "/procs/https/diagnostics", "/api/server-certs", "/api/tun/decrypt-bypass", "/api/tun/decrypt-bypass/localhost:443"} {
+	for _, path := range []string{"/flowlens/ca", "/flowlens/ca/install", "/flowlens/https", "/flowlens/https/diagnostics", "/api/server-certs", "/api/tun/decrypt-bypass", "/api/tun/decrypt-bypass/localhost:443"} {
 		api("GET", path, "", 401)
 		for _, method := range []string{"GET", "POST", "DELETE"} {
 			rec := httptest.NewRecorder()
@@ -69,18 +69,18 @@ func testHTTPSControls(t *testing.T, e *Engine, api apiFunc, proxy *url.URL) {
 		}
 	}
 	rec := httptest.NewRecorder()
-	e.dispatch(rec, httptest.NewRequest("GET", "/procs/status", nil), true)
+	e.dispatch(rec, httptest.NewRequest("GET", "/flowlens/status", nil), true)
 	if strings.Contains(rec.Body.String(), `"https":`) {
 		t.Error("paired settings leaked")
 	}
 	api("GET", "/api/tun", "", 403)
 	api("POST", "/api/certificate/export", "{}", 403)
-	api("POST", "/procs/ca/install", `{"sha256":"wrong"}`, 400)
-	report := api("GET", "/procs/ca", "", 200)
+	api("POST", "/flowlens/ca/install", `{"sha256":"wrong"}`, 400)
+	report := api("GET", "/flowlens/ca", "", 200)
 	if !strings.Contains(report, `"sha256"`) || !strings.Contains(report, `"valid":true`) || strings.Contains(report, "PRIVATE KEY") {
 		t.Fatal("bad CA response")
 	}
-	const settings = "/procs/https"
+	const settings = "/flowlens/https"
 	api("POST", settings, `{"mode":"allow","enabled":false}`, 200)
 	before := api("GET", settings, "", 200)
 	for _, invalid := range []string{`{"enabled":true}`, `{"enabled":true,"mode":"allow"}`, `{"enabled":true,"mode":"deny","deny":[]}`, `{"enabled":true,"mode":"allow","allow":["*"]}`, `{"enabled":true,"mode":"all","denny":["a"]}`, `{"enabled":true,"mode":"all"}{}`} {
@@ -127,7 +127,7 @@ func testHTTPSControls(t *testing.T, e *Engine, api apiFunc, proxy *url.URL) {
 		}
 		return r.TLS.PeerCertificates[0], nil
 	}
-	const capture = "/procs/capture"
+	const capture = "/flowlens/capture"
 	const all = `{"mode":"all","enabled":true}`
 	const start = `{"capture":{"mode":"all"}}`
 	api("POST", capture, start, 200)
@@ -142,7 +142,7 @@ func testHTTPSControls(t *testing.T, e *Engine, api apiFunc, proxy *url.URL) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api("POST", settings, tc.policy, 200)
-			api("POST", "/procs/clear", "{}", 200)
+			api("POST", "/flowlens/clear", "{}", 200)
 			leaf, err := request(roots, tc.sni)
 			if err != nil {
 				t.Fatal(err)
@@ -154,7 +154,7 @@ func testHTTPSControls(t *testing.T, e *Engine, api apiFunc, proxy *url.URL) {
 			if strings.Contains(api("GET", "/api/sessions", "", 200), "/probe") != decrypted {
 				t.Fatal("unexpected HTTP capture")
 			}
-			result := api("GET", "/procs/https/diagnostics", "", 200)
+			result := api("GET", "/flowlens/https/diagnostics", "", 200)
 			if !strings.Contains(result, `"code":"`+tc.code+`"`) || strings.Contains(result, "/probe") {
 				t.Fatalf("wrong diagnostic %s", result)
 			}
@@ -173,7 +173,7 @@ func testHTTPSControls(t *testing.T, e *Engine, api apiFunc, proxy *url.URL) {
 	_, port, _ := net.SplitHostPort(server.Listener.Addr().String())
 	host := "localhost:" + port
 	for _, target := range []string{bypass + "/" + url.PathEscape(host), bypass} {
-		api("POST", "/procs/clear", "{}", 200)
+		api("POST", "/flowlens/clear", "{}", 200)
 		var badCA x509.UnknownAuthorityError
 		if _, err := request(upstream, "localhost"); !errors.As(err, &badCA) {
 			t.Fatalf("expected client rejection, got %v", err)
@@ -181,13 +181,13 @@ func testHTTPSControls(t *testing.T, e *Engine, api apiFunc, proxy *url.URL) {
 		for deadline := time.Now().Add(2 * time.Second); len(e.app.Engine.BypassHosts()) == 0 && time.Now().Before(deadline); {
 			time.Sleep(10 * time.Millisecond)
 		}
-		if !strings.Contains(api("GET", bypass, "", 200), host) || !strings.Contains(api("GET", "/procs/https/diagnostics", "", 200), "client_rejected") {
+		if !strings.Contains(api("GET", bypass, "", 200), host) || !strings.Contains(api("GET", "/flowlens/https/diagnostics", "", 200), "client_rejected") {
 			t.Fatal("no rejection or bypass recorded")
 		}
 		if leaf, err := request(roots, "localhost"); err != nil || !bytes.Equal(leaf.Raw, cert.Certificate[0]) {
 			t.Fatal("expected tunnel")
 		}
-		if !strings.Contains(api("GET", "/procs/https/diagnostics", "", 200), `"code":"bypass"`) {
+		if !strings.Contains(api("GET", "/flowlens/https/diagnostics", "", 200), `"code":"bypass"`) {
 			t.Fatal("no bypass diagnostic")
 		}
 		api("DELETE", target, "", 200)
@@ -222,7 +222,7 @@ func testHTTPSControls(t *testing.T, e *Engine, api apiFunc, proxy *url.URL) {
 	if _, err = os.Stat(filepath.Join(e.home, "certificates", "servercerts.json")); !os.IsNotExist(err) {
 		t.Fatal("persisted site key")
 	}
-	api("POST", "/procs/clear", "{}", 200)
+	api("POST", "/flowlens/clear", "{}", 200)
 	if leaf, err := request(upstream, "localhost"); err != nil || !bytes.Equal(leaf.Raw, cert.Certificate[0]) || !strings.Contains(api("GET", "/api/sessions", "", 200), "/probe") {
 		t.Fatal("custom site identity was not used")
 	}

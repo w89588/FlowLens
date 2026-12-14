@@ -45,16 +45,16 @@ func localDashboardCall(t *testing.T, e *Engine, path, method, body string, remo
 
 func TestDashboardLocalPreferences(t *testing.T) {
 	e := &Engine{home: t.TempDir(), library: newLibrary()}
-	for _, path := range []string{"/procs/dashboard", "/procs/theme", "/procs/lan"} {
+	for _, path := range []string{"/flowlens/dashboard", "/flowlens/theme", "/flowlens/lan"} {
 		for _, method := range []string{"GET", "POST"} {
 			localDashboardCall(t, e, path, method, `{"enabled":true}`, true, 403)
 		}
 	}
-	localDashboardCall(t, e, "/procs/lan", "GET", "", false, 405)
-	localDashboardCall(t, e, "/procs/theme", "GET", "", false, 405)
-	localDashboardCall(t, e, "/procs/dashboard", "POST", "", false, 405)
+	localDashboardCall(t, e, "/flowlens/lan", "GET", "", false, 405)
+	localDashboardCall(t, e, "/flowlens/theme", "GET", "", false, 405)
+	localDashboardCall(t, e, "/flowlens/dashboard", "POST", "", false, 405)
 	status := func(remote bool) map[string]any {
-		return localDashboardCall(t, e, "/procs/status", "GET", "", remote, 200)
+		return localDashboardCall(t, e, "/flowlens/status", "GET", "", remote, 200)
 	}
 	if s := status(false); s["theme"] != "system" || s["lan"] != false || s["preferredLan"] != false {
 		t.Fatal("unsafe preference defaults")
@@ -63,20 +63,20 @@ func TestDashboardLocalPreferences(t *testing.T) {
 		t.Fatal("invalid missing file defaults")
 	}
 	for _, mode := range []string{"dark", "light", "system", "dark"} {
-		if v := localDashboardCall(t, e, "/procs/theme", "POST", `{"mode":"`+mode+`"}`, false, 200); v["theme"] != mode || readTheme(e.home) != mode || status(false)["theme"] != mode {
+		if v := localDashboardCall(t, e, "/flowlens/theme", "POST", `{"mode":"`+mode+`"}`, false, 200); v["theme"] != mode || readTheme(e.home) != mode || status(false)["theme"] != mode {
 			t.Fatal("theme not shared or saved")
 		}
 	}
 	for _, invalid := range []string{"{}", `{"mode":"blue"}`, `{"mode":"dark","token":"do-not-show"}`, `{"mode":"dark"}{}`} {
-		localDashboardCall(t, e, "/procs/theme", "POST", invalid, false, 400)
+		localDashboardCall(t, e, "/flowlens/theme", "POST", invalid, false, 400)
 	}
 	for _, invalid := range []string{"{}", `{"enabled":null}`, `{"enabled":"true"}`, `{"enabled":true,"extra":1}`, `{"enabled":true} []`} {
-		localDashboardCall(t, e, "/procs/lan", "POST", invalid, false, 400)
+		localDashboardCall(t, e, "/flowlens/lan", "POST", invalid, false, 400)
 	}
 	if e.listener != nil || readLAN(e.home) || readTheme(e.home) != "dark" {
 		t.Fatal("invalid request changed preferences")
 	}
-	v := localDashboardCall(t, e, "/procs/lan", "POST", `{"enabled":true}`, false, 200)
+	v := localDashboardCall(t, e, "/flowlens/lan", "POST", `{"enabled":true}`, false, 200)
 	if v["lan"] != false || v["preferredLan"] != true || !readLAN(e.home) || e.listener != nil {
 		t.Fatal("changing preferences while stopped opened listener")
 	}

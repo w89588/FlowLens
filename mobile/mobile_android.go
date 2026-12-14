@@ -4,7 +4,7 @@ package mobile
 
 import (
 	"errors"
-	"github.com/mintfog/sniffy/procs/engine"
+	"github.com/mintfog/sniffy/flowlens/engine"
 	"sync"
 	"syscall"
 )

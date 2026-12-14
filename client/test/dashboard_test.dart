@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:flutter/services.dart' show SystemChrome, SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class DashboardEngine extends Gateway {
   DashboardEngine() : super(Uri.parse('http://127.0.0.1:1'), 'test');
@@ -23,21 +23,21 @@ class DashboardEngine extends Gateway {
       calls.add(path);
       final args = body as Map;
       switch (path) {
-        case '/procs/theme':
+        case '/flowlens/theme':
           theme = args['mode'];
           break;
-        case '/procs/lan':
+        case '/flowlens/lan':
           if (fail) throw Exception('原监听范围已恢复');
           lan = args['enabled'];
           break;
-        case '/procs/mode':
+        case '/flowlens/mode':
           mode = args['mode'];
           break;
-        case '/procs/system':
+        case '/flowlens/system':
           if (fail) throw Exception('系统代理写入失败');
           system = args['enabled'];
           break;
-        case '/procs/tun':
+        case '/flowlens/tun':
           tun = args['enabled'];
           break;
         default:
@@ -45,7 +45,7 @@ class DashboardEngine extends Gateway {
       }
       return <String, dynamic>{};
     }
-    if (path == '/procs/status') {
+    if (path == '/flowlens/status') {
       return <String, dynamic>{
         'mode': mode,
         'port': port,
@@ -56,12 +56,12 @@ class DashboardEngine extends Gateway {
         'tun': tun,
         'system': system,
         'theme': theme,
-        'version': '0.18.2',
+        'version': '0.19.0',
         'upload': 238843212,
         'download': 42,
       };
     }
-    if (path == '/procs/dashboard') {
+    if (path == '/flowlens/dashboard') {
       reads++;
       if (stale) throw Exception('模拟仪表盘暂时不可用');
       return <String, dynamic>{
@@ -153,12 +153,12 @@ void main() {
     await tap(t, toggle('tun'));
     check(false, false);
     expect(g.calls, [
-      '/procs/system',
-      '/procs/system',
-      '/procs/tun',
-      '/procs/tun',
-      '/procs/system',
-      '/procs/tun',
+      '/flowlens/system',
+      '/flowlens/system',
+      '/flowlens/tun',
+      '/flowlens/tun',
+      '/flowlens/system',
+      '/flowlens/tun',
     ]);
     await t.pumpWidget(const SizedBox());
   }, skip: !Platform.isWindows);
@@ -228,7 +228,7 @@ void main() {
       expect(t.takeException(), isNull);
       await tap(t, find.text('全局'));
       expect(g.mode, 'global');
-      expect(g.calls, ['/procs/mode']);
+      expect(g.calls, ['/flowlens/mode']);
       await t.pumpWidget(const SizedBox());
     });
   }
@@ -264,7 +264,7 @@ void main() {
       await tap(t, find.byTooltip('外观 · 浅色'));
       await tap(t, find.text('跟随系统'));
       expect(brightness(), Brightness.dark);
-      expect(g.calls, ['/procs/theme', '/procs/theme']);
+      expect(g.calls, ['/flowlens/theme', '/flowlens/theme']);
       await t.pumpWidget(const SizedBox());
     },
   );
@@ -289,7 +289,7 @@ void main() {
       await tap(t, toggle);
       expect(t.widget<Switch>(toggle).value, false);
       expect(g.tun, true);
-      expect(g.calls, List.filled(3, '/procs/lan'));
+      expect(g.calls, List.filled(3, '/flowlens/lan'));
       await tap(t, find.text('设置'));
       final reads = g.reads;
       await t.pump(const Duration(seconds: 4));

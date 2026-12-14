@@ -231,7 +231,7 @@ extension _Appearance on _Desk {
         choice == appearance) {
       return;
     }
-    await command('/procs/theme', {'mode': choice});
+    await command('/flowlens/theme', {'mode': choice});
   }
 
   Widget themeMenu() => PopupMenuButton<String>(

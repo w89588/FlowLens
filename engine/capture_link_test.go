@@ -27,18 +27,18 @@ func TestCapturedFlowLink(t *testing.T) {
 	h.add(entry)
 	src := source{id: entry.ID, link: &captureLink{history: &h, entry: entry}}
 	for _, invalid := range []source{{}, {id: 2, link: src.link}, {id: 1, link: &captureLink{history: &h, entry: Route{ID: 1, Process: "hidden"}}}} {
-		if name, done := invalid.ProcsFlow("other"); name != "" || done != nil {
+		if name, done := invalid.FlowLensFlow("other"); name != "" || done != nil {
 			t.Fatal("unmatched or excluded source acquired a link")
 		}
 	}
-	if name, done := src.ProcsFlow(""); name != "" || done != nil {
+	if name, done := src.FlowLensFlow(""); name != "" || done != nil {
 		t.Fatal("empty flow acquired a link")
 	}
 
 	// Two HTTP/2 streams finish out of order. A newer client can already
 	// have the same endpoint pair, but must never supply the process name.
-	name, first := src.ProcsFlow("first")
-	_, second := src.ProcsFlow("second")
+	name, first := src.FlowLensFlow("first")
+	_, second := src.FlowLensFlow("second")
 	reused := entry
 	reused.ID, reused.Process = 2, "dev.second"
 	h.add(reused)
@@ -56,7 +56,7 @@ func TestCapturedFlowLink(t *testing.T) {
 		rows[0].Process != name || len(rows[0].Chain) != 0 || rows[1].Flow != "second" || len(rows[1].Chain) != 2 {
 		t.Fatalf("unexpected flow links: %+v", rows)
 	}
-	_, late := src.ProcsFlow("late")
+	_, late := src.FlowLensFlow("late")
 	h.clear()
 	h.add(reused)
 	late()

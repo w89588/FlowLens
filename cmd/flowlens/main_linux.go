@@ -8,10 +8,9 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 
-	"github.com/mintfog/sniffy/procs/engine"
+	"github.com/mintfog/sniffy/flowlens/engine"
 	"golang.org/x/sys/unix"
 )
 
@@ -29,7 +28,10 @@ func run() error {
 	}
 	// Keep one owner for the configuration and session databases, even with
 	// multiple graphical sessions. The kernel releases the lock on process exit.
-	dir := filepath.Join(home, "Procs")
+	dir, err := engine.ConfigDirectory(home)
+	if err != nil {
+		return err
+	}
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -52,7 +54,7 @@ func run() error {
 		return err
 	}
 	defer core.Close()
-	if _, err = fmt.Println("PROCS " + core.Endpoint()); err != nil {
+	if _, err = fmt.Println("FLOWLENS " + core.Endpoint()); err != nil {
 		return err
 	}
 	closed := make(chan struct{})

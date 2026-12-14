@@ -26,7 +26,7 @@ type mcpResult struct {
 }
 
 func testMCPPermissions(t *testing.T, e *Engine, api apiFunc, active map[string]any) {
-	const path = "/procs/mcp/permissions"
+	const path = "/flowlens/mcp/permissions"
 	key := active["token"].(string)
 	revision := active["revision"].(string)
 	raw := func(x any) string {
@@ -176,10 +176,10 @@ func testMCPPermissions(t *testing.T, e *Engine, api apiFunc, active map[string]
 	call("manage_archive", `{"action":"enable","enabled":false}`, true)
 	ids := `["` + fixture.ID + `"]`
 	call("mark_sessions", `{"ids":`+ids+`,"starred":true,"color":"blue"}`, true)
-	if marks := api("GET", "/procs/session-marks", "", 200); !strings.Contains(marks, "blue") || !strings.Contains(marks, fixture.ID) {
+	if marks := api("GET", "/flowlens/session-marks", "", 200); !strings.Contains(marks, "blue") || !strings.Contains(marks, fixture.ID) {
 		t.Fatal("workbench can't see MCP marks")
 	}
-	api("POST", "/procs/session-marks", `{"ids":`+ids+`,"color":"green"}`, 200)
+	api("POST", "/flowlens/session-marks", `{"ids":`+ids+`,"color":"green"}`, 200)
 	if marks := call("mark_sessions", "{}", true); !strings.Contains(marks, "green") || !strings.Contains(marks, "true") {
 		t.Fatal("marks not shared")
 	}

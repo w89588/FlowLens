@@ -186,7 +186,7 @@ func TestSceneIdentityAndLocalAPI(t *testing.T) {
 	}
 	e, _, _ := sceneFixture(t)
 	for _, verb := range []string{"GET", "POST"} {
-		r := httptest.NewRequest(verb, "/procs/network-health?scenes=1", nil)
+		r := httptest.NewRequest(verb, "/flowlens/network-health?scenes=1", nil)
 		w := httptest.NewRecorder()
 		e.dispatch(w, r, true)
 		if w.Code != 403 {

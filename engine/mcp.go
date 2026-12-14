@@ -60,8 +60,8 @@ type mcpSession struct {
 }
 
 func init() {
-	reportActions["/procs/mcp"] = "调整工具访问"
-	reportActions["/procs/mcp/permissions"] = "调整 MCP 权限"
+	reportActions["/flowlens/mcp"] = "调整工具访问"
+	reportActions["/flowlens/mcp/permissions"] = "调整 MCP 权限"
 }
 
 func (e *Engine) closeMCP() { e.replaceMCP(nil) }
@@ -90,11 +90,11 @@ func (e *Engine) serveMCP(w http.ResponseWriter, r *http.Request) bool {
 
 // Called after local authorization and the paired-device permission check.
 func (e *Engine) manageMCP(w http.ResponseWriter, r *http.Request) bool {
-	if r.URL.Path == "/procs/mcp/permissions" && r.Method == http.MethodPost {
+	if r.URL.Path == "/flowlens/mcp/permissions" && r.Method == http.MethodPost {
 		e.updateMCPPermissions(w, r)
 		return true
 	}
-	if r.URL.Path != "/procs/mcp" {
+	if r.URL.Path != "/flowlens/mcp" {
 		return false
 	}
 	var cmd struct{ Enabled bool }
@@ -230,7 +230,7 @@ func (e *Engine) updateMCPPermissions(w http.ResponseWriter, r *http.Request) {
 	}
 	if !slices.Equal(ordered, s.permissions) {
 		e.replaceMCP(e.newMCP(s.key, ordered))
-		e.logAction("/procs/mcp/permissions", nil)
+		e.logAction("/flowlens/mcp/permissions", nil)
 	}
 	send(w, e.mcpConnection(), nil)
 }

@@ -18,8 +18,8 @@ import (
 // Inno stages these two inert-to-the-running-service files first. It never
 // executes an old binary to repair a damaged installation. Only the fixed,
 // protected maintenance copy can enter this installer-only code path.
-const maintenanceBinary = "procs-maintenance.exe"
-const corePayload = "procs-core.install"
+const maintenanceBinary = "flowlens-maintenance.exe"
+const corePayload = "flowlens-core.install"
 
 func InstallerAction(action string) bool {
 	return action == "deploy-on" || action == "deploy-off" || action == "remove-service"
@@ -104,7 +104,7 @@ func stageBinary(dir, source, dest, digest string, check pathCheck) (fileSwap, e
 		return swap, err
 	}
 	defer in.Close()
-	out, err := os.CreateTemp(dir, ".procs-new-")
+	out, err := os.CreateTemp(dir, ".flowlens-new-")
 	if err != nil {
 		return swap, err
 	}
@@ -186,10 +186,22 @@ func (c *installChange) undo() error {
 	return errors.Join(err, c.service.restore(), c.core.restore())
 }
 
+func legacyExecutable(config mgr.Config, dir string) string {
+	for _, folder := range []string{"Procs Runtime", "Procs"} {
+		path := filepath.Join(filepath.Dir(dir), folder, legacyServiceBinary)
+		if validRegistration(config, path) {
+			return path
+		}
+	}
+	return ""
+}
+
 type installerPlan struct {
 	action, dir string
 	existing    registeredService
 	create      func() error
+	// Non-nil only for the old SCM name, never for an arbitrary registration.
+	replacement func(owner string) (registeredService, error)
 	verifyOld   func(string) bool
 	apply, undo func() error
 }
@@ -209,11 +221,13 @@ func (p installerPlan) run() (err error) {
 			return err
 		}
 		oldExe = target
-		if !validRegistration(old, oldExe) {
-			oldExe = filepath.Join(filepath.Dir(p.dir), "Procs", serviceBinary)
-			if p.action == "remove-service" || !validRegistration(old, oldExe) {
+		if p.replacement != nil {
+			oldExe = legacyExecutable(old, p.dir)
+			if oldExe == "" || p.action == "remove-service" {
 				return errIdentity
 			}
+		} else if !validRegistration(old, oldExe) {
+			return errIdentity
 		}
 		state, err := prior.Query()
 		if err != nil {
@@ -273,6 +287,35 @@ func (p installerPlan) run() (err error) {
 	// approved the installer. Only explicit application repair rebinds the SID.
 	next := old
 	owner := old.BinaryPathName[strings.LastIndexByte(old.BinaryPathName, ' ')+1:]
+	if p.replacement != nil {
+		// SCM service names are immutable. Release the display name first,
+		// but keep the stopped registration until its replacement is running.
+		next.DisplayName = "FlowLens TUN (previous)"
+		configChanged = true
+		if err = prior.UpdateConfig(next); err != nil {
+			return err
+		}
+		fresh, createErr := p.replacement(owner)
+		if createErr != nil {
+			return createErr
+		}
+		// Release the SCM handle before rolling back the old display name.
+		if handle, ok := fresh.(io.Closer); ok {
+			defer handle.Close()
+		}
+		if err = startService(fresh); err == nil {
+			err = prior.Delete()
+		}
+		if err != nil {
+			if stopErr := stopService(fresh); stopErr != nil {
+				return errors.Join(errRollback, err, stopErr)
+			}
+			if deleteErr := fresh.Delete(); deleteErr != nil {
+				return errors.Join(errRollback, err, deleteErr)
+			}
+		}
+		return err
+	}
 	next.BinaryPathName = syscall.EscapeArg(target) + " serve " + owner
 	defaults := serviceConfiguration()
 	next.DisplayName, next.Description = defaults.DisplayName, defaults.Description
@@ -351,14 +394,37 @@ func Maintain(action string) error {
 	} else if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return err
 	}
+	previous := c.before
+	oldService, err := m.OpenService(legacyServiceName)
+	if err == nil {
+		defer oldService.Close()
+		if plan.existing != nil || action == "remove-service" {
+			return errIdentity
+		}
+		oldKey, openErr := openNamedInstallRecord(legacyInstallationKey, 0)
+		if openErr != nil {
+			return openErr
+		}
+		defer oldKey.Close()
+		previous, err = readInstallRecord(oldKey, false)
+		if err != nil || !validDigest(previous.service) {
+			return errInstall
+		}
+		plan.existing = oldService
+		plan.replacement = func(owner string) (registeredService, error) {
+			return m.CreateService(Name, filepath.Join(dir, serviceBinary), serviceConfiguration(), "serve", owner)
+		}
+	} else if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return err
+	}
 	plan.verifyOld = func(exe string) bool {
-		if checkPath(filepath.Dir(exe), true, "") != nil || checkPath(exe, false, c.before.service) != nil {
+		if checkPath(filepath.Dir(exe), true, "") != nil || checkPath(exe, false, previous.service) != nil {
 			return false
 		}
 		if strings.EqualFold(filepath.Dir(exe), dir) {
 			return checkRuntimeIntegrity(dir) == nil
 		}
-		return checkPath(filepath.Join(filepath.Dir(exe), clientBinary), false, "") == nil
+		return checkPath(filepath.Join(filepath.Dir(exe), legacyClientBinary), false, previous.core) == nil
 	}
 	plan.create = func() error {
 		owner, err := tokenOwner(windows.GetCurrentProcessToken())

@@ -4,8 +4,8 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class Stub extends Gateway {
   Stub() : super(Uri.parse('http://127.0.0.1:1'), 'test');
@@ -24,14 +24,14 @@ class Stub extends Gateway {
     Object? body,
   }) async {
     switch (Uri.parse(path).path) {
-      case '/procs/status':
+      case '/flowlens/status':
         return {
           if (markRevision != null) 'markRevision': markRevision,
           'port': 17891,
           'mode': 'Rule',
           'capture': {'mode': 'scope'},
         };
-      case '/procs/session-marks':
+      case '/flowlens/session-marks':
         if (method == 'POST') {
           final input = body as Json;
           expect(input['ids'], ['abcd']);
@@ -44,9 +44,9 @@ class Stub extends Gateway {
             'abcd': {'starred': starred, 'color': 'blue'},
           },
         };
-      case '/procs/filters':
+      case '/flowlens/filters':
         return <String, dynamic>{};
-      case '/procs/history':
+      case '/flowlens/history':
         return <Json>[
           {
             'id': 1,
@@ -57,7 +57,7 @@ class Stub extends Gateway {
             'rule': 'MATCH',
           },
         ];
-      case '/procs/nodes':
+      case '/flowlens/nodes':
         return {
           'SELECT': {
             'now': 'DIRECT',
@@ -87,29 +87,29 @@ class _NavigationStub extends Stub {
     Object? body,
   }) async {
     switch (Uri.parse(path).path) {
-      case '/procs/sidebar':
+      case '/flowlens/sidebar':
         if (failSave) throw const FileSystemException();
         final cmd = body as Json;
         saved.add(cmd['window']);
         prefs[cmd['window']] = cmd['collapsed'];
         return <String, dynamic>{};
-      case '/procs/status':
+      case '/flowlens/status':
         return <String, dynamic>{
           'port': 0,
           'mode': 'rule',
           'sidebarCollapsed': prefs['main'],
           'captureSidebarCollapsed': prefs['capture'],
         };
-      case '/procs/dashboard':
+      case '/flowlens/dashboard':
         return <String, dynamic>{'uptime': 0};
-      case '/procs/insights':
+      case '/flowlens/insights':
         return <String, dynamic>{
           'enabled': true,
           'today': '2026-12-13',
           'day': '2026-12-13',
           'history': <Json>[],
         };
-      case '/procs/topology':
+      case '/flowlens/topology':
         return <String, dynamic>{
           'at': 1700000000000,
           'mode': 'rule',
@@ -122,7 +122,7 @@ class _NavigationStub extends Stub {
             {'name': 'DIRECT', 'kind': 'Direct'},
           ],
         };
-      case '/procs/network-health':
+      case '/flowlens/network-health':
         return <String, dynamic>{
           'local': <String, dynamic>{},
           'nodes': <Json>[],
@@ -145,7 +145,7 @@ class NetworkStub extends Stub {
     String method = 'GET',
     Object? body,
   }) async {
-    if (path == '/procs/status') {
+    if (path == '/flowlens/status') {
       return {
         'port': running ? port : 0,
         'preferredPort': port,
@@ -159,19 +159,19 @@ class NetworkStub extends Stub {
       final cmd = body as Json;
       changes.add(path);
       switch (path) {
-        case '/procs/startup':
+        case '/flowlens/startup':
           startup = cmd['enabled'];
-        case '/procs/port':
+        case '/flowlens/port':
           port = cmd['port'];
-        case '/procs/start':
+        case '/flowlens/start':
           expect(cmd['port'], port);
           running = true;
-        case '/procs/system':
+        case '/flowlens/system':
           system = cmd['enabled'];
-        case '/procs/tun':
+        case '/flowlens/tun':
           if (denied) throw Exception('模拟权限不足');
           tun = cmd['enabled'];
-        case '/procs/entry':
+        case '/flowlens/entry':
           expect(cmd['mode'], 'manual');
           system = tun = false;
         default:
@@ -366,14 +366,14 @@ void main() {
     await click('仅代理端口');
     expect(find.text('手动代理'), findsOneWidget);
     expect(api.changes, [
-      '/procs/startup',
-      '/procs/startup',
-      '/procs/port',
-      '/procs/start',
-      '/procs/system',
-      '/procs/tun',
-      '/procs/tun',
-      '/procs/entry',
+      '/flowlens/startup',
+      '/flowlens/startup',
+      '/flowlens/port',
+      '/flowlens/start',
+      '/flowlens/system',
+      '/flowlens/tun',
+      '/flowlens/tun',
+      '/flowlens/entry',
     ]);
     await t.pumpWidget(const SizedBox());
   }, skip: !Platform.isWindows);

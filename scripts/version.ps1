@@ -1,6 +1,6 @@
 # The Flutter manifest owns the public version and build number. Fail early
 # if the update client would announce a different running version.
-function Get-ProcsVersion {
+function Get-FlowLensVersion {
     param([string]$ProjectRoot = (Split-Path $PSScriptRoot))
     $manifest = Get-Content -LiteralPath (Join-Path $ProjectRoot 'client/pubspec.yaml') -Raw
     $found = [regex]::Matches($manifest, '(?m)^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+([1-9][0-9]*)\s*$')
@@ -33,7 +33,7 @@ function Get-ProcsVersion {
 }
 
 # Keep historical builds and unrelated files in dist out of a release manifest.
-function Write-ProcsChecksums {
+function Write-FlowLensChecksums {
     param([string]$ProjectRoot, $Release)
     $dir = Join-Path $ProjectRoot 'dist'
     $names = @("$($Release.Windows)-setup.exe", "$($Release.Windows).zip",

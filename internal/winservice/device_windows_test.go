@@ -22,7 +22,7 @@ func TestTunBrokerIdentity(t *testing.T) {
 	if !isOurService(cmd, exe) {
 		t.Fatal("did not recognise registered executable")
 	}
-	for _, value := range []string{cmd + " extra", strings.Replace(cmd, "Procs", "Other", 1), "other.exe serve " + account, strings.Replace(cmd, account, "S-1-5-18", 1)} {
+	for _, value := range []string{cmd + " extra", strings.Replace(cmd, "FlowLens", "Other", 1), "other.exe serve " + account, strings.Replace(cmd, account, "S-1-5-18", 1)} {
 		if isOurService(value, exe) {
 			t.Fatal("accepted unrelated registration")
 		}
@@ -40,7 +40,7 @@ func TestTunBrokerIdentity(t *testing.T) {
 
 func TestTunBrokerRequests(t *testing.T) {
 	opts, err := parseRequest([]byte(`{"version":1,"mtu":1420,"exclude":["192.168.0.0/16","fc00::/7"]}`))
-	if err != nil || !opts.AutoRoute || opts.Name != "Procs" || opts.MTU != 1420 || len(opts.Inet4RouteExcludeAddress) != 1 ||
+	if err != nil || !opts.AutoRoute || opts.Name != "FlowLens" || opts.MTU != 1420 || len(opts.Inet4RouteExcludeAddress) != 1 ||
 		len(opts.Inet6RouteExcludeAddress) != 1 || len(opts.Inet6Address) != 1 || opts.StrictRoute || opts.FileDescriptor != 0 || opts.Inet4Address[0].String() != "172.22.44.1/30" {
 		t.Fatal("unexpected tun options", err)
 	}
@@ -60,7 +60,7 @@ func TestTunBrokerRequests(t *testing.T) {
 
 func TestTunBrokerAddressFamilies(t *testing.T) {
 	for _, ipv6 := range []bool{false, true} {
-		opts := tun.Options{Name: "Procs", AutoRoute: true, MTU: 1420,
+		opts := tun.Options{Name: "FlowLens", AutoRoute: true, MTU: 1420,
 			Inet4Address: []netip.Prefix{netip.MustParsePrefix("172.22.44.1/30")}}
 		if ipv6 {
 			opts.Inet6Address = []netip.Prefix{netip.MustParsePrefix("fd42:7072::1/126")}

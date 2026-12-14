@@ -35,9 +35,9 @@ FlowLens is an independent project released under the [GNU General Public Licens
 - **2026-12-13**　FlowLens 的 Android 构建排除了 Sniffy 的 MCP 服务和 MCP Go SDK。Windows 和源码包内保留 `LICENSES/mcp-go-sdk.txt`。
 - **December 13, 2026**　FlowLens excludes Sniffy's MCP server and the MCP Go SDK from Android builds. The Windows and source packages include `LICENSES/mcp-go-sdk.txt`.
 
-[发布页 / Releases](https://github.com/w89588/FlowLens/releases) 的每个 FlowLens 版本提供 `-source.zip`。解压后可在 `scripts/dependencies.ps1` 核对完整提交号。`scripts/prepare.ps1` 联网取得指定源码，校验版本并应用 `patches/mihomo.patch` 和 `patches/sniffy.patch`。为访问 Sniffy 的 Go `internal` 包，主模块沿用 `github.com/mintfog/sniffy/procs` 路径。
+[发布页 / Releases](https://github.com/w89588/FlowLens/releases) 的每个 FlowLens 版本提供 `-source.zip`。解压后可在 `scripts/dependencies.ps1` 核对完整提交号。`scripts/prepare.ps1` 联网取得指定源码，校验版本并应用 `patches/mihomo.patch` 和 `patches/sniffy.patch`。为访问 Sniffy 的 Go `internal` 包，主模块沿用 `github.com/mintfog/sniffy/flowlens` 路径。
 
-Each FlowLens release provides a `-source.zip` archive. See `scripts/dependencies.ps1` for the full upstream revisions. The preparation script `scripts/prepare.ps1` fetches and verifies the pinned sources and applies `patches/mihomo.patch` and `patches/sniffy.patch`. The Go module path `github.com/mintfog/sniffy/procs` allows access to Sniffy's `internal` packages.
+Each FlowLens release provides a `-source.zip` archive. See `scripts/dependencies.ps1` for the full upstream revisions. The preparation script `scripts/prepare.ps1` fetches and verifies the pinned sources and applies `patches/mihomo.patch` and `patches/sniffy.patch`. The Go module path `github.com/mintfog/sniffy/flowlens` allows access to Sniffy's `internal` packages.
 
 ## 数据与随包文件 · Data and packaged notices
 

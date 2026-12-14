@@ -1,4 +1,4 @@
-package dev.procs.app
+package dev.flowlens.app
 
 // Standalone JVM regression checks. Compile with ConnectionOwner.kt and run the
 // resulting jar with java -jar (kotlinc ... -include-runtime -d owner-test.jar).

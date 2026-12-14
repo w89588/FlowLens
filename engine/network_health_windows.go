@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unsafe"
 
-	"github.com/mintfog/sniffy/procs/internal/winservice"
+	"github.com/mintfog/sniffy/flowlens/internal/winservice"
 	"golang.org/x/sys/windows"
 )
 
@@ -182,7 +182,7 @@ func (e *Engine) entryHealth(s *entryReport) {
 	if notice := e.tunRouteNotice(); notice != "" {
 		s.Notices = append(s.Notices, notice)
 	}
-	iface, err := net.InterfaceByName("Procs")
+	iface, err := net.InterfaceByName("FlowLens")
 	if err != nil || iface.Flags&net.FlagUp == 0 {
 		s.Adapter = "未找到活动网卡"
 		s.Notices = append(s.Notices, "TUN 已请求启动，但网卡未就绪。请检查其他 VPN 后重启入口。")

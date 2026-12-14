@@ -1,4 +1,4 @@
-package dev.procs.app
+package dev.flowlens.app
 
 // This value is also the exact app filter key. Never pick the first shared package
 // or attach a label to the package name.

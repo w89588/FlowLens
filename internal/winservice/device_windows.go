@@ -41,7 +41,7 @@ func parseRequest(raw []byte) (tun.Options, error) {
 		req.MTU < 1280 || req.MTU > 9000 || len(req.Exclude) > 64 {
 		return tun.Options{}, errProtocol
 	}
-	opts := tun.Options{Name: "Procs", AutoRoute: true, MTU: req.MTU,
+	opts := tun.Options{Name: "FlowLens", AutoRoute: true, MTU: req.MTU,
 		Inet4Address: []netip.Prefix{netip.MustParsePrefix("172.22.44.1/30")}}
 	if !req.IPv4Only {
 		opts.Inet6Address = []netip.Prefix{netip.MustParsePrefix("fd42:7072::1/126")}
@@ -139,7 +139,7 @@ func encodeRequest(opts tun.Options) ([]byte, error) {
 	if opts.StrictRoute {
 		return nil, errors.New("严格路由需管理员直接运行 FlowLens，服务模式无法给未提升的内核配置此例外")
 	}
-	if opts.Name != "Procs" || !opts.AutoRoute || opts.FileDescriptor != 0 {
+	if opts.Name != "FlowLens" || !opts.AutoRoute || opts.FileDescriptor != 0 {
 		return nil, errProtocol
 	}
 	req := request{Version: 1, MTU: opts.MTU, IPv4Only: len(opts.Inet6Address) == 0}

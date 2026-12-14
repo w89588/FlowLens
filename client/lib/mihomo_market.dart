@@ -45,7 +45,7 @@ class _MarketPageState extends State<_MarketPage> {
   String issue = '';
   bool loading = true;
   String? fetching;
-  static const path = '/procs/rule-market';
+  static const path = '/flowlens/rule-market';
   @override
   void initState() {
     super.initState();

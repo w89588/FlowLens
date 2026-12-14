@@ -72,7 +72,7 @@ extension _QuickActions on _Desk {
       return;
     }
     await perform(() async {
-      await local!.post('/procs/library', {
+      await local!.post('/flowlens/library', {
         'action': 'switch',
         'id': item['id'],
         'revision': library['revision'],
@@ -141,8 +141,8 @@ extension _QuickActions on _Desk {
       }
 
       final sources = await Future.wait([
-        read('/procs/library', '配置'),
-        read('/procs/nodes', '节点'),
+        read('/flowlens/library', '配置'),
+        read('/flowlens/nodes', '节点'),
       ]);
       if (!_canQuick || local != gateway) return;
       final library = sources[0];
@@ -171,7 +171,7 @@ extension _QuickActions on _Desk {
               name,
               row.key,
               Icons.hub_outlined,
-              () => command('/procs/select', {
+              () => command('/flowlens/select', {
                 'group': row.key,
                 'name': name,
                 'revision': group['revision'] ?? library['revision'],

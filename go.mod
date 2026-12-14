@@ -1,4 +1,4 @@
-module github.com/mintfog/sniffy/procs
+module github.com/mintfog/sniffy/flowlens
 
 go 1.27.3
 

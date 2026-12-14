@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _CaptureGateway extends Gateway {
   _CaptureGateway() : super(Uri.parse('http://127.0.0.1:1'), 'test');
@@ -39,13 +39,13 @@ class _CaptureGateway extends Gateway {
   }) async {
     const hosts = ['api', 'other'];
     switch (Uri.parse(path).path) {
-      case '/procs/status':
+      case '/flowlens/status':
         return {
           'port': 17891,
           'mode': 'Rule',
           'capture': {'mode': 'all'},
         };
-      case '/procs/filters':
+      case '/flowlens/filters':
         if (method == 'POST') {
           writes++;
           rules = body as Json;
@@ -53,7 +53,7 @@ class _CaptureGateway extends Gateway {
         }
         if (failRead) throw const FormatException('策略不可读取');
         return rules;
-      case '/procs/history':
+      case '/flowlens/history':
         return <Json>[
           for (final name in hosts)
             {

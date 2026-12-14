@@ -150,7 +150,7 @@ func TestDraftDoctorAndTrace(t *testing.T) {
 		req.Revision = str(base["revision"])
 		b, _ := json.Marshal(req)
 		w := httptest.NewRecorder()
-		e.configEditor(w, httptest.NewRequest("POST", "/procs/config", bytes.NewReader(b)))
+		e.configEditor(w, httptest.NewRequest("POST", "/flowlens/config", bytes.NewReader(b)))
 		if w.Code != status || strings.Contains(w.Body.String(), "fixture-secret") {
 			t.Fatalf("status=%d response not safe or unexpected", w.Code)
 		}

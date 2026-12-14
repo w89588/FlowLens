@@ -134,7 +134,7 @@ class _ProfileImportDialogState extends State<_ProfileImportDialog> {
 
   Future<Json> post(Json body) async {
     if (widget.gateway.remote) throw StateError('本机操作');
-    return await widget.gateway.post('/procs/library', {
+    return await widget.gateway.post('/flowlens/library', {
       'revision': revision,
       ...body,
     });
@@ -155,7 +155,7 @@ class _ProfileImportDialogState extends State<_ProfileImportDialog> {
         return;
       }
       setState(() => progress = '正在本机检查文件结构…');
-      final Json current = await widget.gateway.read('/procs/library');
+      final Json current = await widget.gateway.read('/flowlens/library');
       if (!mounted) return;
       revision = current['revision'];
       entries = _maps(current['entries']);

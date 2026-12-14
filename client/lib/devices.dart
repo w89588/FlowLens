@@ -28,7 +28,7 @@ extension _Devices on _Desk {
       box([
         heading('USB 调试'),
         Text(
-          '在手机端开启 USB 联动。Android 使用 ADB，HarmonyOS 使用 DevEco Studio 的 HDC。',
+          '打开手机系统的 USB 调试并授权此电脑，再在手机的 FlowLens 中开启 USB 联动。电脑会自动查找 ADB 或 HDC，也可以手动选择。',
           style: context.fl.compact,
         ),
         space,
@@ -59,7 +59,7 @@ extension _Devices on _Desk {
         space,
         if (status['paired'] == true)
           FilledButton(
-            onPressed: () => command('/procs/pair', {'enabled': false}),
+            onPressed: () => command('/flowlens/pair', {'enabled': false}),
             child: const Text('关闭设备联动'),
           )
         else ...[
@@ -81,7 +81,7 @@ extension _Devices on _Desk {
   ]);
   Future<void> pairDevice(Gateway other) async {
     try {
-      await other.read('/procs/status');
+      await other.read('/flowlens/status');
     } catch (_) {
       other.close();
       rethrow;
@@ -103,7 +103,7 @@ extension _Devices on _Desk {
   Future<String?> chooseAddress() async {
     final addresses = [
       if (Gateway.mobileHost) ...[
-        for (final ip in await local!.read('/procs/pair-addresses') as List)
+        for (final ip in await local!.read('/flowlens/pair-addresses') as List)
           if (ip is String && privateIP(ip)) ('本机局域网', ip),
       ] else
         for (final i in await NetworkInterface.list(
@@ -138,7 +138,7 @@ extension _Devices on _Desk {
     final addr = await chooseAddress();
     if (addr == null) return;
     await perform(() async {
-      final info = await local!.post('/procs/pair', {
+      final info = await local!.post('/flowlens/pair', {
         'enabled': true,
         'lan': true,
         'mode': 'invite',
@@ -152,7 +152,7 @@ extension _Devices on _Desk {
         );
         if (claim != null) await pairDevice(Gateway.paired(claim));
       } finally {
-        await local!.post('/procs/pair', {'enabled': false});
+        await local!.post('/flowlens/pair', {'enabled': false});
       }
     });
   }
@@ -216,7 +216,7 @@ extension _Devices on _Desk {
         }
         final addr = await chooseAddress();
         if (addr == null) return;
-        final info = await local!.post('/procs/pair', {
+        final info = await local!.post('/flowlens/pair', {
           'enabled': true,
           'lan': true,
           'host': addr,
@@ -225,7 +225,7 @@ extension _Devices on _Desk {
           await pc.post('/claim', info).timeout(const Duration(seconds: 10));
           notify('电脑已配对');
         } catch (error) {
-          await local!.post('/procs/pair', {'enabled': false});
+          await local!.post('/flowlens/pair', {'enabled': false});
           if (error is HandshakeException) {
             throw Exception('电脑身份验证失败，请在自己的电脑上重新生成二维码。');
           }
@@ -252,7 +252,7 @@ extension _Devices on _Desk {
       return;
     }
     await perform(() async {
-      final v = await local!.post('/procs/pair', {'enabled': true});
+      final v = await local!.post('/flowlens/pair', {'enabled': true});
       if (!mounted) return;
       await showDialog<void>(
         context: context,
@@ -274,87 +274,53 @@ extension _Devices on _Desk {
   }
 
   Future<void> connectUSB({bool harmony = false}) async {
-    final tool = harmony ? 'hdc' : 'adb';
-    final toolLabel = harmony ? 'HDC 路径' : 'ADB 路径';
+    if (working) return;
+    final bridge = UsbBridge(harmony: harmony);
+    final toolLabel = '${bridge.label} 路径';
+    final detected = await bridge.locate(input: usbTools[bridge.tool] ?? '');
+    if (!mounted) return;
     final v = await form(
       '使用 USB 连接',
-      {
-        '手机上的配对码': '',
-        toolLabel: Platform.isLinux ? tool : '$tool.exe',
-        '设备序列号（可选）': '',
-      },
+      {'手机上的配对码': '', toolLabel: detected ?? '', '设备序列号（可选）': ''},
       action: '配对',
-      hint: '如已连接多台设备，请填写目标序列号。',
+      hint: detected == null
+          ? bridge.missing
+          : '已找到 ${bridge.label}。请在手机上开启 USB 联动，多台设备同时连接时请填写目标序列号。',
+      pickers: {
+        toolLabel: () => Gateway.platform.invokeMethod<String>(
+          harmony ? 'openHdc' : 'openAdb',
+        ),
+      },
     );
-    if (v == null) return;
+    if (v == null || !mounted) return;
     await perform(() async {
       final match = RegExp(r'^(\d{1,5})-(\d{8})$')
           .firstMatch(v['手机上的配对码'].trim());
-      if (match == null) throw Exception('配对码格式不正确');
+      if (match == null) throw Exception('配对码格式不正确，请填写手机显示的完整配对码。');
       final port = int.parse(match[1]!);
-      if (port < 1 || port > 65535) throw const FormatException('无效的配对端口');
-      adbPath = v[toolLabel].trim();
-      serial = v['设备序列号（可选）'].trim();
-      usingHdc = harmony;
-      if (harmony) {
-        final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-        final localPort = socket.port;
-        await socket.close();
-        final result = await Process.run(adbPath!, [
-          if (serial!.isNotEmpty) ...['-t', serial!],
-          'fport',
-          'tcp:$localPort',
-          'tcp:$port',
-        ]);
-        if (result.exitCode != 0 ||
-            !RegExp(
-              r'^(?:Forwardport result:\s*OK|.*\bsuccess(?:fully)?\b.*)$',
-              caseSensitive: false,
-              multiLine: true,
-            ).hasMatch(result.stdout.toString().trim())) {
-          throw Exception('HDC 转发失败，请检查设备授权和目标连接标识。');
-        }
-        usb = localPort;
-        hdcRemotePort = port;
-      } else {
-        final r = await Process.run(adbPath!, [
-          if (serial!.isNotEmpty) ...['-s', serial!],
-          'forward',
-          'tcp:0',
-          'tcp:$port',
-        ]);
-        if (r.exitCode != 0) throw Exception(r.stderr);
-        usb = int.parse(r.stdout.trim());
-      }
+      if (port < 1 || port > 65535) throw Exception('配对端口无效，请在手机重新生成配对码。');
+      final path = await bridge.locate(input: v[toolLabel]);
+      if (path == null) throw Exception(bridge.missing);
+      usbTools[bridge.tool] = path;
+      final link = await bridge.forward(path, v['设备序列号（可选）'].trim(), port);
       try {
-        await pairDevice(await Gateway.usb(usb!, match[2]!));
-      } catch (_) {
-        await removeUSB();
-        rethrow;
+        if (!mounted) return;
+        await pairDevice(await Gateway.usb(link.port, match[2]!));
+        if (mounted) usbForward = link;
+      } on IOException {
+        throw Exception('无法连接手机上的 FlowLens，请重新开启 USB 联动并使用新配对码。');
+      } on TimeoutException {
+        throw Exception('手机未响应，请检查 USB 连接并重新生成配对码。');
+      } finally {
+        if (usbForward != link) await link.close();
       }
     });
   }
 
   Future<void> removeUSB() async {
-    final p = usb;
-    usb = null;
-    if (p != null && adbPath != null) {
-      try {
-        await Process.run(adbPath!, [
-          if (serial?.isNotEmpty == true) ...[usingHdc ? '-t' : '-s', serial!],
-          if (usingHdc) ...[
-            'fport',
-            'rm',
-            'tcp:$p',
-            'tcp:$hdcRemotePort',
-          ] else ...[
-            'forward',
-            '--remove',
-            'tcp:$p',
-          ],
-        ]);
-      } catch (_) {}
-    }
+    final link = usbForward;
+    usbForward = null;
+    await link?.close();
   }
 
   void disconnect() {
@@ -401,7 +367,7 @@ class _PairState extends State<_PairCode> {
       if (!mounted || busy) return;
       busy = true;
       try {
-        final claim = await widget.gateway.read('/procs/claim');
+        final claim = await widget.gateway.read('/flowlens/claim');
         if (!mounted) return;
         if (claim != null || tick.tick > 120) {
           Navigator.pop(context, claim == null ? null : jsonEncode(claim));

@@ -109,7 +109,7 @@ func TestCaptureWorkspaceArchive(t *testing.T) {
 	}
 	for _, m := range []string{"GET", "POST"} {
 		rr := httptest.NewRecorder()
-		e.dispatch(rr, httptest.NewRequest(m, "/procs/workspace", strings.NewReader("{}")), true)
+		e.dispatch(rr, httptest.NewRequest(m, "/flowlens/workspace", strings.NewReader("{}")), true)
 		if rr.Code != 403 {
 			t.Fatal("paired device accessed capture workspace")
 		}

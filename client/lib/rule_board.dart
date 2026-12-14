@@ -139,7 +139,7 @@ class _RuleBoardState extends State<RuleBoardPage> {
     if (loading) return;
     loading = true;
     try {
-      final Json info = await widget.gateway.read('/procs/rule-hits');
+      final Json info = await widget.gateway.read('/flowlens/rule-hits');
       if (!mounted) return;
       if (widget.revision != null && info['revision'] != widget.revision) {
         hits = null;

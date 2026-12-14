@@ -64,7 +64,7 @@ Open **Assets** on the [latest GitHub release](https://github.com/w89588/FlowLen
 | HarmonyOS · x64 emulator | `-harmonyos-x64-emulator.hap` | Install the unsigned debug HAP on an x86_64 DevEco Studio emulator. |
 | Source | `-source.zip` | Includes the project source, upstream revision pins, patches and build scripts. |
 
-Windows binaries are unsigned. The Android test build uses a development key. Verify downloads against `SHA256SUMS.txt` from the same release. Export an encrypted backup before upgrading. On Windows, turn off TUN and exit the previous version first. If you're upgrading from Procs, download FlowLens manually once.
+Windows binaries are unsigned. The Android test build uses a development key. Verify downloads against `SHA256SUMS.txt` from the same release. Export an encrypted backup before upgrading. On Windows, turn off TUN and exit the previous version first. For older portable builds, download and extract the complete ZIP into a new directory.
 
 **Windows TUN**　If you use the background service, keep it selected in the installer when upgrading. With the top-level profile setting `ipv6: false`, TUN handles only IPv4 on its next start. IPv6 traffic may still use a physical network's own IPv6 route. The separate `dns.ipv6` setting controls IPv6 resolution. Changing the profile leaves the adapter running until you restart TUN at a convenient time.
 
@@ -72,16 +72,24 @@ Windows binaries are unsigned. The Android test build uses a development key. Ve
 
 Starting with 0.18.2, Check for Updates shows the number and total size of APKs stored inside the app. You can save a verified update to Downloads or delete the copies held by FlowLens. Cleanup preserves your settings and files in Downloads.
 
+**Upgrading to 0.19.0**  On first launch, FlowLens migrates the previous settings directory. If both directories exist, it uses FlowLens and leaves the other directory untouched. Older backups are still supported. Older portable clients do not recognize the new core filename, so download the full ZIP manually. Android and HarmonyOS retain their application IDs for in-place upgrades.
+
+### USB device pairing
+
+1. Enable USB debugging on your phone and authorize only your own computer. In FlowLens, open Device Pairing and enable USB pairing.
+2. On the desktop, choose Android or HarmonyOS pairing and enter the entire code shown on the phone. For multiple devices, specify a serial number or HDC target.
+3. FlowLens looks for local tools automatically. If needed, use the folder button to select adb.exe from [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) or hdc.exe from the DevEco Studio SDK. On Linux select adb or hdc. You can also place the complete platform-tools folder beside the FlowLens executable. Third-party debugging tools are not bundled.
+4. Codes work once. Disconnecting removes the port forward. You can end sharing on the phone at any time. Without these tools, pair over the same LAN using the QR code.
+
 ### First run on Linux and HarmonyOS
 
 Start the local proxy and set your test application's HTTP or SOCKS5 proxy to `127.0.0.1:17891`. Use the port shown on the dashboard. Remove the proxy setting from the test app before stopping FlowLens.
 
 - **Linux** requires GTK 3, OpenGL and Chinese fonts. Use an Ubuntu 22.04 or newer x64 desktop. The profile library, policy groups, connections, separate capture window and HAR import/export are available. Export the public CA and configure trust manually in the test client for HTTPS debugging. TUN requires `/dev/net/tun` and `CAP_NET_ADMIN` for the engine. There is no automatic elevation, system proxy control, login startup, network scene switching or MCP. Extract updates to a new directory.
 - **HarmonyOS** shares the Android dashboard, profiles, subscriptions, routing, topology and capture workspace. Start the proxy, then choose your capture scope. HTTPS debugging requires separate approval and a test client that trusts the CA. Export the public certificate if the installation dialog is unavailable.
-- **Pairing** uses a QR code or the desktop HarmonyOS USB option with DevEco Studio's HDC. Pairing codes are single-use. End the session on the phone.
 - **VPN** needs system approval. Some emulator images lack that dialog. Manual proxy mode remains available. API 23+ can query the connection UID. Resolving it to a bundle name requires a restricted permission absent from public builds. Unknown owners and UIDs cannot identify a trusted package. Gateway matches require confirmation. VPN routing and sustained background use still need physical-device tests.
 - **Updates** support checking, downloading, verifying and exporting HAPs. For physical devices, [sign the HAP](https://developer.huawei.com/consumer/cn/doc/app/agc-help-debug-overview-0000001955332054/) with the existing app identity. Back up settings before upgrading. The first read migrates legacy keys to HUKS protection. Avoid downgrading or uninstalling after migration.
-- **Storage** uses `$XDG_CONFIG_HOME/Procs` on Linux (default `~/.config/Procs`) and the application sandbox on HarmonyOS. On Linux the local key relies on account isolation. HarmonyOS uses HUKS. Transfer settings through password-protected backups and keep the application directory private.
+- **Storage** uses `$XDG_CONFIG_HOME/FlowLens` on Linux (default `~/.config/FlowLens`) and the application sandbox on HarmonyOS. On Linux the local key relies on account isolation. HarmonyOS uses HUKS. Transfer settings through password-protected backups and keep the application directory private.
 
 ## Getting started
 
@@ -132,7 +140,7 @@ pwsh -NoProfile -File scripts/build.ps1 -Target android
 
 On Linux x64 run `bash scripts/build-linux.sh`. On Windows x64 install DevEco Studio 26.0.0 and run `pwsh -NoProfile -File scripts/build-harmony.ps1 -DevEco "D:\DevEco Studio"` with your installation path. The Flutter host in `harmony/` connects to the Go engine through `cmd/flowlens-ohos/`. See the [build and testing guide](CONTRIBUTING.md).
 
-The first build fetches pinned dependencies and applies patches. Outputs go to `dist/`. The Flutter UI lives in `client/` and the Go engine in `engine/`. Windows and Linux run the engine as a separate process built from `cmd/procs/`. Android embeds it through `mobile/`.
+The first build fetches pinned dependencies and applies patches. Outputs go to `dist/`. The Flutter UI lives in `client/` and the Go engine in `engine/`. Windows and Linux run the engine as a separate process built from `cmd/flowlens/`. Android embeds it through `mobile/`.
 
 ## Collaborators
 

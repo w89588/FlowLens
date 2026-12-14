@@ -6,13 +6,14 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mintfog/sniffy/procs/internal/winservice"
+	"github.com/mintfog/sniffy/flowlens/internal/winservice"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
 const startupKey = `Software\Microsoft\Windows\CurrentVersion\Run`
-const startupValue = "Procs"
+const startupValue = "FlowLens"
+const oldStartupValue = "Procs"
 
 func startupCommand() (string, error) {
 	p, err := os.Executable()
@@ -134,17 +135,24 @@ func MigrateLegacyStartup() {
 }
 
 func migrateStartupValue(k startupStore, cmd string) error {
-	old, kind, err := k.GetStringValue(startupValue)
-	if errors.Is(err, registry.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
+	current, kind, err := k.GetStringValue(startupValue)
+	if err != nil && !errors.Is(err, registry.ErrNotExist) {
 		return err
 	}
-	if kind != registry.SZ || strings.EqualFold(old, cmd) || !matchesStartupValue(old, cmd) {
+	if err == nil && (kind != registry.SZ || !matchesStartupValue(current, cmd)) {
 		return nil
 	}
-	return k.SetStringValue(startupValue, cmd)
+	old, kind, oldErr := k.GetStringValue(oldStartupValue)
+	ours := oldErr == nil && kind == registry.SZ && matchesStartupValue(old, cmd)
+	if (current != "" || ours) && !strings.EqualFold(current, cmd) {
+		if err := k.SetStringValue(startupValue, cmd); err != nil {
+			return err
+		}
+	}
+	if ours {
+		return k.DeleteValue(oldStartupValue)
+	}
+	return nil
 }
 
 func ownedStartupValue(k startupStore, cmd string) (string, error) {

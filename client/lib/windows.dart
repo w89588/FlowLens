@@ -68,6 +68,7 @@ class _CaptureWindow {
               'base': device.base.toString(),
               'token': device.token,
               'sha256': device.pin,
+              if (!device.legacyPeer) 'api': 'flowlens',
             },
         }),
       );
@@ -141,7 +142,7 @@ extension _WindowControls on _Desk {
     if (running && Gateway.mobileHost && status['tun'] == true) {
       await Gateway.platform.invokeMethod('vpn', false);
     }
-    await api.post(running ? '/procs/stop' : '/procs/start', {'port': port});
+    await api.post(running ? '/flowlens/stop' : '/flowlens/start', {'port': port});
   });
 
   bool entryActive(String name) => name == 'manual'
@@ -228,9 +229,9 @@ extension _WindowControls on _Desk {
     if (Gateway.mobileHost) {
       await toggleVPN(choice == 'tun' && enabled);
     } else if (choice == 'manual') {
-      await command('/procs/entry', {'mode': 'manual'});
+      await command('/flowlens/entry', {'mode': 'manual'});
     } else {
-      await command('/procs/$choice', {'enabled': enabled});
+      await command('/flowlens/$choice', {'enabled': enabled});
     }
   }
 

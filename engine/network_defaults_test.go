@@ -57,7 +57,7 @@ func TestTUNStackSurvivesSave(t *testing.T) {
 			{`{"stack":"bad","mtu":1500}`, 400},
 		} {
 			res := httptest.NewRecorder()
-			e.networkAPI(res, httptest.NewRequest("POST", "/procs/network", strings.NewReader(tc.body)))
+			e.networkAPI(res, httptest.NewRequest("POST", "/flowlens/network", strings.NewReader(tc.body)))
 			if res.Code != tc.want {
 				t.Fatalf("unexpected reply %d: %s", res.Code, res.Body)
 			}

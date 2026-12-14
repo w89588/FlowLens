@@ -145,7 +145,7 @@ extension _RouteDetails on _Desk {
     if (selected == null && flow.isNotEmpty && !hiddenRoute) {
       try {
         times = await source.read(
-          '/procs/timing?flow=${Uri.encodeQueryComponent(flow)}',
+          '/flowlens/timing?flow=${Uri.encodeQueryComponent(flow)}',
         );
       } catch (_) {
         // Older paired devices may only return a route.
@@ -212,7 +212,7 @@ extension _RouteDetails on _Desk {
       if (value.isEmpty) return;
       try {
         final active = CaptureFilter.fromJson(
-          await local!.read('/procs/filters'),
+          await local!.read('/flowlens/filters'),
         );
         final next = CaptureFilter.fromJson({
           ...active.toJson(),
@@ -228,7 +228,7 @@ extension _RouteDetails on _Desk {
           return;
         }
         final latest = CaptureFilter.fromJson(
-          await local!.read('/procs/filters'),
+          await local!.read('/flowlens/filters'),
         );
         if (!mounted || !stillVisible()) return;
         if (latest.signature != active.signature) {
@@ -253,10 +253,10 @@ extension _RouteDetails on _Desk {
     }
     if (route.isEmpty) return;
     try {
-      final Json config = await source.read('/procs/config');
+      final Json config = await source.read('/flowlens/config');
       if (!mounted || !stillVisible()) return;
       if (action == 'locate') {
-        final Json check = await source.post('/procs/config', {
+        final Json check = await source.post('/flowlens/config', {
           'revision': config['revision'],
           'changes': <String, dynamic>{},
           'checkOnly': true,
@@ -397,7 +397,7 @@ extension _RouteDetails on _Desk {
           ],
       };
       final body = {'revision': config['revision'], 'changes': changes};
-      final Json check = await source.post('/procs/config', {
+      final Json check = await source.post('/flowlens/config', {
         ...body,
         'checkOnly': true,
         'sample': {
@@ -424,7 +424,7 @@ extension _RouteDetails on _Desk {
         return;
       }
       await perform(() async {
-        await source.post('/procs/config', body);
+        await source.post('/flowlens/config', body);
         notify('规则已应用，可从配置历史恢复。');
       });
     } catch (e) {

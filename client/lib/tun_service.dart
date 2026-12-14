@@ -9,7 +9,7 @@ class TunServicePage extends StatefulWidget {
 }
 
 class _TunServiceState extends State<TunServicePage> {
-  static const path = '/procs/tun-service';
+  static const path = '/flowlens/tun-service';
   Json? service;
   bool active = false, occupied = false, loading = false;
   String issue = '', progress = '';
@@ -204,7 +204,7 @@ class _TunServiceState extends State<TunServicePage> {
               const Text('希望日常以普通权限开启 TUN 时，可以安装此服务。只用系统代理或手动代理时无需安装。'),
               space,
               Text(
-                '安装版的内核和服务文件位于系统 Program Files 下的 Procs Runtime 目录。服务只负责创建虚拟网卡。管理服务不会自动切换网络入口。',
+                '安装版的内核和服务文件位于系统 Program Files 下的 FlowLens Runtime 目录。服务只负责创建虚拟网卡。管理服务不会自动切换网络入口。',
                 style: context.fl.compact,
               ),
             ]),

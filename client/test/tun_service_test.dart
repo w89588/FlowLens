@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _Service extends Gateway {
   _Service({bool paired = false})
@@ -24,7 +24,7 @@ class _Service extends Gateway {
     String method = 'GET',
     Object? body,
   }) async {
-    expect(path, '/procs/tun-service');
+    expect(path, '/flowlens/tun-service');
     if (method == 'POST') {
       final data = body as Json;
       expect(data['confirm'], isTrue);

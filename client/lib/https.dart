@@ -96,7 +96,7 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
     try {
       final results = await Future.wait([
         api.list(_bypassApi),
-        api.list('/procs/https/diagnostics'),
+        api.list('/flowlens/https/diagnostics'),
       ]);
       if (!mounted || version != generation) return;
       setState(() {
@@ -132,7 +132,7 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
 
     await Future.wait([
       fetch('解密范围', () async {
-        config = await api.read('/procs/https');
+        config = await api.read('/flowlens/https');
       }),
       fetch('根证书', () async {
         ca = await api.caStatus();
@@ -190,7 +190,7 @@ class _HttpsPageState extends State<_HttpsPage> with WidgetsBindingObserver {
       if (!approved || !mounted) return;
     }
     await run(() async {
-      final Json updated = await api.post('/procs/https', draft);
+      final Json updated = await api.post('/flowlens/https', draft);
       if (!mounted) return;
       setState(() => config = updated);
       await widget.onChange();

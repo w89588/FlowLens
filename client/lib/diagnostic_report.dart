@@ -29,7 +29,7 @@ class _DiagnosticReportPageState extends State<DiagnosticReportPage> {
     });
     try {
       final Json raw = await widget.gateway.read(
-        '/procs/report',
+        '/flowlens/report',
         method: clear ? 'POST' : 'GET',
         body: clear ? {'action': 'clear'} : null,
       );

@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _DraftApi extends Gateway {
   _DraftApi() : super(Uri.parse('http://127.0.0.1:1'), 'test');
@@ -12,15 +12,15 @@ class _DraftApi extends Gateway {
     String method = 'GET',
     Object? body,
   }) async {
-    if (path == '/procs/status') {
+    if (path == '/flowlens/status') {
       return {
         'mode': 'rule',
         'port': 0,
         'capture': {'mode': 'off'},
       };
     }
-    if (path == '/procs/nodes') return <String, dynamic>{};
-    if (path != '/procs/config') return <Json>[];
+    if (path == '/flowlens/nodes') return <String, dynamic>{};
+    if (path != '/flowlens/config') return <Json>[];
     if (method == 'GET') {
       return <String, dynamic>{
         'mode': 'rule',

@@ -122,14 +122,14 @@ func TestTopologyLocalReadOnly(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	request(http.MethodGet, "/procs/topology", true, 403)
-	request(http.MethodPost, "/procs/topology", false, 405)
-	raw := request(http.MethodGet, "/procs/topology", false, 200)
+	request(http.MethodGet, "/flowlens/topology", true, 403)
+	request(http.MethodPost, "/flowlens/topology", false, 405)
+	raw := request(http.MethodGet, "/flowlens/topology", false, 200)
 	var first struct{ Data topologySnapshot }
 	if json.Unmarshal([]byte(raw), &first) != nil || first.Data.Revision == "" || len(first.Data.Nodes) == 0 {
 		t.Fatal("missing topology")
 	}
-	raw = request(http.MethodGet, "/procs/topology?graph="+first.Data.Revision, false, 200)
+	raw = request(http.MethodGet, "/flowlens/topology?graph="+first.Data.Revision, false, 200)
 	var next struct{ Data topologySnapshot }
 	if json.Unmarshal([]byte(raw), &next) != nil || next.Data.Nodes != nil || first.Data.At != next.Data.At || first.Data.Revision != next.Data.Revision {
 		t.Fatal("incremental refresh or rate limit missing")

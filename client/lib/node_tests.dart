@@ -115,7 +115,7 @@ extension _NodeTests on _Desk {
         final name = names[cursor++];
         int delay;
         try {
-          delay = await gateway.post('/procs/speed', {'name': name});
+          delay = await gateway.post('/flowlens/speed', {'name': name});
         } catch (_) {
           delay = -1;
         }

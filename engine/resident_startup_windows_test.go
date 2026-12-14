@@ -98,7 +98,7 @@ func TestResidentLoginOptOutPersists(t *testing.T) {
 		}
 	}
 	w := httptest.NewRecorder()
-	e.residentAPI(w, httptest.NewRequest("POST", "/procs/resident", strings.NewReader(`{"action":"settings","remember":false}`)))
+	e.residentAPI(w, httptest.NewRequest("POST", "/flowlens/resident", strings.NewReader(`{"action":"settings","remember":false}`)))
 	if w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}
@@ -119,7 +119,7 @@ func TestResidentExplicitStopSurvivesRestart(t *testing.T) {
 		if err := e.configureStartupValue(&testStartupStore{}, residentCommand, true); err != nil {
 			t.Fatal(err)
 		}
-		if err := e.trackResident("/procs/stop", stopErr); err != stopErr {
+		if err := e.trackResident("/flowlens/stop", stopErr); err != stopErr {
 			t.Fatal(err)
 		}
 		next := &Engine{home: e.home}
@@ -166,7 +166,7 @@ func TestResidentLegacyPortAndBlockedPortChange(t *testing.T) {
 	}
 	e.resident.prefs.Port = 9000
 	e.preferredPort = 25000
-	if err := e.trackResident("/procs/port", nil); err != nil {
+	if err := e.trackResident("/flowlens/port", nil); err != nil {
 		t.Fatal(err)
 	}
 	e.resident = residentState{}

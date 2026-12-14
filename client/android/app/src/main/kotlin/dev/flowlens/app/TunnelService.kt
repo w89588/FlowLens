@@ -1,4 +1,4 @@
-package dev.procs.app
+package dev.flowlens.app
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -12,10 +12,10 @@ import mobile.Mobile
 
 class TunnelService: VpnService() {
     companion object {
-        const val START = "dev.procs.app.START"
-        const val REPLY = "dev.procs.app.REPLY"
+        const val START = "dev.flowlens.app.START"
+        const val REPLY = "dev.flowlens.app.REPLY"
         private val worker=java.util.concurrent.Executors.newSingleThreadExecutor()
-        const val STOP = "dev.procs.app.STOP"
+        const val STOP = "dev.flowlens.app.STOP"
     }
     @Volatile private var attached=false
     @Volatile private var revoked=false
@@ -53,7 +53,7 @@ class TunnelService: VpnService() {
             return START_NOT_STICKY
         }
         try {
-            val channel="procs_vpn"
+            val channel="flowlens_vpn"
             getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(channel,"本地 VPN",NotificationManager.IMPORTANCE_LOW))
             val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
             startForeground(1701, Notification.Builder(this,channel)

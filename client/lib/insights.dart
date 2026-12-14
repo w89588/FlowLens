@@ -31,7 +31,7 @@ abstract class _InsightsPage extends StatefulWidget {
 }
 
 abstract class _InsightsState<T extends _InsightsPage> extends State<T> {
-  static const path = '/procs/insights';
+  static const path = '/flowlens/insights';
   String get title;
   Widget report(bool narrow);
   bool loading = false;

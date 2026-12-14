@@ -76,7 +76,7 @@ class _SubscriptionUsage extends StatelessWidget {
 
 extension _ConfigDoctor on _MihomoState {
   Future<void> inspectDraft() => task(() async {
-    final Json result = await widget.gateway.post('/procs/config', {
+    final Json result = await widget.gateway.post('/flowlens/config', {
       ...draft.request(check: true),
       'inspect': true,
     });
@@ -212,7 +212,7 @@ class _SimulationDialogState extends State<_SimulationDialog> {
       if (widget.sample == null && (n == null || n < 1 || n > 65535)) {
         throw const FormatException('请输入 1 至 65535 的端口号');
       }
-      final Json response = await widget.gateway.post('/procs/config', {
+      final Json response = await widget.gateway.post('/flowlens/config', {
         ...widget.body,
         'checkOnly': true,
         'sample': {

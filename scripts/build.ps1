@@ -9,34 +9,34 @@ param(
 )
 . "$PSScriptRoot/env.ps1"
 . "$PSScriptRoot/version.ps1"
-$release = Get-ProcsVersion -ProjectRoot $root
+$release = Get-FlowLensVersion -ProjectRoot $root
 if (!$SkipPrepare -and !$Offline) { & "$PSScriptRoot/prepare.ps1" }
 if ($Offline -or $SkipPrepare) {
     . "$PSScriptRoot/dependencies.ps1"
-    Assert-ProcsSources -ProjectRoot $root
+    Assert-FlowLensSources -ProjectRoot $root
 }
 if ($Offline) { $env:GOPROXY = 'off'; & "$PSScriptRoot/geodata.ps1" }
 New-Item -ItemType Directory -Force -Path build,dist | Out-Null
 if (!$SkipTests) {
     go vet -mod=readonly -tags=with_gvisor ./...
-    Assert-ProcsSuccess
-    go test -mod=readonly -tags=with_gvisor -count=1 -timeout=90s -run TestProcsPreflightSettings github.com/metacubex/mihomo/hub/executor
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
+    go test -mod=readonly -tags=with_gvisor -count=1 -timeout=90s -run TestFlowLensPreflightSettings github.com/metacubex/mihomo/hub/executor
+    Assert-FlowLensSuccess
     # The scoped DNS diagnostic hook must preserve existing cache and singleflight semantics.
     go test -mod=readonly -tags=with_gvisor -count=1 -timeout=90s -run 'Test(LookupReportsInitiator|UnlabeledQuery|FailedExchangeDrops|CallersSharing|ServeMsgReports|AnswersThatSkip|ClearAll)' github.com/metacubex/mihomo/dns
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
     go test -mod=readonly -tags=with_gvisor -count=1 -timeout=120s ./...
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
 }
 Push-Location client
 try {
     if ($Offline) { flutter pub get --offline } else { flutter pub get }
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
     if (!$SkipTests) {
         flutter analyze --no-pub
-        Assert-ProcsSuccess
+        Assert-FlowLensSuccess
         flutter test --no-pub
-        Assert-ProcsSuccess
+        Assert-FlowLensSuccess
     }
 } finally { Pop-Location }
 
@@ -44,20 +44,20 @@ if ($Target -ne 'android') {
     $name = $release.Windows
     $dir = "$root\dist\$name"
     New-Item -ItemType Directory -Force $dir | Out-Null
-    go build -tags=with_gvisor -trimpath -ldflags '-s -w' -o "$dir\procs-core.exe" ./cmd/procs
-    Assert-ProcsSuccess
+    go build -tags=with_gvisor -trimpath -ldflags '-s -w' -o "$dir\flowlens-core.exe" ./cmd/flowlens
+    Assert-FlowLensSuccess
     # The service is optional and belongs to the installer only.
-    $service = "$root\build\procs-service.exe"
-    go build -trimpath -ldflags '-s -w' -o $service ./cmd/procs-service
-    Assert-ProcsSuccess
+    $service = "$root\build\flowlens-service.exe"
+    go build -trimpath -ldflags '-s -w' -o $service ./cmd/flowlens-service
+    Assert-FlowLensSuccess
     if (!$SkipTests) {
         Push-Location client
         try {
-            $env:PROCS_RELEASE_DIR = $dir
+            $env:FLOWLENS_RELEASE_DIR = $dir
             flutter test --no-pub test/integration_test.dart --plain-name "Packaged Windows core"
-            Assert-ProcsSuccess
+            Assert-FlowLensSuccess
         } finally {
-            Remove-Item Env:PROCS_RELEASE_DIR -ErrorAction SilentlyContinue
+            Remove-Item Env:FLOWLENS_RELEASE_DIR -ErrorAction SilentlyContinue
             Pop-Location
         }
     }
@@ -71,12 +71,12 @@ if ($Target -ne 'android') {
                 throw ($output -join [Environment]::NewLine)
             }
             & $CMake -S windows -B build/windows/x64 -G 'Visual Studio 17 2022' -A x64 -DFLUTTER_TARGET_PLATFORM=windows-x64
-            Assert-ProcsSuccess
+            Assert-FlowLensSuccess
             & $CMake --build build/windows/x64 --config Release --target INSTALL --parallel $BuildJobs
         } else {
             flutter build windows --release --no-pub "--build-name=$($release.Version)" "--build-number=$($release.Build)"
         }
-        Assert-ProcsSuccess
+        Assert-FlowLensSuccess
         Copy-Item -Path "build\windows\x64\runner\Release\*" -Destination $dir -Recurse -Force -Exclude "procs.exe"
     } finally { Pop-Location }
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -97,9 +97,9 @@ if ($Target -ne 'android') {
     if (!$Inno) { $Inno = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" }
     if (Test-Path $Inno) {
         $digest = (Get-FileHash -LiteralPath $service -Algorithm SHA256).Hash
-        $coreDigest = (Get-FileHash -LiteralPath "$dir\procs-core.exe" -Algorithm SHA256).Hash
-        & $Inno /Qp "/DCoreDigest=$coreDigest" "/DProcsVersion=$($release.Version)" "/DProcsBuild=$($release.Build)" "/DServiceDigest=$digest" "$PSScriptRoot\windows.iss"
-        Assert-ProcsSuccess
+        $coreDigest = (Get-FileHash -LiteralPath "$dir\flowlens-core.exe" -Algorithm SHA256).Hash
+        & $Inno /Qp "/DCoreDigest=$coreDigest" "/DFlowLensVersion=$($release.Version)" "/DFlowLensBuild=$($release.Build)" "/DServiceDigest=$digest" "$PSScriptRoot\windows.iss"
+        Assert-FlowLensSuccess
     }
 }
 
@@ -116,17 +116,17 @@ if ($Target -ne 'windows') {
         $gradleOptions = @()
         if ($Offline) { $gradleOptions += '--offline' }
         & .\gradlew.bat @gradleOptions :app:assembleRelease -Ptarget-platform=android-arm64 -Psplit-per-abi=true -Ptree-shake-icons=true --console plain
-        Assert-ProcsSuccess
+        Assert-FlowLensSuccess
         $apk = (Join-Path "$root\dist" $release.Android)
         Copy-Item "$root\client\build\app\outputs\apk\release\app-arm64-v8a-release.apk" $apk -Force
         # Gradle uses the existing debug key. This only checks the resulting test APK.
         $badging = & "$sdk/build-tools/36.0.0/aapt.exe" dump badging $apk
-        Assert-ProcsSuccess
+        Assert-FlowLensSuccess
         if (!($badging -match ("^package:.*versionName='" + [regex]::Escape($release.Version) + "'")) -or
             !($badging -match "^native-code: 'arm64-v8a'")) { throw 'Unexpected Android version or ABI' }
         & "$sdk/build-tools/36.0.0/apksigner.bat" verify --verbose $apk
-        Assert-ProcsSuccess
+        Assert-FlowLensSuccess
     } finally { Pop-Location }
 }
 
-Write-ProcsChecksums -ProjectRoot $root -Release $release
+Write-FlowLensChecksums -ProjectRoot $root -Release $release

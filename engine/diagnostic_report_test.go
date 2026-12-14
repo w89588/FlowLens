@@ -12,12 +12,12 @@ import (
 func TestDiagnosticReport(t *testing.T) {
 	const marker = "never-export-fixture"
 	e := &Engine{token: marker, home: marker, warning: marker, profile: Profile{YAML: marker, URL: marker}}
-	e.logAction("/procs/profile/"+marker, errors.New(marker))
+	e.logAction("/flowlens/profile/"+marker, errors.New(marker))
 	if len(e.collectReport(false).Events) != 0 {
 		t.Fatal("unexpected action allowed")
 	}
 	for range reportLimit + 4 {
-		e.logAction("/procs/start", nil)
+		e.logAction("/flowlens/start", nil)
 	}
 	e.logAction("workspace/apply", errors.New(marker))
 	events := e.collectReport(false).Events
@@ -27,7 +27,7 @@ func TestDiagnosticReport(t *testing.T) {
 	request := func(method, body string, remote bool, want int) {
 		t.Helper()
 		rr := httptest.NewRecorder()
-		e.dispatch(rr, httptest.NewRequest(method, "/procs/report", strings.NewReader(body)), remote)
+		e.dispatch(rr, httptest.NewRequest(method, "/flowlens/report", strings.NewReader(body)), remote)
 		if rr.Code != want || strings.Contains(rr.Body.String(), marker) {
 			t.Fatalf("report response %d", rr.Code)
 		}

@@ -267,7 +267,7 @@ func (e *Engine) routedDial(ctx context.Context, network, address string, report
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	ctx = lookupTrace(ctx, md.Host)
-	conn, rule, err := tunnel.ProcsDial(ctx, md)
+	conn, rule, err := tunnel.FlowLensDial(ctx, md)
 	if !report {
 		return conn, err
 	}

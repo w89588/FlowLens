@@ -15,8 +15,20 @@ import (
 )
 
 // On-device encryption is deliberately independent of portable backup keys.
-const localHeader = "PROCS-LOCAL\x01"
-const backupHeader = "PROCS-BACKUP\x01"
+const localHeader = "FLOWLENS-LOCAL\x01"
+const backupHeader = "FLOWLENS-BACKUP\x01"
+const legacyLocalHeader = "PROCS-LOCAL\x01"
+const legacyBackupHeader = "PROCS-BACKUP\x01"
+
+func settingsHeader(data []byte) string {
+	for _, h := range []string{localHeader, legacyLocalHeader} {
+		if bytes.HasPrefix(data, []byte(h)) {
+			return h
+		}
+	}
+	return ""
+}
+
 const backupLimit = 64 << 20
 
 func (e *Engine) sealSettings(plain []byte) ([]byte, error) {
@@ -31,14 +43,15 @@ func (e *Engine) sealSettings(plain []byte) ([]byte, error) {
 }
 
 func (e *Engine) openSettings(data []byte) ([]byte, error) {
-	if !bytes.HasPrefix(data, []byte(localHeader)) {
+	header := settingsHeader(data)
+	if header == "" {
 		// Migration from v0.3 and earlier. Never reinterpret corrupt ciphertext.
 		if bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) && json.Valid(data) {
 			return data, nil
 		}
 		return nil, errors.New("本机配置格式损坏，原件已保留")
 	}
-	plain, err := localCrypt(data[len(localHeader):], false)
+	plain, err := localCrypt(data[len(header):], false)
 	if err != nil || len(plain) == 0 {
 		return nil, errors.New("系统密钥无法解密配置，请在原设备和用户下导出备份")
 	}
@@ -61,6 +74,10 @@ func portableCrypt(data []byte, pass string, seal bool) ([]byte, error) {
 			return nil, err
 		}
 	} else {
+		// Backups authenticate the exact original header as additional data.
+		if bytes.HasPrefix(data, []byte(legacyBackupHeader)) {
+			header = []byte(legacyBackupHeader)
+		}
 		if !bytes.HasPrefix(data, header) || len(data) < len(header)+16+12+16 {
 			return nil, invalid
 		}
@@ -119,7 +136,7 @@ func (e *Engine) backupAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		defer clear(b)
 		encrypted, err := portableCrypt(b, req.Password, true)
-		e.logAction("/procs/backup", err)
+		e.logAction("/flowlens/backup", err)
 		if err != nil {
 			send(w, nil, err)
 			return
@@ -140,7 +157,7 @@ func (e *Engine) backupAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		err = e.importLibrary(plain)
-		e.logAction("/procs/backup", err)
+		e.logAction("/flowlens/backup", err)
 		send(w, nil, err)
 	default:
 		send(w, nil, errors.New("未知的备份操作"))

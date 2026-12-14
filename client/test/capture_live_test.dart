@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _LiveGateway extends Gateway {
   _LiveGateway() : super(Uri.parse('http://127.0.0.1:1'), 'test');
@@ -68,7 +68,7 @@ class _LiveGateway extends Gateway {
     final endpoint = Uri.parse(path).path;
     requests.add(endpoint);
     switch (endpoint) {
-      case '/procs/status':
+      case '/flowlens/status':
         return <String, dynamic>{
           'port': 17891,
           'capture': {'mode': 'all'},
@@ -76,7 +76,7 @@ class _LiveGateway extends Gateway {
           'changes': true,
           'timeline': delta != null,
         };
-      case '/procs/config':
+      case '/flowlens/config':
         return <String, dynamic>{
           'revision': 'rev',
           'mode': 'rule',
@@ -84,7 +84,7 @@ class _LiveGateway extends Gateway {
           'dns': <String, dynamic>{},
           'rules': <String>[],
         };
-      case '/procs/report':
+      case '/flowlens/report':
         return <String, dynamic>{
           'version': '0.8.0',
           'os': 'windows',
@@ -93,11 +93,11 @@ class _LiveGateway extends Gateway {
           'running': true,
           'events': <Json>[],
         };
-      case '/procs/filters':
+      case '/flowlens/filters':
         return filters;
-      case '/procs/history':
+      case '/flowlens/history':
         return [...history];
-      case '/procs/timing':
+      case '/flowlens/timing':
         return <String, dynamic>{
           'ips': ['192.0.2.99'],
         };
@@ -106,7 +106,7 @@ class _LiveGateway extends Gateway {
           return [...secondPage];
         }
         return [...requestsHTTP];
-      case '/procs/timeline':
+      case '/flowlens/timeline':
         cursor = Uri.parse(path).queryParameters['after'];
         return delta;
       case '/api/sessions/f':
@@ -463,7 +463,7 @@ void main() {
     await _drain(t);
     expect(find.text('message 501'), findsOneWidget);
     expect(
-      a.requests.where((s) => s.endsWith('/s') || s == '/procs/timeline'),
+      a.requests.where((s) => s.endsWith('/s') || s == '/flowlens/timeline'),
       isEmpty,
     );
     await t.tap(find.byTooltip('继续跟随'));
@@ -637,7 +637,7 @@ void main() {
     );
     await _tap(t, '日志与诊断报告');
     expect(find.text('诊断与操作日志'), findsOneWidget);
-    expect(api.requests.where((p) => p == '/procs/report'), hasLength(1));
+    expect(api.requests.where((p) => p == '/flowlens/report'), hasLength(1));
     await t.pumpWidget(const SizedBox());
   });
 }

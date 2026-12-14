@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _ResidentMock extends Gateway {
   _ResidentMock() : super(Uri.parse('http://127.0.0.1:1'), 'fake');
@@ -15,7 +15,7 @@ class _ResidentMock extends Gateway {
     String method = 'GET',
     Object? body,
   }) async {
-    if (path == '/procs/status') {
+    if (path == '/flowlens/status') {
       return {
         'resident': Json.of(resident),
         'mode': 'rule',
@@ -24,7 +24,7 @@ class _ResidentMock extends Gateway {
         'preferredPort': 17891,
       };
     }
-    if (path == '/procs/resident' && method == 'POST') {
+    if (path == '/flowlens/resident' && method == 'POST') {
       final data = body as Json;
       sent.add(data);
       switch (data['action']) {

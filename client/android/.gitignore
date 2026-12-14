@@ -14,7 +14,7 @@ key.properties
 **/*.keystore
 **/*.jks
 
-/app/libs/procs-sources.jar
+/app/libs/*-sources.jar
 /.kotlin/
 !/gradlew.bat
 !/gradlew

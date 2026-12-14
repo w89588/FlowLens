@@ -137,7 +137,7 @@ func TestRuleMarketImmutableSnapshot(t *testing.T) {
 	request := func(remote bool, method, body string, code int) {
 		t.Helper()
 		w := httptest.NewRecorder()
-		e.dispatch(w, httptest.NewRequest(method, "/procs/rule-market", strings.NewReader(body)), remote)
+		e.dispatch(w, httptest.NewRequest(method, "/flowlens/rule-market", strings.NewReader(body)), remote)
 		if w.Code != code {
 			t.Fatalf("catalog API: %d", w.Code)
 		}

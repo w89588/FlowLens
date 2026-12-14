@@ -8,7 +8,7 @@ class _UpdateSession extends ChangeNotifier with WidgetsBindingObserver {
   }
   final Gateway gateway;
   final ValueChanged<String>? onError;
-  static const endpoint = '/procs/app-update';
+  static const endpoint = '/flowlens/app-update';
   Json status = {};
   Timer? poll;
   bool busy = false, polling = false, closed = false;

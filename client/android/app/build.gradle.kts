@@ -19,7 +19,7 @@ tasks.named("preBuild") { dependsOn(syncNotices) }
 android {
     sourceSets.getByName("main").assets.srcDir(noticeAssets)
     buildFeatures { buildConfig = true }
-    namespace = "dev.procs.app"
+    namespace = "dev.flowlens.app"
     compileSdk = 37
     ndkVersion = "28.2.13676358"
 
@@ -29,6 +29,7 @@ android {
     }
 
     defaultConfig {
+        // Keep the published ID so upgrades retain the existing application sandbox.
         applicationId = "dev.procs.app"
         minSdk = 29
         targetSdk = 37
@@ -66,4 +67,4 @@ flutter {
 }
 
 
-dependencies { implementation(files(providers.gradleProperty("procsAar").getOrElse("libs/procs.aar"))) }
+dependencies { implementation(files(providers.gradleProperty("flowlensAar").getOrElse("libs/flowlens.aar"))) }

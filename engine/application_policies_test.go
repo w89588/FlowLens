@@ -68,7 +68,7 @@ func TestApplicationPolicies(t *testing.T) {
 	bad := editorRequest{Revision: str(view["revision"]), Changes: map[string]any{appPolicies: []any{appRow("bad.exe", "Absent", false)}}, CheckOnly: true}
 	b, _ := json.Marshal(bad)
 	rr := httptest.NewRecorder()
-	e.configEditor(rr, httptest.NewRequest("POST", "/procs/config", bytes.NewReader(b)))
+	e.configEditor(rr, httptest.NewRequest("POST", "/flowlens/config", bytes.NewReader(b)))
 	if rr.Code != 400 || !bytes.Contains(rr.Body.Bytes(), []byte("应用分流")) {
 		t.Fatal("unresolved group")
 	}

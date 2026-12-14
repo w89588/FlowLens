@@ -238,7 +238,7 @@ func (e *Engine) startInsights(ctx context.Context) {
 	data, err := os.ReadFile(file)
 	if err == nil {
 		var plain []byte
-		if strings.HasPrefix(string(data[:min(len(data), len(localHeader))]), localHeader) {
+		if settingsHeader(data) != "" {
 			plain, err = e.openSettings(data)
 		} else {
 			err = errors.New("missing header")

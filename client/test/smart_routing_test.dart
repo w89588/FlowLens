@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _SmartMock extends Gateway {
   _SmartMock({bool remote = false})
@@ -15,7 +15,7 @@ class _SmartMock extends Gateway {
     String method = 'GET',
     Object? body,
   }) async {
-    expect(path.startsWith('/procs/smart-routing'), isTrue);
+    expect(path.startsWith('/flowlens/smart-routing'), isTrue);
     expect(path.contains('secret'), isFalse);
     if (method == 'POST') {
       final command = Json.from(body! as Map);

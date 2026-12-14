@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 const Json _allowed = {
   'enabled': true,
@@ -22,16 +22,16 @@ class _ScopeApi extends Gateway {
     Object? body,
   }) async {
     switch (Uri.parse(path).path) {
-      case '/procs/status':
+      case '/flowlens/status':
         return <String, dynamic>{
           'port': 17891,
           'mode': 'rule',
           'capture': capture,
           'https': https,
         };
-      case '/procs/filters':
+      case '/flowlens/filters':
         return <String, dynamic>{};
-      case '/procs/capture':
+      case '/flowlens/capture':
         writes.add(body as Json);
         capture = body['capture'];
         return null;

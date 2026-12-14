@@ -45,7 +45,13 @@ class ProfileDocument {
 }
 
 class Gateway {
-  Gateway(this.base, this.token, {this.pin = '', this.worker}) {
+  Gateway(
+    this.base,
+    this.token, {
+    this.pin = '',
+    this.worker,
+    this.legacyPeer = false,
+  }) {
     client = HttpClient(context: SecurityContext(withTrustedRoots: false))
       ..findProxy = ((_) => 'DIRECT')
       ..connectionTimeout = const Duration(seconds: 6);
@@ -59,6 +65,12 @@ class Gateway {
   final Uri base;
   final String token, pin;
   final Process? worker;
+  final bool legacyPeer;
+
+  // The phone advertises the route prefix with its pairing credentials.
+  String _route(String path) => legacyPeer && path.startsWith('/flowlens/')
+      ? path.replaceFirst('/flowlens/', '/procs/')
+      : path;
   late final HttpClient client;
   bool get remote => pin.isNotEmpty;
   bool get supportsMcp => Platform.isWindows && !remote;
@@ -66,7 +78,7 @@ class Gateway {
   static bool get mobileHost => Platform.isAndroid || harmony;
   bool get manualUpdates => Platform.isLinux;
   static bool get desktop => Platform.isWindows || Platform.isLinux;
-  static const platform = MethodChannel('dev.procs/core');
+  static const platform = MethodChannel('dev.flowlens/core');
   static Future<Gateway> start({
     Directory? executableDir,
     Directory? isolatedHome,
@@ -81,8 +93,8 @@ class Gateway {
       final directory = runtime ?? exe.path;
       final core = File(
         Platform.isLinux
-            ? '$directory/procs-core'
-            : '$directory\\procs-core.exe',
+            ? '$directory/flowlens-core'
+            : '$directory\\flowlens-core.exe',
       );
       if (!await core.exists()) {
         throw Exception('未找到 FlowLens 内核，请重新运行安装程序或完整解压便携包。');
@@ -108,8 +120,8 @@ class Gateway {
           .transform(const LineSplitter())
           .listen(
             (line) {
-              if (!ready.isCompleted && line.startsWith('PROCS ')) {
-                ready.complete(line.substring(6));
+              if (!ready.isCompleted && line.startsWith('FLOWLENS ')) {
+                ready.complete(line.substring('FLOWLENS '.length));
               }
             },
             onDone: () {
@@ -139,6 +151,8 @@ class Gateway {
     try {
       final req = await client.postUrl(Uri.https('127.0.0.1:$usb', '/usb'));
       req.followRedirects = false;
+      // The peer version is unknown until this single-use exchange succeeds.
+      req.headers.set('X-FlowLens-Pin', code);
       req.headers.set('X-Procs-Pin', code);
       final resp = await req.close().timeout(const Duration(seconds: 6));
       if (resp.statusCode != 200) throw Exception('配对失败，请在手机重新生成配对码');
@@ -167,10 +181,15 @@ class Gateway {
       throw const FormatException('配对信息无效');
     }
     if (usbPort != null) url = url.replace(host: '127.0.0.1', port: usbPort);
-    return Gateway(url, token, pin: hash);
+    return Gateway(
+      url,
+      token,
+      pin: hash,
+      legacyPeer: data['api'] != 'flowlens',
+    );
   }
   Stream<Json> liveEvents() async* {
-    final req = await client.getUrl(base.resolve('/procs/changes'));
+    final req = await client.getUrl(base.resolve(_route('/flowlens/changes')));
     req.followRedirects = false;
     req.headers.set('Authorization', 'Bearer $token');
     final res = await req.close().timeout(const Duration(seconds: 10));
@@ -192,7 +211,7 @@ class Gateway {
     String method = 'GET',
     Object? body,
   }) async {
-    final uri = base.resolve(path);
+    final uri = base.resolve(_route(path));
     if (uri.origin != base.origin) throw const FormatException('地址无效');
     final call = await client.openUrl(method, uri);
     call.followRedirects = false;
@@ -203,7 +222,7 @@ class Gateway {
     }
     final response = await call.close().timeout(
       Duration(
-        seconds: path == '/procs/tun-service' && method == 'POST' ? 150 : 55,
+        seconds: path == '/flowlens/tun-service' && method == 'POST' ? 150 : 55,
       ),
     );
     final buf = BytesBuilder(copy: false);
@@ -249,7 +268,7 @@ class Gateway {
 
   Future<Json> caStatus() async {
     _requireLocal();
-    final Json ca = await read('/procs/ca');
+    final Json ca = await read('/flowlens/ca');
     if (mobileHost) {
       final trust = await platform.invokeMapMethod<String, dynamic>(
         'caStatus',
@@ -268,7 +287,7 @@ class Gateway {
           }) ??
           '请在系统设置中完成安装，再返回检测。';
     }
-    await post('/procs/ca/install', {'sha256': ca['sha256']});
+    await post('/flowlens/ca/install', {'sha256': ca['sha256']});
     return '已提交安装请求，请核对本机信任状态。';
   }
 

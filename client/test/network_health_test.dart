@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _Local extends Gateway {
   _Local({bool remote = false})
@@ -40,7 +40,7 @@ class _Local extends Gateway {
         if (b['action'] == 'enable') scenes!['enabled'] = true;
         return scenes;
       }
-      if (path == '/procs/resident') return {};
+      if (path == '/flowlens/resident') return {};
       return {
         'domain': 'example.com',
         'dns': [

@@ -29,12 +29,16 @@ type registration struct {
 
 // Query-only SCM rights suffice for a non-elevated desktop process.
 func queryRegistration() (registration, error) {
+	return queryNamedRegistration(Name)
+}
+
+func queryNamedRegistration(serviceName string) (registration, error) {
 	scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
 		return registration{}, err
 	}
 	defer windows.CloseServiceHandle(scm)
-	name, _ := windows.UTF16PtrFromString(Name)
+	name, _ := windows.UTF16PtrFromString(serviceName)
 	h, err := windows.OpenService(scm, name, windows.SERVICE_QUERY_STATUS|windows.SERVICE_QUERY_CONFIG)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return registration{}, nil
@@ -42,7 +46,7 @@ func queryRegistration() (registration, error) {
 	if err != nil {
 		return registration{}, err
 	}
-	service := mgr.Service{Handle: h, Name: Name}
+	service := mgr.Service{Handle: h, Name: serviceName}
 	defer service.Close()
 	cfg, err := service.Config()
 	if err != nil {

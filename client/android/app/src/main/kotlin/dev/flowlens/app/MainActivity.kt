@@ -1,4 +1,4 @@
-package dev.procs.app
+package dev.flowlens.app
 
 import android.app.Activity
 import android.content.Context
@@ -26,7 +26,7 @@ class MainActivity : FlutterActivity() {
     private var installPermission: (() -> Unit)? = null
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
-        MethodChannel(engine.dartExecutor.binaryMessenger, "dev.procs/core").setMethodCallHandler { call, result ->
+        MethodChannel(engine.dartExecutor.binaryMessenger, "dev.flowlens/core").setMethodCallHandler { call, result ->
             when (call.method) {
                 "start" -> {
                     val app = applicationContext
@@ -253,8 +253,10 @@ class Owners(private val context:Context):Owner{
 
     @Synchronized
     override fun protect(data:ByteArray,seal:Boolean):ByteArray {
-        val alias="dev.procs.app.settings.v1"
         val store=java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        // Existing non-exportable keys must stay in the original Keystore slot.
+        val oldAlias = "dev.procs.app.settings.v1"
+        val alias = if (store.containsAlias(oldAlias)) oldAlias else "dev.flowlens.app.settings.v1"
         val key=store.getKey(alias,null) ?: run {
             require(seal) { "加密密钥不可用" }
             val spec=android.security.keystore.KeyGenParameterSpec.Builder(alias,

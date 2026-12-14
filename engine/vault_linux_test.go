@@ -13,9 +13,9 @@ import (
 )
 
 func TestLinuxVaultPersistenceAndIntegrity(t *testing.T) {
-	old := platform.ProcsHome
-	platform.ProcsHome = t.TempDir()
-	t.Cleanup(func() { platform.ProcsHome = old })
+	old := platform.FlowLensHome
+	platform.FlowLensHome = t.TempDir()
+	t.Cleanup(func() { platform.FlowLensHome = old })
 	plain := []byte("example configuration")
 	first, err := localCrypt(plain, true)
 	if err != nil {

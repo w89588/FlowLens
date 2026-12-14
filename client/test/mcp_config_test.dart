@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
-import 'package:procs/mcp_config.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
+import 'package:flowlens/mcp_config.dart';
 
 const _origin = 'http://127.0.0.1:37124';
 const _url = '$_origin/mcp';
@@ -31,20 +31,20 @@ class _Engine extends Gateway {
     String method = 'GET',
     Object? body,
   }) async {
-    if (path == '/procs/status') {
+    if (path == '/flowlens/status') {
       return <String, dynamic>{
         if (hasMcp) 'mcp': enabled,
         'port': 0,
         'mode': 'rule',
       };
     }
-    if (path == '/procs/dashboard') return <String, dynamic>{'uptime': 0};
-    if (path != '/procs/mcp' && path != '/procs/mcp/permissions') {
+    if (path == '/flowlens/dashboard') return <String, dynamic>{'uptime': 0};
+    if (path != '/flowlens/mcp' && path != '/flowlens/mcp/permissions') {
       throw StateError('Unexpected $path');
     }
     reads++;
     if (fail) throw Exception('private diagnostic $key');
-    if (path == '/procs/mcp/permissions') {
+    if (path == '/flowlens/mcp/permissions') {
       final update = body as Json;
       if (method != 'POST' || update['revision'] != '$revision' || !enabled) {
         throw StateError('stale revision');

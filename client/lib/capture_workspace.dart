@@ -55,7 +55,7 @@ extension _CaptureToolbox on _Desk {
 
   Future<void> markSessions(Json request) => perform(() async {
     final g = api;
-    final Json snapshot = await g.post('/procs/session-marks', request);
+    final Json snapshot = await g.post('/flowlens/session-marks', request);
     if (!mounted || g != api || !sharedMarks) return;
     update(() => syncMarks(snapshot));
   });
@@ -122,7 +122,7 @@ extension _CaptureToolbox on _Desk {
   }
 
   Future<dynamic> _workspaceCall([Json? request]) => local!.read(
-    '/procs/workspace',
+    '/flowlens/workspace',
     method: request == null ? 'GET' : 'POST',
     body: request,
   );
@@ -216,7 +216,7 @@ extension _CaptureToolbox on _Desk {
     try {
       final Json settings = await _workspaceCall();
       final activeFilters = CaptureFilter.fromJson(
-        await local!.read('/procs/filters'),
+        await local!.read('/flowlens/filters'),
       );
       if (!mounted) return;
       final list = (settings['projects'] as List).cast<Json>();

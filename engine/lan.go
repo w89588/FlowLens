@@ -73,7 +73,7 @@ func (e *Engine) devicePreference(w http.ResponseWriter, r *http.Request) {
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
 	decoder.DisallowUnknownFields()
-	if r.URL.Path == "/procs/sidebar" {
+	if r.URL.Path == "/flowlens/sidebar" {
 		var cmd struct {
 			Window    string
 			Collapsed *bool
@@ -101,7 +101,7 @@ func (e *Engine) devicePreference(w http.ResponseWriter, r *http.Request) {
 		send(w, result, err)
 		return
 	}
-	if r.URL.Path == "/procs/theme" {
+	if r.URL.Path == "/flowlens/theme" {
 		var cmd struct{ Mode string }
 		if decoder.Decode(&cmd) != nil || decoder.Decode(&struct{}{}) != io.EOF || themeMode(cmd.Mode) != cmd.Mode {
 			send(w, nil, errors.New("请选择跟随系统、浅色或深色主题"))

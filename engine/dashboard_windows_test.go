@@ -59,11 +59,11 @@ rules: ["DOMAIN,local.test,First", "MATCH,Second"]
 	if next.Groups[0].Now != "DIRECT" || e.dashboard.catalog != index || cfg.Providers["Online"].Count() != 0 {
 		t.Fatal("poll was stale, rebuilt the index or initialized an offline provider")
 	}
-	status := localDashboardCall(t, e, "/procs/status", "GET", "", false, 200)
+	status := localDashboardCall(t, e, "/flowlens/status", "GET", "", false, 200)
 	if status["lan"] != true || status["preferredLan"] != false {
 		t.Fatal("bound and preferred LAN were confused")
 	}
-	wire := localDashboardCall(t, e, "/procs/dashboard", "GET", "", false, 200)
+	wire := localDashboardCall(t, e, "/flowlens/dashboard", "GET", "", false, 200)
 	if _, ok := wire["recent"].([]any); !ok {
 		t.Fatal("empty recent must be an array")
 	}

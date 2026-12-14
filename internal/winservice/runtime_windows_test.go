@@ -13,23 +13,23 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-const testRuntime = `C:\Program Files\Procs Runtime`
-const testCore = testRuntime + `\procs-core.exe`
-const testService = testRuntime + `\procs-service.exe`
+const testRuntime = `C:\Program Files\FlowLens Runtime`
+const testCore = testRuntime + `\flowlens-core.exe`
+const testService = testRuntime + `\flowlens-service.exe`
 
 // No HKLM/HKCU modifications, SCM calls or file permissions changes. Paths,
 // installation values and security descriptors are synthetic.
 func TestRuntimeLoginPaths(t *testing.T) {
-	const desktop = `D:\自定义 安装\Procs`
+	const desktop = `D:\自定义 安装\FlowLens`
 	got, err := desktopExecutable(strings.ToLower(testCore), testRuntime, func() (string, error) { return desktop, nil })
 	if err != nil || got != desktop+`\FlowLens.exe` {
 		t.Fatal(got, err)
 	}
-	got, err = desktopExecutable(`D:\Portable\procs-core.exe`, testRuntime, func() (string, error) { t.Fatal("portable read registry"); return "", nil })
+	got, err = desktopExecutable(`D:\Portable\flowlens-core.exe`, testRuntime, func() (string, error) { t.Fatal("portable read registry"); return "", nil })
 	if err != nil || got != `D:\Portable\FlowLens.exe` {
 		t.Fatal(got, err)
 	}
-	for _, bad := range []string{"", `\bin`, `.\Procs`, `\\server\share`, `\\?\C:\UI`, `D:\test"\foo`, `D:\foo\..\bar`, `D:\foo:bar`, testRuntime, testRuntime + `\app`} {
+	for _, bad := range []string{"", `\bin`, `.\FlowLens`, `\\server\share`, `\\?\C:\UI`, `D:\test"\foo`, `D:\foo\..\bar`, `D:\foo:bar`, testRuntime, testRuntime + `\app`} {
 		got, err = desktopExecutable(testCore, testRuntime, func() (string, error) { return bad, nil })
 		if err == nil || got != "" {
 			t.Errorf("bad UI path accepted %q", bad)
@@ -45,7 +45,7 @@ func TestRuntimeCallerAndPathTypes(t *testing.T) {
 	if !validCaller(testCore, testRuntime, clientBinary) || !validCaller(testService, testRuntime, serviceBinary) {
 		t.Fatal("current installation rejected")
 	}
-	for _, path := range []string{`C:\Program Files\Procs\procs-core.exe`, `D:\user\Procs Runtime\procs-core.exe`, testService, testCore + ".bak", testRuntime + `\sub\..\procs-core.exe`} {
+	for _, path := range []string{`C:\Program Files\FlowLens\flowlens-core.exe`, `D:\user\FlowLens Runtime\flowlens-core.exe`, testService, testCore + ".bak", testRuntime + `\sub\..\flowlens-core.exe`} {
 		if validCaller(path, testRuntime, clientBinary) {
 			t.Errorf("bad caller %q", path)
 		}

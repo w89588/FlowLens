@@ -80,11 +80,19 @@ func deploymentFixture(t *testing.T, legacy bool) (installerPlan, *fakeRegistere
 	}
 	path := filepath.Join(dir, serviceBinary)
 	if legacy {
-		path = filepath.Join(filepath.Dir(dir), "Procs", serviceBinary)
+		path = filepath.Join(filepath.Dir(dir), "Procs Runtime", legacyServiceBinary)
 	}
 	cfg := mgr.Config{DisplayName: "Procs TUN", Description: "legacy service", ServiceType: windows.SERVICE_WIN32_OWN_PROCESS, ServiceStartName: "LocalSystem", StartType: mgr.StartManual, BinaryPathName: syscall.EscapeArg(path) + " serve " + account}
 	f := &fakeRegisteredService{conf: cfg, state: svc.Running}
 	p := installerPlan{action: "deploy-on", dir: dir, existing: f, apply: c.apply, undo: c.undo, verifyOld: func(exe string) bool { return exe == path }}
+	if legacy {
+		p.replacement = func(owner string) (registeredService, error) {
+			if owner != account {
+				t.Fatal("lost previous service owner")
+			}
+			return &fakeRegisteredService{state: svc.Stopped, failStart: f.failStart}, nil
+		}
+	}
 	return p, f, c
 }
 
@@ -129,9 +137,13 @@ func TestInstallerMigrationAndRepair(t *testing.T) {
 				if f.deletes != 1 || f.starts != 0 {
 					t.Fatal("explicit opt-out ignored")
 				}
+			} else if kind == "legacy" {
+				if f.stops != 1 || f.deletes != 1 || f.starts != 0 {
+					t.Fatal("legacy registration not replaced", f)
+				}
 			} else if f.stops != 1 || f.starts != 1 || f.deletes != 0 || f.conf.BinaryPathName != syscall.EscapeArg(filepath.Join(p.dir, serviceBinary))+" serve "+account {
 				t.Fatal("lost installation account or service", f)
-			} else if Name != "ProcsTun" || f.conf.DisplayName != "FlowLens TUN" || f.conf.Description != serviceConfiguration().Description {
+			} else if Name != "FlowLensTun" || f.conf.DisplayName != "FlowLens TUN" || f.conf.Description != serviceConfiguration().Description {
 				t.Fatal("service metadata was not migrated", f.conf.DisplayName)
 			}
 		})
@@ -155,8 +167,12 @@ func TestInstallerRollback(t *testing.T) {
 				c.key.(*fakeInstallKey).failOnce = coreKey
 			case "settings":
 				f.failUpdate = 1
-			case "start", "legacy":
+			case "start":
 				f.failStart = 1
+			case "legacy":
+				p.replacement = func(string) (registeredService, error) {
+					return &fakeRegisteredService{state: svc.Stopped, failStart: 1}, nil
+				}
 			case "delete":
 				p.action = "deploy-off"
 				p.existing = &deleteFailure{f}
@@ -188,6 +204,55 @@ func TestInstallerRollback(t *testing.T) {
 			}
 			if errors.Is(err, errRollback) || f.conf.BinaryPathName != old.BinaryPathName || f.conf.StartType != mgr.StartManual || (f.state == svc.Running) != (reason != "stopped") {
 				t.Fatal("previous state lost", f, err)
+			}
+		})
+	}
+}
+
+func TestPreviousServiceMigration(t *testing.T) {
+	for _, scenario := range []string{"first-location", "runtime", "invalid", "creation-failure", "deletion-failure", "opt-out"} {
+		t.Run(scenario, func(t *testing.T) {
+			p, original, files := deploymentFixture(t, true)
+			defer files.core.cleanup(true)
+			defer files.service.cleanup(true)
+			before := original.conf
+			replacement := &fakeRegisteredService{state: svc.Stopped}
+			p.replacement = func(owner string) (registeredService, error) {
+				if owner != account || original.state != svc.Stopped || original.deletes != 0 {
+					t.Fatal("must retain the original registration and owner until the new service runs")
+				}
+				if scenario == "creation-failure" {
+					return nil, windows.ERROR_ACCESS_DENIED
+				}
+				return replacement, nil
+			}
+			switch scenario {
+			case "first-location":
+				original.conf.BinaryPathName = syscall.EscapeArg(filepath.Join(filepath.Dir(p.dir), "Procs", legacyServiceBinary)) + " serve " + account
+			case "invalid":
+				original.conf.BinaryPathName = strings.Replace(before.BinaryPathName, "Procs Runtime", "Unrelated", 1)
+			case "deletion-failure":
+				p.existing = &deleteFailure{original}
+			case "opt-out":
+				p.action = "deploy-off"
+			}
+			err := p.run()
+			switch scenario {
+			case "invalid":
+				if !errors.Is(err, errIdentity) || original.stops != 0 || replacement.starts != 0 {
+					t.Fatal("modified unexpected service", err)
+				}
+			case "creation-failure", "deletion-failure":
+				if err == nil || original.state != svc.Running || original.conf.DisplayName != before.DisplayName ||
+					(scenario == "deletion-failure" && (replacement.deletes != 1 || replacement.state != svc.Stopped)) {
+					t.Fatal("migration rollback failed", err)
+				}
+				assertRuntime(t, p.dir, files, files.before)
+			default:
+				if err != nil || original.deletes != 1 || (replacement.state == svc.Running) != (scenario != "opt-out") {
+					t.Fatal("unexpected service state", err)
+				}
+				assertRuntime(t, p.dir, files, files.after)
 			}
 		})
 	}

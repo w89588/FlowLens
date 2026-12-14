@@ -9,14 +9,14 @@ import (
 
 	"github.com/metacubex/mihomo/listener/mixed"
 	"github.com/metacubex/mihomo/listener/sing_tun"
-	"github.com/mintfog/sniffy/procs/internal/winservice"
+	"github.com/mintfog/sniffy/flowlens/internal/winservice"
 )
 
 func TestTunServiceLocalConsent(t *testing.T) {
 	e := &Engine{}
 	for _, m := range []string{"GET", "POST"} {
 		w := httptest.NewRecorder()
-		e.dispatch(w, httptest.NewRequest(m, "/procs/tun-service", nil), true)
+		e.dispatch(w, httptest.NewRequest(m, "/flowlens/tun-service", nil), true)
 		if w.Code != 403 {
 			t.Fatal("paired request allowed", m, w.Code)
 		}
@@ -26,7 +26,7 @@ func TestTunServiceLocalConsent(t *testing.T) {
 	var calls []string
 	api := func(method, body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		e.handleTunService(w, httptest.NewRequest(method, "/procs/tun-service", strings.NewReader(body)), inspect, func(a string) error {
+		e.handleTunService(w, httptest.NewRequest(method, "/flowlens/tun-service", strings.NewReader(body)), inspect, func(a string) error {
 			calls = append(calls, a)
 			return nil
 		})

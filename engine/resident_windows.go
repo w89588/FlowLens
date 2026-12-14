@@ -87,13 +87,13 @@ func (e *Engine) networkPrefs(p residentPrefs) residentPrefs {
 func (e *Engine) trackResident(path string, err error) error {
 	r := &e.resident
 	switch path {
-	case "/procs/entry", "/procs/system", "/procs/tun", "/procs/start", "/procs/port", "/procs/stop":
+	case "/flowlens/entry", "/flowlens/system", "/flowlens/tun", "/flowlens/start", "/flowlens/port", "/flowlens/stop":
 	default:
 		return err
 	}
 	e.health.link.timer.cancel()
 	if err != nil {
-		if path == "/procs/stop" {
+		if path == "/flowlens/stop" {
 			r.stopPending = true
 			r.recordError(err)
 			// Preserve the user's intent even when cleanup still needs a live
@@ -104,7 +104,7 @@ func (e *Engine) trackResident(path string, err error) error {
 				}
 			}
 		}
-		if path == "/procs/start" {
+		if path == "/flowlens/start" {
 			r.recordError(err)
 		}
 		return err
@@ -113,11 +113,11 @@ func (e *Engine) trackResident(path string, err error) error {
 	r.portConflict = false
 	r.retry = false
 	r.stopPending = false
-	if (path == "/procs/tun" || path == "/procs/entry") && e.tunActive() && !e.platform.system {
+	if (path == "/flowlens/tun" || path == "/flowlens/entry") && e.tunActive() && !e.platform.system {
 		r.displaced = false // the user explicitly chose the tunnel again
 	}
 	if r.prefs.Remember {
-		if path == "/procs/port" {
+		if path == "/flowlens/port" {
 			// A port change while an earlier restore is blocked supersedes
 			// the saved listener without starting it.
 			if r.prefs.Running {
@@ -127,7 +127,7 @@ func (e *Engine) trackResident(path string, err error) error {
 			}
 			return nil
 		}
-		if path == "/procs/stop" {
+		if path == "/flowlens/stop" {
 			return e.storeResident(r.prefs.stopped())
 		}
 		return e.storeResident(e.networkPrefs(r.prefs))
@@ -335,13 +335,13 @@ func (e *Engine) retryResident() error {
 	e.health.link.timer.cancel()
 	r := &e.resident
 	if r.stopPending {
-		return e.trackResident("/procs/stop", e.stopNetwork())
+		return e.trackResident("/flowlens/stop", e.stopNetwork())
 	}
 	if r.recovery {
 		if err := e.setSystem(false); err != nil {
 			return err
 		}
-		return e.trackResident("/procs/entry", nil)
+		return e.trackResident("/flowlens/entry", nil)
 	}
 	if r.retry {
 		if r.prefs.takesOver() {
@@ -373,7 +373,7 @@ func (e *Engine) freePort() error {
 		return errors.Join(fmt.Errorf("无法保存端口 %d", port), e.stopNetwork())
 	}
 	e.preferredPort = port
-	return e.trackResident("/procs/start", nil)
+	return e.trackResident("/flowlens/start", nil)
 }
 
 func (e *Engine) residentAPI(w http.ResponseWriter, r *http.Request) {

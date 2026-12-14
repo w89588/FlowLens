@@ -1,4 +1,4 @@
-package dev.procs.app
+package dev.flowlens.app
 
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager

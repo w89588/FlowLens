@@ -1,4 +1,4 @@
-package dev.procs.app
+package dev.flowlens.app
 
 import android.content.Intent
 import android.net.Uri

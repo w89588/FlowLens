@@ -130,7 +130,7 @@ func (e *Engine) tunIPv6Enabled() bool {
 
 func (e *Engine) tunOptions() LC.Tun {
 	p := e.tunPrefs
-	opts := LC.Tun{Enable: true, Device: "Procs", Stack: C.StackTypeMapping[p.Stack], MTU: uint32(p.MTU),
+	opts := LC.Tun{Enable: true, Device: "FlowLens", Stack: C.StackTypeMapping[p.Stack], MTU: uint32(p.MTU),
 		AutoRoute: true, AutoDetectInterface: true, StrictRoute: p.Strict,
 		Inet4Address: []netip.Prefix{netip.MustParsePrefix("172.22.44.1/30")}}
 	ipv6 := e.tunIPv6Enabled()
@@ -174,7 +174,7 @@ func (e *Engine) networkAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		err := e.storePreference("tun.json", p)
-		e.logAction("/procs/network", err)
+		e.logAction("/flowlens/network", err)
 		if err != nil {
 			send(w, nil, err)
 			return

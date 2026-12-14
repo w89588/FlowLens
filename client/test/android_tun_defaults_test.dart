@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 const Json _defaults = {
   'stack': 'gvisor',
@@ -33,8 +33,8 @@ class _Network extends Gateway {
     String method = 'GET',
     Object? body,
   }) async {
-    if (path == '/procs/geo') return {'config': <String, dynamic>{}};
-    expect(path, '/procs/network');
+    if (path == '/flowlens/geo') return {'config': <String, dynamic>{}};
+    expect(path, '/flowlens/network');
     if (method == 'POST') {
       settings = body as Json;
       writes.add(settings);

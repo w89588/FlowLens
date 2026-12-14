@@ -64,7 +64,7 @@
 | HarmonyOS · x64 模拟器 | `-harmonyos-x64-emulator.hap` | 在 DevEco Studio 的 x86_64 模拟器安装未签名调试包。 |
 | 源码 | `-source.zip` | 包含项目源码、上游版本信息、补丁和构建脚本。 |
 
-Windows 包尚未做正式代码签名，Android 测试包使用开发签名。请用同一版本的 `SHA256SUMS.txt` 核对下载文件。升级前建议导出加密配置库。Windows 用户先关闭 TUN 并退出旧版，仍使用 Procs 的用户请手动下载一次 FlowLens。
+Windows 包尚未做正式代码签名，Android 测试包使用开发签名。请用同一版本的 `SHA256SUMS.txt` 核对下载文件。升级前建议导出加密配置库。Windows 用户先关闭 TUN 并退出旧版，旧版便携包请手动下载并完整解压到新目录。
 
 **Windows TUN**　使用后台服务的用户请用安装版升级，保留勾选 TUN 服务。关闭分流配置「网络」中的 IPv6（顶层 `ipv6: false`）后，TUN 下次启动时仅接管 IPv4。若物理网络支持 IPv6，IPv6 流量可能经系统原有路由直连。`dns.ipv6` 仅控制 DNS 的 IPv6 解析。修改配置时 FlowLens 会保留现有连接，需等到方便中断网络时再重新开启 TUN。
 
@@ -72,16 +72,24 @@ Windows 包尚未做正式代码签名，Android 测试包使用开发签名。�
 
 从 0.18.2 起，「检查更新」会显示应用内保存的安装包数量和大小。「另存到下载目录」会将校验通过的更新包复制到手机的「下载」文件夹。「删除安装包」仅清理应用内的更新包，保留另存的副本和配置。
 
+**0.19.0 升级**　首次启动会把旧版配置目录迁移到 FlowLens，新旧目录都存在时优先使用 FlowLens，原目录保留，不自动合并。新版仍能导入旧备份。旧版便携客户端不识别新的内核文件名，请直接下载完整 ZIP。Android 与 HarmonyOS 保留应用标识以便覆盖升级。
+
+### USB 设备联动
+
+1. 在手机系统中打开 USB 调试，只授权自己的电脑。打开手机上的「设备联动」，点击「开启 USB 联动」。
+2. 电脑打开「设备联动」，选择「Android 配对」或「HarmonyOS 配对」，输入手机显示的完整配对码。连接多台设备时填写目标序列号或 HDC 连接标识。
+3. FlowLens 会查找本机调试工具。若未找到，可用路径旁的文件夹按钮选择 [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) 中的 adb.exe，或 DevEco Studio SDK 中的 hdc.exe。Linux 对应文件为 adb、hdc。也可将完整的 platform-tools 文件夹放在 FlowLens 主程序旁。安装包不含第三方调试工具。
+4. 配对码限用一次。电脑断开时会移除本次端口转发，手机可随时关闭联动。没有调试工具时可用同一局域网扫码配对。
+
 ### Linux 和 HarmonyOS 首次使用
 
 两个平台均可在首页启动本机代理。在需要调试的应用里设置 HTTP 或 SOCKS5 代理 `127.0.0.1:17891`，端口以首页为准。测试完成后清除测试应用的代理设置，再停止代理。
 
 - **Linux**　建议使用 Ubuntu 22.04 或更新的 x64 桌面，需 GTK 3、OpenGL 与中文字体。可使用配置库、策略组、实时连接、独立抓包窗口和 HAR 导入导出。HTTPS 调试请手动导出公开证书并在目标应用配置信任。系统代理、开机启动、网络场景和 MCP 暂不可用。TUN 需 `/dev/net/tun` 和内核进程的 `CAP_NET_ADMIN` 权限，程序不会自动提权。更新请完整解压到新目录。
 - **HarmonyOS**　与 Android 共用配置库、订阅、节点、分流、拓扑和抓包工作台。启动代理后选择抓包范围。HTTPS 调试需要额外确认，测试应用需信任对应 CA。无法打开安装窗口时可导出公开证书。
-- **设备联动**　可以扫描电脑配对二维码，或在手机开启 USB 联动，在电脑选择「HarmonyOS 配对」并指定 DevEco Studio 的 HDC。配对码只用一次，结束时在手机关闭联动。
 - **鸿蒙 VPN**　TUN 需系统授权。部分模拟器缺少授权窗口，可使用手动代理。API 23 起尝试查询连接 UID，解析包名另需受限权限。公开包未申请此权限，UID 或未知身份不能用于按包名分流和信任判断。网络场景按网关识别，切换配置需手动确认。真机接管和后台持续运行仍需实机验证。
 - **鸿蒙升级**　检查更新后可下载、校验并导出 HAP。真机需[调试签名](https://developer.huawei.com/consumer/cn/doc/app/agc-help-debug-overview-0000001955332054/)。请先备份配置，保留原包名和签名身份。首次读取旧密钥时会迁移到 HUKS 保护，迁移后请勿直接降级或卸载。
-- **数据**　Linux 使用 `$XDG_CONFIG_HOME/Procs`，默认 `~/.config/Procs`。Linux 配置密钥依靠系统用户权限隔离，鸿蒙使用应用沙箱和 HUKS。请使用带密码的备份迁移配置，勿共享应用目录。
+- **数据**　Linux 使用 `$XDG_CONFIG_HOME/FlowLens`，默认 `~/.config/FlowLens`。Linux 配置密钥依靠系统用户权限隔离，鸿蒙使用应用沙箱和 HUKS。请使用带密码的备份迁移配置，勿共享应用目录。
 
 ## 使用说明
 
@@ -132,7 +140,7 @@ pwsh -NoProfile -File scripts/build.ps1 -Target android
 
 在 Linux x64 上运行 `bash scripts/build-linux.sh`。在 Windows x64 上安装 DevEco Studio 26.0.0 并运行 `pwsh -NoProfile -File scripts/build-harmony.ps1 -DevEco "D:\DevEco Studio"`，路径替换为实际安装目录。鸿蒙与 Android 共用客户端源码，系统适配位于 `harmony/`，通过 `cmd/flowlens-ohos/` 连接内核。详见[构建环境和验证方法](CONTRIBUTING.md)。
 
-首次构建会联网获取固定版本的依赖、应用补丁，产物写入 `dist/`。Flutter 界面位于 `client/`，Go 内核位于 `engine/`。Windows 和 Linux 通过 `cmd/procs/` 启动内核进程，Android 通过 `mobile/` 将内核编入应用。
+首次构建会联网获取固定版本的依赖、应用补丁，产物写入 `dist/`。Flutter 界面位于 `client/`，Go 内核位于 `engine/`。Windows 和 Linux 通过 `cmd/flowlens/` 启动内核进程，Android 通过 `mobile/` 将内核编入应用。
 
 ## 协作者清单
 

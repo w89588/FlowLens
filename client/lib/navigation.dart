@@ -11,7 +11,7 @@ extension _Navigation on _Desk {
       sidebarCollapsed = !previous;
     });
     try {
-      await gateway.post('/procs/sidebar', {
+      await gateway.post('/flowlens/sidebar', {
         'window': widget.captureOnly ? 'capture' : 'main',
         'collapsed': !previous,
       });

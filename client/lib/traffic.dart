@@ -217,7 +217,7 @@ extension _Traffic on _Desk {
 
   Future<void> _applyPolicy(CaptureFilter next) async {
     await perform(() async {
-      await local!.post('/procs/filters', next.toJson());
+      await local!.post('/flowlens/filters', next.toJson());
       if (!mounted) return;
       update(() {
         syncFilter(next);
@@ -347,7 +347,7 @@ extension _Traffic on _Desk {
             rows = [];
             generation++;
           });
-          await command('/procs/clear');
+          await command('/flowlens/clear');
         }
         return;
       }
@@ -712,7 +712,7 @@ extension _Traffic on _Desk {
                                   ? null
                                   : TextButton.icon(
                                       onPressed: !running
-                                          ? () => command('/procs/start', {
+                                          ? () => command('/flowlens/start', {
                                               'port': port,
                                             })
                                           : captureMode,

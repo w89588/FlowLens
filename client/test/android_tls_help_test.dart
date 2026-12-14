@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 const _target = 'api.example.test:443';
 const _otherPort = 'api.example.test:8443';
@@ -53,14 +53,14 @@ class _AndroidProbe extends Gateway {
   }) async {
     if (method != 'GET') writes.add('$method $path');
     switch (path) {
-      case '/procs/status':
+      case '/flowlens/status':
         return {
           'port': 17891,
           'capture': {'mode': 'scope'},
         };
-      case '/procs/https':
+      case '/flowlens/https':
         return {'enabled': false, 'mode': 'allow', 'allow': [], 'deny': []};
-      case '/procs/ca':
+      case '/flowlens/ca':
         if (failCA) throw StateError('certificate store unavailable');
         return {
           'name': 'FlowLens Local Debug CA',
@@ -70,7 +70,7 @@ class _AndroidProbe extends Gateway {
           'sha256': 'AB' * 32,
           'notAfter': '2060-01-01T00:00:00Z',
         };
-      case '/procs/https/diagnostics':
+      case '/flowlens/https/diagnostics':
         return diagnostics;
       case _bypass:
         return direct;

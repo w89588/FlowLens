@@ -76,7 +76,7 @@ func (e *Engine) setTun(on bool) error {
 func (e *Engine) entryHealth(s *entryReport) {
 	s.Proxy = "由各应用单独设置代理"
 	if e.tunActive() {
-		s.Adapter = "Procs · TUN 已启用"
+		s.Adapter = "FlowLens · TUN 已启用"
 	} else if err := checkTunAccess(); err != nil {
 		s.Adapter = err.Error()
 	}
@@ -128,7 +128,7 @@ func linuxLink() linkObservation {
 	var v linkObservation
 	for _, row := range strings.Split(string(routes), "\n") {
 		p := strings.Fields(row)
-		if len(p) < 8 || p[1] != "00000000" || p[7] != "00000000" || p[0] == "Procs" {
+		if len(p) < 8 || p[1] != "00000000" || p[7] != "00000000" || p[0] == "FlowLens" {
 			continue
 		}
 		metric, err := strconv.ParseInt(p[6], 10, 64)

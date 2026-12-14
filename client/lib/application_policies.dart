@@ -208,7 +208,7 @@ class _ApplicationEditorState extends State<_ApplicationEditor> {
     final names = <String>{};
     if (Gateway.desktop) {
       try {
-        final result = await widget.api.post('/procs/workspace', {
+        final result = await widget.api.post('/flowlens/workspace', {
           'action': 'processes',
         });
         names.addAll(_strings(result));
@@ -217,7 +217,7 @@ class _ApplicationEditorState extends State<_ApplicationEditor> {
       }
     }
     try {
-      final report = await widget.api.read('/procs/network-health?apps=1');
+      final report = await widget.api.read('/flowlens/network-health?apps=1');
       for (final app in _maps(report['apps'])) {
         final name = app['app'] as String? ?? '';
         if (!['其他应用', '未知应用', '未识别', '未知进程'].contains(name)) names.add(name);

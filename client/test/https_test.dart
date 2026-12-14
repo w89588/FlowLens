@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _Probe extends Gateway {
   _Probe() : super(Uri.parse('http://127.0.0.1:1'), 'local');
@@ -28,16 +28,16 @@ class _Probe extends Gateway {
   }) async {
     if (method != 'GET') writes.add('$method $path');
     switch (path) {
-      case '/procs/status':
+      case '/flowlens/status':
         return {
           'port': 17891,
           'capture': {'mode': 'all'},
           'https': settings,
         };
-      case '/procs/https':
+      case '/flowlens/https':
         if (method == 'POST') settings = body as Json;
         return settings;
-      case '/procs/ca':
+      case '/flowlens/ca':
         return {
           'name': 'FlowLens Local Debug CA',
           'trusted': trusted,
@@ -46,11 +46,11 @@ class _Probe extends Gateway {
           'sha256': 'AB' * 32,
           'notAfter': '2060-01-01T00:00:00Z',
         };
-      case '/procs/ca/install':
+      case '/flowlens/ca/install':
         expect(body, {'sha256': 'AB' * 32});
         trusted = true;
         return null;
-      case '/procs/https/diagnostics':
+      case '/flowlens/https/diagnostics':
         return <Json>[
           {
             'host': 'example.test:443',

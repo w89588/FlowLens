@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _TrialMock extends Gateway {
   _TrialMock() : super(Uri.parse('http://127.0.0.1:1'), 'demo');
@@ -34,16 +34,16 @@ class _TrialMock extends Gateway {
     Object? body,
   }) async {
     switch (path) {
-      case '/procs/status':
+      case '/flowlens/status':
         return <String, dynamic>{
           'port': 17891,
           'capture': {'mode': 'off'},
           'mode': active['mode'],
           'trialUntil': active['trialUntil'] ?? 0,
         };
-      case '/procs/nodes':
+      case '/flowlens/nodes':
         return <String, dynamic>{};
-      case '/procs/config':
+      case '/flowlens/config':
         if (method == 'GET') return active;
         final cmd = body as Json;
         commands.add(cmd);
@@ -86,7 +86,7 @@ class _TrialMock extends Gateway {
         }
         active = {...preview, 'revision': 'b'};
         return active;
-      case '/procs/library':
+      case '/flowlens/library':
         commands.add(body as Json);
         return <String, dynamic>{'applied': true};
       default:

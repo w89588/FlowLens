@@ -12,7 +12,7 @@ func TestReconnectWindowsDefaults(t *testing.T) {
 	adapters := map[uint32]linkAdapter{
 		2: {kind: "Wi-Fi", metric4: 30, signature: "wifi"},
 		3: {kind: "以太网", metric4: 10, signature: "wired"},
-		4: {kind: "Procs", tunnel: true, ours: true},
+		4: {kind: "FlowLens", tunnel: true, ours: true},
 	}
 	routes := []linkRoute{{index: 2, metric: 10}, {index: 3, metric: 10}, {index: 4}}
 	first := selectLink(adapters, routes, true)
@@ -29,7 +29,7 @@ func TestReconnectWindowsDefaults(t *testing.T) {
 		t.Fatal("DNS-only change missed")
 	}
 	if !selectLink(adapters, routes, false).external {
-		t.Fatal("unexpected Procs adapter ignored")
+		t.Fatal("unexpected FlowLens adapter ignored")
 	}
 	if !selectLink(adapters, append(routes, linkRoute{index: 2, bits: 1}), true).external {
 		t.Fatal("other VPN split default ignored")
@@ -75,7 +75,7 @@ func TestReconnectNeverReacquireAfterStopOrOtherVPN(t *testing.T) {
 	if !errors.Is(e.checkResumeLink(linkObservation{known: true, online: true, external: true}), errOtherTunnel) {
 		t.Fatal("external tunnel accepted")
 	}
-	for _, operation := range []string{"/procs/entry", "/procs/port", "/procs/start", "/procs/stop"} {
+	for _, operation := range []string{"/flowlens/entry", "/flowlens/port", "/flowlens/start", "/flowlens/stop"} {
 		e.health.link.timer.arm(time.Now())
 		_ = e.trackResident(operation, nil)
 		if e.health.link.timer.armed() {
@@ -99,7 +99,7 @@ func TestReconnectCancelOnlyCurrentStartup(t *testing.T) {
 	e.resident.retry = true
 	e.health.link.timer.arm(time.Now())
 	w := httptest.NewRecorder()
-	e.residentAPI(w, httptest.NewRequest("POST", "/procs/resident", strings.NewReader(`{"action":"cancelStartup"}`)))
+	e.residentAPI(w, httptest.NewRequest("POST", "/flowlens/resident", strings.NewReader(`{"action":"cancelStartup"}`)))
 	if w.Code != 200 || e.health.link.timer.armed() || e.resident.retry || !e.resident.prefs.Running || !e.resident.prefs.Remember || len(f.writes) != 0 {
 		t.Fatal("cancel changed durable authorization or failed to cancel retry")
 	}

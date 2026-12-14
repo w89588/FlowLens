@@ -29,7 +29,7 @@ type linkRoute struct {
 	gateway       windows.RawSockaddrInet
 }
 
-// Track the effective IPv4 and IPv6 defaults independently, ignoring Procs'
+// Track the effective IPv4 and IPv6 defaults independently, ignoring FlowLens'
 // own routes. Split-default routes from another VPN inhibit automatic takeover.
 func selectLink(adapters map[uint32]linkAdapter, routes []linkRoute, ownTun bool) linkObservation {
 	snapshot := linkObservation{known: true}
@@ -112,7 +112,7 @@ func readLink(ownTun bool) linkObservation {
 		}
 		label := windows.UTF16PtrToString(a.FriendlyName)
 		fields := strings.ToLower(label + " " + windows.UTF16PtrToString(a.Description))
-		u := linkAdapter{network: a.NetworkGuid, index: a.IfIndex, metric4: a.Ipv4Metric, metric6: a.Ipv6Metric, kind: "其他网络", ours: strings.EqualFold(label, "Procs")}
+		u := linkAdapter{network: a.NetworkGuid, index: a.IfIndex, metric4: a.Ipv4Metric, metric6: a.Ipv6Metric, kind: "其他网络", ours: strings.EqualFold(label, "FlowLens")}
 		switch a.IfType {
 		case windows.IF_TYPE_IEEE80211:
 			u.kind = "Wi-Fi"

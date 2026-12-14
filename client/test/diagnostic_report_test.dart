@@ -3,8 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:procs/gateway.dart';
-import 'package:procs/main.dart';
+import 'package:flowlens/gateway.dart';
+import 'package:flowlens/main.dart';
 
 class _ReportMock extends Gateway {
   _ReportMock() : super(Uri.parse('http://127.0.0.1:1'), 'unused');
@@ -16,7 +16,7 @@ class _ReportMock extends Gateway {
     String method = 'GET',
     Object? body,
   }) async {
-    expect(path, '/procs/report');
+    expect(path, '/flowlens/report');
     if (method == 'POST') {
       expect((body as Json)['action'], 'clear');
       cleared = true;

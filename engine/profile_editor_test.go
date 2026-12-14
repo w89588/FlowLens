@@ -103,7 +103,7 @@ rules: ["MATCH,DIRECT"]
 		geoRules[geo] = rule.(*RC.GEOIP)
 		preview := &Engine{home: e.home, token: "preview", profile: Profile{YAML: source + "geodata-mode: " + geo + "\n"}}
 		get := httptest.NewRecorder()
-		preview.configEditor(get, httptest.NewRequest("GET", "/procs/config", nil))
+		preview.configEditor(get, httptest.NewRequest("GET", "/flowlens/config", nil))
 		var result struct{ Data map[string]any }
 		if err := json.Unmarshal(get.Body.Bytes(), &result); err != nil || get.Code != 200 {
 			t.Fatalf("GET config: %s", get.Body.String())
@@ -126,7 +126,7 @@ rules: ["MATCH,DIRECT"]
 					"rules":        append(rules, "MATCH,FlowLens 快速策略"),
 				}})
 				rr := httptest.NewRecorder()
-				preview.configEditor(rr, httptest.NewRequest("POST", "/procs/config", bytes.NewReader(body)))
+				preview.configEditor(rr, httptest.NewRequest("POST", "/flowlens/config", bytes.NewReader(body)))
 				if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"include-all":true`) || !strings.Contains(rr.Body.String(), "MATCH,FlowLens 快速策略") {
 					t.Fatalf("geodata-mode=%s, group=%s: %s", geo, kind, rr.Body.String())
 				}
@@ -154,7 +154,7 @@ func TestProfileEditorAPI(t *testing.T) {
 		t.Helper()
 		data, _ := json.Marshal(body)
 		rr := httptest.NewRecorder()
-		e.dispatch(rr, httptest.NewRequest(method, "/procs/config", bytes.NewReader(data)), false)
+		e.dispatch(rr, httptest.NewRequest(method, "/flowlens/config", bytes.NewReader(data)), false)
 		if strings.Contains(rr.Body.String(), "fixture-secret") {
 			t.Fatal("credential leaked")
 		}
@@ -172,7 +172,7 @@ func TestProfileEditorAPI(t *testing.T) {
 	groups := before["proxy-groups"].([]any)
 	groups[0].(map[string]any)["name"] = "Updated"
 	denial := httptest.NewRecorder()
-	e.dispatch(denial, httptest.NewRequest("GET", "/procs/config", nil), true)
+	e.dispatch(denial, httptest.NewRequest("GET", "/flowlens/config", nil), true)
 	if denial.Code != 403 {
 		t.Fatal("paired device access")
 	}

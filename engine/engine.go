@@ -94,7 +94,10 @@ func (e *Engine) Endpoint() string {
 }
 
 func New(base string) (*Engine, error) {
-	platform.ProcsHome = base
+	if err := migrateConfiguration(base); err != nil {
+		return nil, err
+	}
+	platform.FlowLensHome = base
 	home, err := platform.ConfigDir()
 	if err != nil {
 		return nil, err
@@ -116,14 +119,14 @@ func New(base string) (*Engine, error) {
 		return nil, err
 	}
 	tunnel.Inspect = e.inspect
-	tunnel.OnProcsRoute = func(m *C.Metadata, r C.Rule, conn C.Connection) {
+	tunnel.OnFlowLensRoute = func(m *C.Metadata, r C.Rule, conn C.Connection) {
 		row := record(e.history.next.Add(1), m, r)
 		row.Chain = append([]string(nil), conn.Chains()...)
 		e.history.add(row)
 	}
-	types.ProcsDial = e.dial
-	types.ProcsTrace = e.timings.trace
-	types.ProcsBody = traceBody
+	types.FlowLensDial = e.dial
+	types.FlowLensTrace = e.timings.trace
+	types.FlowLensBody = traceBody
 	e.app, err = app.Build(Config{}, false)
 	if err != nil {
 		return nil, err
@@ -267,9 +270,14 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 	e.dispatch(w, r, false)
 }
 func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
+	// Old paired desktops use the previous prefix. Normalize it before
+	// checking remote permissions so both versions share one policy.
+	if remote && strings.HasPrefix(r.URL.Path, "/procs/") {
+		r.URL.Path = "/flowlens/" + strings.TrimPrefix(r.URL.Path, "/procs/")
+	}
 	path := r.URL.Path
 	limit := int64(20 << 20)
-	if !remote && path == "/procs/backup" {
+	if !remote && path == "/flowlens/backup" {
 		limit = 90 << 20
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
@@ -285,7 +293,7 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		e.handler.ServeHTTP(w, r)
 		return
 	}
-	if path == "/procs/status" && r.Method == "GET" {
+	if path == "/flowlens/status" && r.Method == "GET" {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		up, down := statistic.DefaultManager.Now()
@@ -318,15 +326,15 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		send(w, status, nil)
 		return
 	}
-	if path == "/procs/timing" && r.Method == "GET" {
+	if path == "/flowlens/timing" && r.Method == "GET" {
 		send(w, e.timings.snapshot(r.URL.Query().Get("flow")), nil)
 		return
 	}
-	if path == "/procs/changes" && r.Method == "GET" {
+	if path == "/flowlens/changes" && r.Method == "GET" {
 		e.streamChanges(w, r)
 		return
 	}
-	if path == "/procs/history" && r.Method == "GET" {
+	if path == "/flowlens/history" && r.Method == "GET" {
 		// Paired viewers receive only the same fixed outcome text as the
 		// change feed. HTTPS settings and diagnostic records stay local.
 		send(w, e.annotateTLS(e.history.list(500)), nil)
@@ -340,20 +348,20 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		return
 	}
 	switch path {
-	case "/procs/session-marks":
+	case "/flowlens/session-marks":
 		e.sessionMarksAPI(w, r)
 		return
-	case "/procs/dashboard":
+	case "/flowlens/dashboard":
 		if r.Method != http.MethodGet {
 			http.Error(w, "GET required", 405)
 			return
 		}
 		send(w, e.dashboardSnapshot(), nil)
 		return
-	case "/procs/theme", "/procs/lan", "/procs/sidebar":
+	case "/flowlens/theme", "/flowlens/lan", "/flowlens/sidebar":
 		e.devicePreference(w, r)
 		return
-	case "/procs/timeline":
+	case "/flowlens/timeline":
 		if r.Method != "GET" {
 			http.Error(w, "GET required", 405)
 			return
@@ -361,10 +369,10 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		v, err := e.captureTimeline(r)
 		send(w, v, err)
 		return
-	case "/procs/insights":
+	case "/flowlens/insights":
 		e.insightsAPI(w, r)
 		return
-	case "/procs/rule-hits":
+	case "/flowlens/rule-hits":
 		if r.Method != "GET" {
 			http.Error(w, "GET required", 405)
 			return
@@ -374,61 +382,61 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		e.mu.Unlock()
 		send(w, stats, nil)
 		return
-	case "/procs/tun-service":
+	case "/flowlens/tun-service":
 		e.tunServiceAPI(w, r)
 		return
-	case "/procs/smart-routing":
+	case "/flowlens/smart-routing":
 		e.smartAPI(w, r)
 		return
-	case "/procs/topology":
+	case "/flowlens/topology":
 		e.topologyAPI(w, r)
 		return
-	case "/procs/network-health":
+	case "/flowlens/network-health":
 		e.networkHealthAPI(w, r)
 		return
-	case "/procs/rule-market":
+	case "/flowlens/rule-market":
 		e.ruleMarket(w, r)
 		return
-	case "/procs/report":
+	case "/flowlens/report":
 		e.reportAPI(w, r)
 		return
-	case "/procs/app-update":
+	case "/flowlens/app-update":
 		e.appUpdate(w, r)
 		return
-	case "/procs/workspace":
+	case "/flowlens/workspace":
 		e.workspaceAPI(w, r)
 		return
-	case "/procs/library":
+	case "/flowlens/library":
 		e.libraryAPI(w, r)
 		return
-	case "/procs/resident":
+	case "/flowlens/resident":
 		e.residentAPI(w, r)
 		return
-	case "/procs/network":
+	case "/flowlens/network":
 		e.networkAPI(w, r)
 		return
-	case "/procs/geo":
+	case "/flowlens/geo":
 		e.geoAPI(w, r)
 		return
-	case "/procs/backup":
+	case "/flowlens/backup":
 		e.backupAPI(w, r)
 		return
-	case "/procs/dns-test":
+	case "/flowlens/dns-test":
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST required", 405)
 			return
 		}
 		e.testDNS(w, r)
 		return
-	case "/procs/config":
+	case "/flowlens/config":
 		e.configEditor(w, r)
 		return
-	case "/procs/filters":
+	case "/flowlens/filters":
 		e.captureFilters(w, r)
 		return
 	}
 	if r.Method == "GET" {
-		if path == "/procs/ca" {
+		if path == "/flowlens/ca" {
 			v, err := e.caStatus()
 			send(w, v, err)
 			return
@@ -436,16 +444,16 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		switch path {
-		case "/procs/https":
+		case "/flowlens/https":
 			send(w, e.https, nil)
-		case "/procs/https/diagnostics":
+		case "/flowlens/https/diagnostics":
 			send(w, e.diagnosticsList(), nil)
-		case "/procs/pair-addresses":
+		case "/flowlens/pair-addresses":
 			addresses, err := pairAddresses()
 			send(w, addresses, err)
-		case "/procs/claim":
+		case "/flowlens/claim":
 			send(w, e.pairing.pending.Swap(nil), nil)
-		case "/procs/profile":
+		case "/flowlens/profile":
 			p := e.profile
 			p.Overrides = maps.Clone(p.Overrides)
 			for k := range p.Overrides {
@@ -455,9 +463,9 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 				Profile
 				Revision string `json:"revision"`
 			}{p, e.library.Revision}, nil)
-		case "/procs/nodes":
+		case "/flowlens/nodes":
 			send(w, nodes(e.library.Revision), nil)
-		case "/procs/connections":
+		case "/flowlens/connections":
 			send(w, statistic.DefaultManager.Snapshot(), nil)
 		default:
 			http.NotFound(w, r)
@@ -468,7 +476,7 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		http.Error(w, "POST required", 405)
 		return
 	}
-	if path == "/procs/https" {
+	if path == "/flowlens/https" {
 		e.updateHTTPS(w, r)
 		return
 	}
@@ -487,15 +495,15 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		send(w, nil, err)
 		return
 	}
-	if path == "/procs/refresh" {
+	if path == "/flowlens/refresh" {
 		send(w, nil, e.refresh(r.Context(), cmd.Profile, cmd.Revision))
 		return
 	}
-	if path == "/procs/ca/install" {
+	if path == "/flowlens/ca/install" {
 		send(w, nil, e.installCA(cmd.SHA256))
 		return
 	}
-	if path == "/procs/speed" {
+	if path == "/flowlens/speed" {
 		sample := e.insights.probe(cmd.Name)
 		delay, err := speed(r.Context(), cmd.Name)
 		if r.Context().Err() == nil {
@@ -504,7 +512,7 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		send(w, delay, err)
 		return
 	}
-	if path == "/procs/pair" {
+	if path == "/flowlens/pair" {
 		v, err := e.pair(cmd.Enabled, cmd.LAN != nil && *cmd.LAN, cmd.Host, cmd.Mode == "invite")
 		send(w, v, err)
 		return
@@ -512,30 +520,30 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var err error
-	if e.trial != nil && (path == "/procs/profile" || path == "/procs/mode" || path == "/procs/select") {
+	if e.trial != nil && (path == "/flowlens/profile" || path == "/flowlens/mode" || path == "/flowlens/select") {
 		send(w, nil, errTrialActive)
 		return
 	}
 	switch path {
-	case "/procs/start":
+	case "/flowlens/start":
 		lan := e.preferredLAN
 		if cmd.LAN != nil {
 			lan = *cmd.LAN
 		}
 		err = e.start(cmd.Port, lan)
-	case "/procs/stop":
+	case "/flowlens/stop":
 		err = e.stopNetwork()
-	case "/procs/system":
+	case "/flowlens/system":
 		err = e.setEntryEnabled("system", cmd.Enabled)
-	case "/procs/tun":
+	case "/flowlens/tun":
 		err = e.setEntryEnabled("tun", cmd.Enabled)
-	case "/procs/entry":
+	case "/flowlens/entry":
 		err = e.switchEntry(cmd.Mode)
-	case "/procs/startup":
+	case "/flowlens/startup":
 		err = e.configureStartup(cmd.Enabled)
-	case "/procs/port":
+	case "/flowlens/port":
 		err = e.setPort(cmd.Port)
-	case "/procs/profile":
+	case "/flowlens/profile":
 		if cmd.Revision != "" && e.library.Revision != cmd.Revision {
 			err = staleLibrary
 			break
@@ -548,13 +556,13 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		if err == nil {
 			e.warning = ""
 		}
-	case "/procs/capture":
+	case "/flowlens/capture":
 		err = e.setCapture(cmd.Capture)
-	case "/procs/clear":
+	case "/flowlens/clear":
 		e.clearSessions()
-	case "/procs/mode":
+	case "/flowlens/mode":
 		err = e.setProfileMode(cmd.Mode)
-	case "/procs/select":
+	case "/flowlens/select":
 		// Older clients do not send a revision. A choice made from a snapshot
 		// must never mutate a new subscription with identical display names.
 		if cmd.Revision != "" && cmd.Revision != e.library.Revision {

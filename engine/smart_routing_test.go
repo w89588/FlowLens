@@ -275,7 +275,7 @@ func TestSmartLocalOnly(t *testing.T) {
 		{"GET", "", true, 403}, {"POST", `{"action":"pause"}`, true, 403}, {"POST", `{"action":"probe","url":"https://test.invalid"}`, false, 400}, {"POST", `{"action":"pause"}`, false, 200}, {"GET", "", false, 200},
 	} {
 		w := httptest.NewRecorder()
-		e.dispatch(w, httptest.NewRequest(tc.method, "/procs/smart-routing", strings.NewReader(tc.body)), tc.remote)
+		e.dispatch(w, httptest.NewRequest(tc.method, "/flowlens/smart-routing", strings.NewReader(tc.body)), tc.remote)
 		if w.Code != tc.code {
 			t.Fatalf("want %d got %d", tc.code, w.Code)
 		}

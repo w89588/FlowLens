@@ -126,7 +126,7 @@ func TestGeoVersionDownloadAndRollback(t *testing.T) {
 		t.Helper()
 		body, _ := json.Marshal(map[string]any{"action": action, "enabled": true})
 		w := httptest.NewRecorder()
-		e.dispatch(w, httptest.NewRequest("POST", "/procs/geo", bytes.NewReader(body)), false)
+		e.dispatch(w, httptest.NewRequest("POST", "/flowlens/geo", bytes.NewReader(body)), false)
 		if w.Code != code {
 			t.Fatalf("geo %s returned %d: %s", action, w.Code, w.Body.String())
 		}

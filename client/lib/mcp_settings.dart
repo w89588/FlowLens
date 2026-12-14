@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-const _mcpPath = '/procs/mcp';
+const _mcpPath = '/flowlens/mcp';
 
 extension _McpSettings on _Desk {
   Future<void> openMcp({bool? enabled}) async {

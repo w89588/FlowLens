@@ -1,7 +1,7 @@
 param([ValidateSet("arm64","amd64")][string]$Arch = "arm64", [string]$ExpectedVersion)
 . "$PSScriptRoot/env.ps1"
 . "$PSScriptRoot/version.ps1"
-$release = Get-ProcsVersion -ProjectRoot $root
+$release = Get-FlowLensVersion -ProjectRoot $root
 if ($ExpectedVersion -and $ExpectedVersion -ne $release.Flutter) { throw 'Version changed during Android build' }
 $env:ANDROID_NDK_HOME="$env:ANDROID_HOME\ndk\28.2.13676358"
 $env:Path="$env:JAVA_HOME\bin;$root\.tools\bin;$env:Path"
@@ -13,7 +13,7 @@ try {
     $env:GOARCH=$Arch
     $env:CGO_ENABLED='1'
     $packages = go list -mod=readonly -deps -tags=with_gvisor ./mobile
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
     if ($packages -match '^github\.com/(modelcontextprotocol/go-sdk|mintfog/sniffy/internal/mcp)(/|$)') {
         throw 'The Android engine must not link MCP. Check the mobile imports and Sniffy patch.'
     }
@@ -30,7 +30,7 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 Push-Location .upstream/flclash/core
 try {
     $toolDir = go list -mod=readonly -f '{{.Dir}}' golang.org/x/mobile/cmd/gomobile
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
     $source = Join-Path $toolDir 'bind.go'
     $text = [IO.File]::ReadAllText($source)
     $marker = 'bs, err := f.Format()'
@@ -50,7 +50,7 @@ for _, replacement := range f.Replace {
         bs, err := f.Format()
 '@
     $pin = go list -mod=readonly -m -f '{{.Version}}' golang.org/x/mobile
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
     $build = Join-Path $work "tool-$pin"
     New-Item -ItemType Directory -Path $build -Force | Out-Null
     Get-ChildItem -LiteralPath $toolDir -File -Filter '*.go' | Where-Object { $_.Name -notlike '*_test.go' -and $_.Name -ne 'bind.go' } | ForEach-Object {
@@ -58,19 +58,19 @@ for _, replacement := range f.Replace {
     }
     [IO.File]::WriteAllText((Join-Path $build 'bind.go'), $text.Replace($marker,$patch), $utf8)
     $toolModules = go list -mod=readonly -deps -f '{{with .Module}}require {{.Path}} {{.Version}}{{end}}' golang.org/x/mobile/cmd/gomobile
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
     $requirements = $toolModules | Where-Object { $_ } | Sort-Object -Unique
-    @("module golang.org/x/mobile/cmd/procsbind","go 1.27.3") + $requirements | Set-Content -LiteralPath "$build\go.mod" -Encoding ascii
+    @("module golang.org/x/mobile/cmd/flowlensbind","go 1.27.3") + $requirements | Set-Content -LiteralPath "$build\go.mod" -Encoding ascii
     Copy-Item -LiteralPath 'go.sum' -Destination "$build\go.sum" -Force
     Push-Location $build
     try {
         go build -mod=mod -trimpath -o "$work\gomobile.exe" .
-        Assert-ProcsSuccess
+        Assert-FlowLensSuccess
     } finally { Pop-Location }
     go build -mod=readonly -trimpath -o "$work\gobind.exe" golang.org/x/mobile/cmd/gobind
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
 } finally { Pop-Location }
-$out = if ($Arch -eq 'amd64') { 'build/procs.aar' } else { 'client/android/app/libs/procs.aar' }
+$out = if ($Arch -eq 'amd64') { 'build/flowlens.aar' } else { 'client/android/app/libs/flowlens.aar' }
 $priorGoFlags,$priorTemp,$priorTmp,$priorPath=$env:GOFLAGS,$env:TEMP,$env:TMP,$env:Path
 try {
     $env:Path="$work;$priorPath"
@@ -78,7 +78,7 @@ try {
     $env:TMP=$work
     $env:GOFLAGS='-mod=mod'
     & "$work\gomobile.exe" bind -trimpath -tags=with_gvisor -androidapi 29 -target "android/$Arch" -ldflags="-s -w" -o $out ./mobile
-    Assert-ProcsSuccess
+    Assert-FlowLensSuccess
 } finally {
     $env:GOFLAGS,$env:TEMP,$env:TMP,$env:Path=$priorGoFlags,$priorTemp,$priorTmp,$priorPath
 }

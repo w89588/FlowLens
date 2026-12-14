@@ -221,7 +221,7 @@ func (e *Engine) configEditor(w http.ResponseWriter, r *http.Request) {
 		err = e.beginTrial(p, req.TrialSeconds)
 	} else {
 		err = e.apply(p, true)
-		e.logAction("/procs/config", err)
+		e.logAction("/flowlens/config", err)
 	}
 	if err != nil {
 		send(w, nil, err)

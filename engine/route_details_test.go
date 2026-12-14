@@ -34,7 +34,7 @@ func testCapturedRoute(t *testing.T, e *Engine, call func(string, string, string
 	if row.Policy != "SELECT" || len(row.Chain) != 2 || row.Chain[0] != "LOCAL" {
 		t.Fatalf("missing policy path %+v", row)
 	}
-	data := call("GET", "/procs/timing?flow="+row.Flow, "", 200)
+	data := call("GET", "/flowlens/timing?flow="+row.Flow, "", 200)
 	var timing struct{ Data map[string]any }
 	if json.Unmarshal([]byte(data), &timing) != nil {
 		t.Fatal("invalid timing response")
@@ -47,21 +47,21 @@ func testCapturedRoute(t *testing.T, e *Engine, call func(string, string, string
 	if timing.Data["tls"] != nil || timing.Data["ips"] != nil {
 		t.Error("TCP peer mistaken for HTTP target")
 	}
-	call("GET", "/procs/timing?flow="+row.Flow, "", 401)
+	call("GET", "/flowlens/timing?flow="+row.Flow, "", 401)
 	var cfg struct {
 		Data struct {
 			Revision string
 			Rules    []string
 		}
 	}
-	if json.Unmarshal([]byte(call("GET", "/procs/config", "", 200)), &cfg) != nil {
+	if json.Unmarshal([]byte(call("GET", "/flowlens/config", "", 200)), &cfg) != nil {
 		t.Fatal("config")
 	}
 	sample := routeSample{ID: row.ID, Flow: row.Flow}
 	preview := func(rule string, code int) string {
 		request := editorRequest{Sample: &sample, Revision: cfg.Data.Revision, CheckOnly: true, Changes: map[string]any{"rules": append([]string{rule}, cfg.Data.Rules...)}}
 		b, _ := json.Marshal(request)
-		return call("POST", "/procs/config", string(b), code)
+		return call("POST", "/flowlens/config", string(b), code)
 	}
 	if !strings.Contains(preview("DOMAIN,route.test,DIRECT", 200), `"result":"DIRECT"`) {
 		t.Fatal("domain simulation")
@@ -72,7 +72,7 @@ func testCapturedRoute(t *testing.T, e *Engine, call func(string, string, string
 	preview("DOMAIN,elsewhere.test,DIRECT", 400)
 	sample.ID = 123456789
 	preview("DOMAIN,route.test,DIRECT", 400)
-	if !strings.Contains(call("GET", "/procs/config", "", 200), cfg.Data.Revision) {
+	if !strings.Contains(call("GET", "/flowlens/config", "", 200), cfg.Data.Revision) {
 		t.Fatal("preview changed revision")
 	}
 }
@@ -80,7 +80,7 @@ func testCapturedRoute(t *testing.T, e *Engine, call func(string, string, string
 func testChangeFeed(t *testing.T, e *Engine) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", "http://"+e.addr+"/procs/changes", nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", "http://"+e.addr+"/flowlens/changes", nil)
 	req.Header.Set("Authorization", "Bearer "+e.token)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -128,11 +128,11 @@ func TestChangeFeedOverflow(t *testing.T) {
 func TestClockStagesAndRetention(t *testing.T) {
 	var h requestTimings
 	ctx := lookupTrace(h.trace(context.Background(), "req"), "local.test")
-	dialer.ReportProcsLookup(ctx, "proxy.test", []netip.Addr{netip.MustParseAddr("127.0.0.1")}, time.Now(), nil)
+	dialer.ReportFlowLensLookup(ctx, "proxy.test", []netip.Addr{netip.MustParseAddr("127.0.0.1")}, time.Now(), nil)
 	if h.snapshot("req")["ips"] != nil {
 		t.Fatal("wrong DNS result")
 	}
-	dialer.ReportProcsLookup(ctx, "local.test", []netip.Addr{netip.MustParseAddr("192.0.2.5")}, time.Now(), nil)
+	dialer.ReportFlowLensLookup(ctx, "local.test", []netip.Addr{netip.MustParseAddr("192.0.2.5")}, time.Now(), nil)
 	tr := httptrace.ContextClientTrace(ctx)
 	tr.TLSHandshakeStart()
 	tr.TLSHandshakeDone(tls.ConnectionState{Version: tls.VersionTLS13}, nil)

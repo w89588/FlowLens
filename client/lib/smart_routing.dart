@@ -8,7 +8,7 @@ class SmartRoutingPage extends StatefulWidget {
 }
 
 class _SmartRoutingState extends State<SmartRoutingPage> {
-  static const path = '/procs/smart-routing';
+  static const path = '/flowlens/smart-routing';
   Json? data;
   Json get table => data?['table'] as Json? ?? const {};
   bool get enabled => data?['enabled'] == true;

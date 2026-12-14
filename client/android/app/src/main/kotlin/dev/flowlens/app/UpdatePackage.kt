@@ -1,4 +1,4 @@
-package dev.procs.app
+package dev.flowlens.app
 
 import java.io.File
 import java.nio.file.Files
@@ -11,7 +11,7 @@ internal fun updatePackage(filesDir: File, apkName: String): File {
 
     // Android may expose an alias for the app's filesDir. Trust that root only,
     // and never follow links inside it, including either directory component.
-    val home = File(filesDir.canonicalFile, "Procs")
+    val home = File(filesDir.canonicalFile, "FlowLens")
     val updates = File(home, "updates")
     val file = File(updates, apkName)
     require(Files.isDirectory(home.toPath(), NOFOLLOW_LINKS) &&

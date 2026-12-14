@@ -104,7 +104,7 @@ extension _ResidentControls on _Desk {
       return;
     }
     try {
-      await gateway.post('/procs/resident', {'action': 'wake'});
+      await gateway.post('/flowlens/resident', {'action': 'wake'});
     } catch (_) {
       // The status poll reports pending recovery and port conflicts.
     }
@@ -191,7 +191,7 @@ extension _ResidentControls on _Desk {
     resident.quitting = true;
     try {
       if (!resident.restarting && local != null) {
-        await local!.post('/procs/resident', {'action': 'quit'});
+        await local!.post('/flowlens/resident', {'action': 'quit'});
       }
       try {
         await captureWindow.close().timeout(const Duration(seconds: 3));
@@ -245,10 +245,10 @@ extension _ResidentControls on _Desk {
               ('direct', '全部直连'),
             ])
               menu.item(pair.$2, () async {
-                await command('/procs/mode', {'mode': pair.$1});
+                await command('/flowlens/mode', {'mode': pair.$1});
                 if (!mounted || remote || mihomoDraft.dirty) return;
                 if (page == 2) {
-                  final Json data = await local!.read('/procs/config');
+                  final Json data = await local!.read('/flowlens/config');
                   if (mounted && !mihomoDraft.dirty) {
                     update(() => mihomoDraft.replace(data));
                   }
@@ -258,7 +258,7 @@ extension _ResidentControls on _Desk {
         );
         try {
           final Json library = await local!
-              .read('/procs/library')
+              .read('/flowlens/library')
               .timeout(const Duration(milliseconds: 800));
           final profiles = <List<Object>>[
             for (final item in _maps(library['entries']))
@@ -272,7 +272,7 @@ extension _ResidentControls on _Desk {
         Json currentNodes = {};
         try {
           currentNodes = await local!
-              .read('/procs/nodes')
+              .read('/flowlens/nodes')
               .timeout(const Duration(milliseconds: 800));
         } catch (_) {}
         final groups = <List<Object>>[];
@@ -289,7 +289,7 @@ extension _ResidentControls on _Desk {
             choices.add(
               menu.item(
                 name,
-                () => command('/procs/select', {
+                () => command('/flowlens/select', {
                   'group': entry.key,
                   'name': name,
                   'revision': g['revision'],
@@ -331,7 +331,7 @@ extension _ResidentControls on _Desk {
     }
   }
 
-  Future<void> _setResident(Json data) => command('/procs/resident', data);
+  Future<void> _setResident(Json data) => command('/flowlens/resident', data);
 
   List<Widget> residentSettings() => [
     heading('Windows 常驻与恢复'),

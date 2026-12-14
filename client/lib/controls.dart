@@ -28,6 +28,7 @@ extension _Controls on _Desk {
     String? hint,
     Set<String> long = const {},
     Set<String> secret = const {},
+    Map<String, Future<String?> Function()> pickers = const {},
   }) async {
     final values = Json.of(fields);
     return showDialog<Json>(
@@ -65,11 +66,30 @@ extension _Controls on _Desk {
                       Text(entry.key, style: context.fl.compact),
                       const SizedBox(height: 5),
                       TextFormField(
-                        key: entry.key == '进程名或包名'
+                        key:
+                            entry.key == '进程名或包名' ||
+                                pickers.containsKey(entry.key)
                             ? ValueKey(values[entry.key])
                             : null,
                         initialValue: values[entry.key].toString(),
-                        decoration: entry.key == '进程名或包名'
+                        decoration: pickers.containsKey(entry.key)
+                            ? InputDecoration(
+                                suffixIcon: IconButton(
+                                  tooltip: '选择调试工具',
+                                  icon: const Icon(Icons.folder_open, size: 19),
+                                  onPressed: () async {
+                                    try {
+                                      final path = await pickers[entry.key]!();
+                                      if (c.mounted && path != null) {
+                                        change(() => values[entry.key] = path);
+                                      }
+                                    } on PlatformException {
+                                      notify('无法打开文件选择窗口，请填写完整路径。');
+                                    }
+                                  },
+                                ),
+                              )
+                            : entry.key == '进程名或包名'
                             ? InputDecoration(
                                 suffixIcon: IconButton(
                                   tooltip: '选择运行进程',
@@ -176,7 +196,7 @@ extension _Controls on _Desk {
     if (result == 'apps') {
       final source = api;
       try {
-        final Json cfg = await source.read('/procs/config');
+        final Json cfg = await source.read('/flowlens/config');
         if (!mounted || remote || source != api) return;
         final apps = _strings(cfg['captureApps']);
         if (apps.isEmpty || cfg['profileId'] == null) {
@@ -191,7 +211,7 @@ extension _Controls on _Desk {
           return;
         }
         if (!mounted || remote || source != api) return;
-        await command('/procs/capture', {
+        await command('/flowlens/capture', {
           'capture': {
             'mode': 'scope',
             'profileId': cfg['profileId'],
@@ -209,7 +229,7 @@ extension _Controls on _Desk {
     }
     mode = result;
     if (mode == 'off') {
-      await command('/procs/capture', {
+      await command('/flowlens/capture', {
         'capture': {'mode': mode},
       });
       return;
@@ -246,7 +266,7 @@ extension _Controls on _Desk {
         .map((s) => s.trim())
         .where((s) => s.isNotEmpty)
         .toList();
-    await command('/procs/capture', {
+    await command('/flowlens/capture', {
       'capture': {
         'mode': mode,
         'apps': split('进程名或包名'),
@@ -280,7 +300,7 @@ extension _Controls on _Desk {
         return;
       }
       if (!mounted || remote) return;
-      final Json p = await api.read('/procs/profile');
+      final Json p = await api.read('/flowlens/profile');
       if (!mounted) return;
       final v = await form(
         subscription ? '从订阅更新' : 'Clash 配置',
@@ -307,17 +327,20 @@ extension _Controls on _Desk {
       }
       if (!mounted) return;
       await perform(() async {
-        await api.post(subscription ? '/procs/refresh' : '/procs/profile', {
-          if (p['revision'] != null) 'revision': p['revision'],
-          'profile': {
-            if (subscription) ...{
-              'url': v['HTTPS 订阅地址'].trim(),
-              'auto': v['每 6 小时更新'],
-            } else
-              'yaml': v['YAML'],
-            'selections': p['selections'],
+        await api.post(
+          subscription ? '/flowlens/refresh' : '/flowlens/profile',
+          {
+            if (p['revision'] != null) 'revision': p['revision'],
+            'profile': {
+              if (subscription) ...{
+                'url': v['HTTPS 订阅地址'].trim(),
+                'auto': v['每 6 小时更新'],
+              } else
+                'yaml': v['YAML'],
+              'selections': p['selections'],
+            },
           },
-        });
+        );
         speeds.clear();
         nodes = {};
         notify('配置已生效');
@@ -425,7 +448,7 @@ extension _Controls on _Desk {
                           : context.fl.canvas,
                       borderRadius: BorderRadius.circular(9),
                       child: InkWell(
-                        onTap: () => command('/procs/select', {
+                        onTap: () => command('/flowlens/select', {
                           'group': g.key,
                           'name': n,
                           'revision':
@@ -473,7 +496,7 @@ extension _Controls on _Desk {
                                   onPressed: () => perform(() async {
                                     try {
                                       speeds[n] = await api.post(
-                                        '/procs/speed',
+                                        '/flowlens/speed',
                                         {'name': n},
                                       );
                                     } catch (_) {
@@ -537,7 +560,7 @@ extension _Controls on _Desk {
                   notify('请输入 1024–65535 的端口');
                   return;
                 }
-                await command('/procs/port', {'port': n});
+                await command('/flowlens/port', {'port': n});
               },
       ),
       SwitchListTile(
@@ -561,7 +584,7 @@ extension _Controls on _Desk {
           value: status['startup'] == true,
           onChanged: working
               ? null
-              : (b) => command('/procs/startup', {'enabled': b}),
+              : (b) => command('/flowlens/startup', {'enabled': b}),
         ),
     ]),
     if (Platform.isWindows) ...residentSettings(),
@@ -630,7 +653,7 @@ extension _Controls on _Desk {
         leading: const Icon(Icons.restore),
         title: const Text('恢复加密备份'),
         subtitle: Text(
-          running ? '请先停止代理' : '从 .flowlens 或旧版 .procs 备份恢复到本机。',
+          running ? '请先停止代理' : '从 FlowLens 加密备份恢复到本机，也支持旧版备份。',
           style: context.fl.compact,
         ),
         onTap: running || working ? null : () => backupLibrary(true),
