@@ -2,6 +2,7 @@ package engine
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -38,6 +39,64 @@ func TestScoopDirectoryAndUpgrade(t *testing.T) {
 		writeData(t, v, "scoop-install.json", `{"global":true}`)
 		if scoopData(exe) != "" {
 			t.Fatal("shared data for a global installation")
+		}
+	}
+}
+
+func TestScoopLoginCommand(t *testing.T) {
+	app := filepath.Join(t.TempDir(), "中文 Scoop", "apps", "flowlens")
+	path := func(v string) string { return filepath.Join(app, v, "FlowLens.exe") }
+	quoted := func(v string) string { return `"` + path(v) + `"` }
+	for _, v := range []string{"0.20.0", "0.20.1", "0.20.2"} {
+		writeData(t, app, filepath.Join(v, "FlowLens.exe"), "desktop")
+	}
+	writeData(t, app, "0.20.0/install.json", "{}")
+	if got := loginCommand(path("0.20.0")); got != quoted("0.20.0") {
+		t.Fatal("missing junction", got)
+	}
+	link := exec.Command("cmd.exe", "/d", "/c", "mklink", "/J", "current", "0.20.1")
+	link.Dir = app
+	if out, err := link.CombinedOutput(); err != nil {
+		t.Fatalf("create Scoop junction: %v %s", err, out)
+	}
+	if got := loginCommand(path("0.20.1")); got != quoted("0.20.1") {
+		t.Fatal("unmanaged portable directory", got)
+	}
+	for _, marker := range []string{`{"bucket":"personal"}`, `{"global":true}`} {
+		writeData(t, app, "0.20.1/scoop-install.json", marker)
+		for _, v := range []string{"0.20.1", "current"} {
+			if got := loginCommand(path(v)); got != quoted("current") {
+				t.Fatalf("startup for %q: %q", v, got)
+			}
+		}
+	}
+	if got := loginCommand(path("0.20.0")); got != quoted("0.20.0") {
+		t.Fatal("manually launched old version redirected", got)
+	}
+	cmd := loginCommand(path("0.20.1"))
+	k := &testStartupStore{}
+	for _, v := range []string{"current", "0.20.0", "0.20.1"} {
+		k.value = strings.ToUpper(quoted(v))
+		if !matchesLoginCommand(k.value, cmd) {
+			t.Fatalf("did not recognize %s", v)
+		}
+		if err := migrateStartupValue(k, cmd); err != nil || !strings.EqualFold(k.value, cmd) {
+			t.Fatal("startup migration", k.value, err)
+		}
+		for _, enabled := range []bool{false, true, false} {
+			if err := updateStartupValue(k, cmd, enabled); err != nil || enabled != (k.value == cmd) {
+				t.Fatal("startup toggle", k.value, err)
+			}
+		}
+	}
+	for _, other := range []string{quoted("0.20.2"), quoted("0.20.0") + " --capture", cmd + " --flag",
+		`"D:\Other\apps\flowlens\0.20.0\FlowLens.exe"`, path("0.20.1"), quoted("..")} {
+		k.value = other
+		if err := migrateStartupValue(k, cmd); err != nil || k.value != other {
+			t.Fatal("unexpected migration", other, err)
+		}
+		if err := updateStartupValue(k, cmd, false); err == nil || k.value != other {
+			t.Fatal("removed unrelated command", other)
 		}
 	}
 }

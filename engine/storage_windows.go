@@ -48,16 +48,14 @@ func withinDirectory(root, path string) bool {
 	return err == nil && (rel == "." || filepath.IsLocal(rel))
 }
 
-// The personal bucket uses extract_dir, so even launches through a shortcut
-// or a versioned directory have the same persist root. Never share a global
-// install's directory across Windows users.
-func scoopData(exe string) string {
-	version := filepath.Dir(exe)
-	app := filepath.Dir(version)
+// The Scoop bucket extracts the binaries directly under apps/flowlens/<version>.
+// Both per-user and global installations use the current junction for startup.
+func scoopApp(version string) (app string, global bool) {
+	app = filepath.Dir(version)
 	apps := filepath.Dir(app)
 	root := filepath.Dir(apps)
-	if !strings.EqualFold(filepath.Base(app), "flowlens") || !strings.EqualFold(filepath.Base(apps), "apps") || !strings.EqualFold(filepath.Base(exe), "flowlens-core.exe") || withinDirectory(os.Getenv("ProgramData"), root) || withinDirectory(os.Getenv("SCOOP_GLOBAL"), root) {
-		return ""
+	if !strings.EqualFold(filepath.Base(app), "flowlens") || !strings.EqualFold(filepath.Base(apps), "apps") {
+		return "", false
 	}
 	var install struct {
 		Global bool `json:"global"`
@@ -66,9 +64,21 @@ func scoopData(exe string) string {
 	if errors.Is(err, fs.ErrNotExist) {
 		b, err = os.ReadFile(filepath.Join(version, "install.json"))
 	}
-	if err != nil || json.Unmarshal(bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf}), &install) != nil || install.Global {
+	if err != nil || json.Unmarshal(bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf}), &install) != nil {
+		return "", false
+	}
+	return app, install.Global || withinDirectory(os.Getenv("ProgramData"), root) || withinDirectory(os.Getenv("SCOOP_GLOBAL"), root)
+}
+
+func scoopData(exe string) string {
+	if !strings.EqualFold(filepath.Base(exe), "flowlens-core.exe") {
 		return ""
 	}
+	app, global := scoopApp(filepath.Dir(exe))
+	if app == "" || global {
+		return ""
+	}
+	root := filepath.Dir(filepath.Dir(app))
 	return filepath.Join(root, "persist", "flowlens", "userdata")
 }
 

@@ -27,7 +27,23 @@ func startupCommand() (string, error) {
 	if info, statErr := os.Stat(exe); statErr != nil || !info.Mode().IsRegular() {
 		return "", errors.New("未找到 FlowLens 主程序，请检查程序目录或修复安装")
 	}
-	return `"` + exe + `"`, nil
+	return loginCommand(exe), nil
+}
+
+// Flutter resolves Scoop's current junction before launching the core. Keep
+// the stable path only when it refers to this installation, not a different
+// version launched manually while an update is being installed.
+func loginCommand(exe string) string {
+	dir := filepath.Dir(exe)
+	if app, _ := scoopApp(dir); app != "" {
+		current := filepath.Join(app, "current")
+		running, err := os.Stat(dir)
+		active, currentErr := os.Stat(current)
+		if err == nil && currentErr == nil && os.SameFile(running, active) {
+			exe = filepath.Join(current, "FlowLens.exe")
+		}
+	}
+	return `"` + exe + `"`
 }
 
 func startupEnabled() bool {
@@ -40,8 +56,8 @@ func startupEnabled() bool {
 		return false
 	}
 	defer k.Close()
-	cmd, _, err := k.GetStringValue(startupValue)
-	return err == nil && strings.EqualFold(cmd, expected)
+	cmd, kind, err := k.GetStringValue(startupValue)
+	return err == nil && kind == registry.SZ && matchesLoginCommand(cmd, expected)
 }
 
 func (e *Engine) configureStartup(enabled bool) error {
@@ -104,10 +120,41 @@ type startupStore interface {
 	DeleteValue(string) error
 }
 
-// Only migrate an exact legacy command in this installation. Other locations
-// and commands with arguments may belong to a different portable installation.
-func matchesStartupValue(value, cmd string) bool {
+// Earlier builds wrote a literal version. Only claim an exact, argument-free
+// command for a Scoop-managed sibling of this app's current directory.
+func matchesLoginCommand(value, cmd string) bool {
 	if strings.EqualFold(value, cmd) {
+		return true
+	}
+	if len(value) < 3 || len(cmd) < 3 {
+		return false
+	}
+	current := filepath.Dir(cmd[1 : len(cmd)-1])
+	if !strings.EqualFold(filepath.Base(current), "current") {
+		return false
+	}
+	version := filepath.Base(filepath.Dir(value[1 : len(value)-1]))
+	if !appVersionRE.MatchString(version) {
+		return false
+	}
+	dir := filepath.Join(filepath.Dir(current), version)
+	if !strings.EqualFold(value, `"`+filepath.Join(dir, "FlowLens.exe")+`"`) {
+		return false
+	}
+	app, _ := scoopApp(current)
+	if app == "" {
+		return false
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return false
+	}
+	previous, _ := scoopApp(dir)
+	return previous == app
+}
+
+func matchesStartupValue(value, cmd string) bool {
+	if matchesLoginCommand(value, cmd) {
 		return true
 	}
 	if len(cmd) < 3 || cmd[0] != '"' || cmd[len(cmd)-1] != '"' {

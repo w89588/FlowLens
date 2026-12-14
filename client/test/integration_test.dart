@@ -116,7 +116,7 @@ void main() {
         expect(overview['connections'], 0);
         expect(overview['recent'], isEmpty);
         await g.post('/flowlens/theme', {'mode': 'dark'});
-        expect((await g.read('/flowlens/report'))['version'], '0.20.0');
+        expect((await g.read('/flowlens/report'))['version'], '0.20.1');
         expect((await g.read('/flowlens/app-update'))['stage'], 'idle');
         if (Platform.isWindows) {
           final broker = await g.read('/flowlens/tun-service');

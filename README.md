@@ -75,6 +75,7 @@ Windows 包尚未做正式代码签名，Android 测试包使用开发签名。�
 在「设置 → 备份与维护 → 数据目录」查看当前路径。先导出加密备份，再选择「复制到空目录并切换」或「使用已有数据」。从托盘退出并重新启动后生效。旧目录会保留，已有数据不会合并。切换前可在同一页面取消。
 
 - 安装版和普通 ZIP 默认使用 `%APPDATA%\FlowLens`。个人 Scoop 新装默认使用 `<Scoop 根目录>\persist\flowlens\userdata`。已有 Windows 数据会继续使用，点「填入 Scoop 持久化目录」即可选择迁移。通过 `scoop update flowlens` 更新。全局安装沿用每个 Windows 用户自己的目录。
+- Scoop 用户在「设置 → 网络入口」开启「开机自启」后，Windows 登录时会从 `apps\flowlens\current\FlowLens.exe` 启动。升级后首次打开新版会自动修正仍指向同一次 Scoop 安装中旧版本目录的启动项。已关闭的自启不会被打开。
 - 手动更改时，程序只将路径选择记录在 `%APPDATA%\FlowLens-location.json`，个人 Scoop 版则记录在 `persist\flowlens\location.json`。启动时可用 `FLOWLENS_DATA_DIR` 指定绝对路径，优先于以上设置，直接使用该目录，不自动复制数据或追加子目录。
 - 目录包含配置、证书私钥、插件、流量统计和更新包。开启会话存档后，加密记录保存在 `http-history`。最近 200 条操作日志只在内存中。导出文件由用户自行保存。请选择自己独享的本地目录，不要使用 Scoop 的版本目录。配置受 Windows 账户保护，换电脑请用加密备份导入。
 
