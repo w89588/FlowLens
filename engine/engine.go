@@ -15,6 +15,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -97,14 +98,18 @@ func New(base string) (*Engine, error) {
 	if err := migrateConfiguration(base); err != nil {
 		return nil, err
 	}
-	platform.FlowLensHome = base
+	return newEngineAt(filepath.Join(base, "FlowLens"), platformState{})
+}
+
+func newEngineAt(dir string, initial platformState) (*Engine, error) {
+	platform.FlowLensHome = dir
 	home, err := platform.ConfigDir()
 	if err != nil {
 		return nil, err
 	}
 	C.SetHomeDir(home)
 	inbound.SetAllowedIPs(proxySourcePrefixes())
-	e := &Engine{home: home, token: token(), live: make(map[uint64]net.Conn)}
+	e := &Engine{home: home, platform: initial, token: token(), live: make(map[uint64]net.Conn)}
 	e.restorePriorProxy()
 	if err = e.initGeo(); err != nil {
 		return nil, err
@@ -382,6 +387,9 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 		e.mu.Unlock()
 		send(w, stats, nil)
 		return
+	case "/flowlens/data-directory":
+		e.dataDirectoryAPI(w, r)
+		return
 	case "/flowlens/tun-service":
 		e.tunServiceAPI(w, r)
 		return
@@ -536,7 +544,11 @@ func (e *Engine) dispatch(w http.ResponseWriter, r *http.Request, remote bool) {
 	case "/flowlens/system":
 		err = e.setEntryEnabled("system", cmd.Enabled)
 	case "/flowlens/tun":
-		err = e.setEntryEnabled("tun", cmd.Enabled)
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", 405)
+			return
+		}
+		err = e.manualTun(r.Context(), cmd.Enabled)
 	case "/flowlens/entry":
 		err = e.switchEntry(cmd.Mode)
 	case "/flowlens/startup":

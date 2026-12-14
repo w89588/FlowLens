@@ -39,6 +39,7 @@ class _Service extends Gateway {
       'busy': busy,
       'service': <String, dynamic>{
         'manageable': manageable,
+        'portable': !manageable,
         'installed': installed,
         'running': installed,
         'authorized': installed,
@@ -110,6 +111,8 @@ void main() {
       await t.tap(find.byTooltip('刷新服务状态'));
       await t.pumpAndSettle();
       expect(find.text('便携版不能管理服务'), findsOneWidget);
+      expect(find.text('TUN 临时授权'), findsOneWidget);
+      expect(find.textContaining('关闭 TUN 或退出'), findsOneWidget);
       expect(find.byType(FilledButton), findsNothing);
       expect(g.calls, isEmpty);
     },

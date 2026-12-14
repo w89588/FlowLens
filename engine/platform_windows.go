@@ -1,12 +1,15 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"github.com/metacubex/mihomo/listener/sing_tun"
 	tun "github.com/metacubex/sing-tun"
 	"github.com/mintfog/sniffy/flowlens/internal/winservice"
 	"golang.org/x/sys/windows"
+	"net"
+	"time"
 
 	"github.com/metacubex/mihomo/tunnel"
 )
@@ -14,9 +17,12 @@ import (
 const mobileTunnel = false
 
 type platformState struct {
-	system bool
-	tun    *sing_tun.Listener
-	proxy  proxyStore
+	storage *desktopStorage
+	system  bool
+	tun     *sing_tun.Listener
+	proxy   proxyStore
+	prompt  context.CancelFunc
+	session net.Conn
 }
 
 func (e *Engine) tunActive() bool { return e.platform.tun != nil }
@@ -37,9 +43,61 @@ func (e *Engine) tunRouteNotice() string {
 	return "TUN 目前仅接管 IPv4。请在方便中断连接时重新开启 TUN，启用 IPv6。"
 }
 
-// Use the same Mihomo stack for UDP and TCP. Never elevate a background helper
-// from a user-writable directory or silently fall back to bypassing UDP rules.
+// Only an explicit local UI/tray request may prompt. Startup recovery, scene
+// changes and reconnects use setTun directly and cannot request elevation.
+func (e *Engine) manualTun(ctx context.Context, on bool) error {
+	if !on || e.tunActive() || windows.GetCurrentProcessToken().IsElevated() || !winservice.Portable() {
+		return e.setEntryEnabled("tun", on)
+	}
+	return e.promptTun(ctx, winservice.Authorize)
+}
+
+// Called with mu held. Do not stall the proxy, local status requests or
+// shutdown while the user is responding on the Windows secure desktop.
+func (e *Engine) promptTun(ctx context.Context, authorize func(context.Context) (net.Conn, error)) error {
+	if e.platform.prompt != nil || e.managingService {
+		return errors.New("正在等待管理员授权，请勿重复开启 TUN")
+	}
+	if e.listener == nil || e.resident.recovery {
+		return errors.New("请先恢复系统代理并启动本地代理")
+	}
+	if e.tunPrefs.Strict {
+		return errors.New("严格路由需要以管理员身份运行 FlowLens。使用临时授权前请先关闭严格路由。")
+	}
+	wait, cancel := context.WithTimeout(ctx, 100*time.Second)
+	defer cancel()
+	if e.lifecycle != nil {
+		stop := context.AfterFunc(e.lifecycle, cancel)
+		defer stop()
+	}
+	e.platform.prompt = cancel
+	e.mu.Unlock()
+	conn, err := authorize(wait)
+	e.mu.Lock()
+	e.platform.prompt = nil
+	if err != nil {
+		return err
+	}
+	if wait.Err() != nil || e.lifecycle != nil && e.lifecycle.Err() != nil || e.listener == nil || e.tunActive() {
+		conn.Close()
+		return errors.New("已取消本次 TUN 请求")
+	}
+	e.platform.session = conn
+	defer func() {
+		if e.platform.session != nil {
+			e.platform.session.Close()
+			e.platform.session = nil
+		}
+	}()
+	return e.setEntryEnabled("tun", true)
+}
+
+// Both privileged brokers return only a device. Routing policy, capture
+// and traffic processing stay in the caller's unprivileged Mihomo stack.
 func (e *Engine) setTun(on bool) error {
+	if !on && e.platform.prompt != nil {
+		e.platform.prompt()
+	}
 	if e.tunActive() == on {
 		return nil
 	}
@@ -54,17 +112,28 @@ func (e *Engine) setTun(on bool) error {
 	if e.listener == nil {
 		return errors.New("请先启动代理")
 	}
-	if err := checkTunAccess(); err != nil {
-		return err
+	if e.platform.session == nil {
+		if err := checkTunAccess(); err != nil {
+			return err
+		}
 	}
 	opts := e.tunOptions()
+	portable := e.platform.session != nil
 	var broker *winservice.Device
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		// The only TUN creation path in this host is serialized by Engine.mu.
 		// Narrow the injected factory to this one listener construction.
 		sing_tun.FlowLensDeviceFactory = func(options tun.Options) (tun.Tun, error) {
 			var err error
-			broker, err = winservice.Connect(options)
+			if portable {
+				if e.platform.session == nil {
+					return nil, errors.New("本次 TUN 授权已使用")
+				}
+				broker, err = winservice.OpenPortable(e.platform.session, options)
+				e.platform.session = nil
+			} else {
+				broker, err = winservice.Connect(options)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -91,6 +160,10 @@ func (e *Engine) setTun(on bool) error {
 			_ = l.Close()
 			e.platform.tun = nil
 			e.tunDisconnected()
+			if portable {
+				e.resident.retry = false
+				e.resident.message = "临时 TUN 进程已退出，已释放虚拟网卡。请手动重新开启 TUN。"
+			}
 		}()
 	}
 	return nil

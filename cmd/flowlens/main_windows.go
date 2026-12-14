@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 
 	"github.com/mintfog/sniffy/flowlens/engine"
 	"golang.org/x/sys/windows"
@@ -22,11 +21,7 @@ func main() {
 		}
 		defer windows.CloseHandle(h)
 	}
-	home, err := os.UserConfigDir()
-	if err != nil {
-		panic(err)
-	}
-	core, err := engine.New(filepath.Clean(home))
+	core, err := engine.NewWindowsDesktop()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return

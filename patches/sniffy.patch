@@ -1025,7 +1025,7 @@ index 7d4ff66..e628b36 100644
  		pc.close()
  		return
 diff --git a/internal/platform/paths.go b/internal/platform/paths.go
-index f0c0d82..cecaf6c 100644
+index f0c0d82..20a8836 100644
 --- a/internal/platform/paths.go
 +++ b/internal/platform/paths.go
 @@ -4,6 +4,7 @@
@@ -1047,27 +1047,25 @@ index f0c0d82..cecaf6c 100644
  
  // ConfigDir 返回 sniffy 的用户配置目录(跨平台),并确保其存在。
  //   - Linux:   ~/.config/sniffy
-@@ -21,6 +24,10 @@ const appDirName = "sniffy"
- // 取不到用户配置目录时回退到当前工作目录下的 .sniffy-fallback/sniffy。
- func ConfigDir() (string, error) {
- 	base, err := os.UserConfigDir()
-+	if FlowLensHome != "" {
-+		base = FlowLensHome
-+		err = nil
-+	}
- 	if err != nil || base == "" {
+@@ -25,6 +28,9 @@ func ConfigDir() (string, error) {
  		base = ".sniffy-fallback"
  	}
-@@ -71,6 +78,10 @@ func CertificatesDir() (string, error) {
- // 取不到用户缓存目录时回退到当前工作目录下的 .sniffy-fallback/sniffy。
- func CacheDir() (string, error) {
- 	base, err := os.UserCacheDir()
+ 	dir := filepath.Join(base, appDirName)
 +	if FlowLensHome != "" {
-+		base = filepath.Join(FlowLensHome, "cache")
-+		err = nil
++		dir = FlowLensHome
 +	}
- 	if err != nil || base == "" {
+ 	if err := os.MkdirAll(dir, 0o700); err != nil {
+ 		return "", err
+ 	}
+@@ -75,6 +81,9 @@ func CacheDir() (string, error) {
  		base = ".sniffy-fallback"
+ 	}
+ 	dir := filepath.Join(base, appDirName)
++	if FlowLensHome != "" {
++		dir = filepath.Join(FlowLensHome, "cache")
++	}
+ 	if err := os.MkdirAll(dir, 0o700); err != nil {
+ 		return "", err
  	}
 diff --git a/internal/service/tun.go b/internal/service/tun.go
 index 9e74433..97cbfd1 100644

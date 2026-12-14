@@ -40,7 +40,7 @@ Name: "tunservice"; Description: "安装或保留 TUN 系统服务（可稍后�
 
 [Files]
 Source: "..\build\flowlens-service.exe"; DestDir: "{tmp}"; DestName: "flowlens-check.exe"; Flags: dontcopy
-Source: "..\dist\FlowLens-{#FlowLensVersion}-windows-x64\*"; Excludes: "\flowlens-core.exe,\procs.exe"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\FlowLens-{#FlowLensVersion}-windows-x64\*"; Excludes: "\flowlens-core.exe,\flowlens-tun.exe,\procs.exe"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\dist\FlowLens-{#FlowLensVersion}-windows-x64\flowlens-core.exe"; DestDir: "{commonpf64}\FlowLens Runtime"; DestName: "flowlens-core.install"; Flags: ignoreversion deleteafterinstall
 Source: "..\build\flowlens-service.exe"; DestDir: "{commonpf64}\FlowLens Runtime"; DestName: "flowlens-maintenance.exe"; Flags: ignoreversion
 

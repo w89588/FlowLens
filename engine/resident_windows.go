@@ -313,6 +313,7 @@ func (e *Engine) reconcileSystem() {
 }
 
 func (e *Engine) residentStatus(status map[string]any) {
+	e.desktopStatus(status)
 	e.reconcileSystem()
 	r := &e.resident
 	if e.warning == "" {

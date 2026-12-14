@@ -137,7 +137,7 @@ func (d *Device) Write(p []byte) (int, error) {
 
 func encodeRequest(opts tun.Options) ([]byte, error) {
 	if opts.StrictRoute {
-		return nil, errors.New("严格路由需管理员直接运行 FlowLens，服务模式无法给未提升的内核配置此例外")
+		return nil, errors.New("严格路由需要以管理员身份运行 FlowLens，请先关闭严格路由或以管理员身份重启")
 	}
 	if opts.Name != "FlowLens" || !opts.AutoRoute || opts.FileDescriptor != 0 {
 		return nil, errProtocol
@@ -167,15 +167,20 @@ func Connect(opts tun.Options) (*Device, error) {
 	if err != nil {
 		return nil, errors.New("无法连接 FlowLens TUN 服务。请确认服务已为当前安装账户启用")
 	}
+	if err := verifyServer(c); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return openDevice(c, b, opts.MTU)
+}
+
+func openDevice(c net.Conn, b []byte, mtu uint32) (*Device, error) {
 	ready := false
 	defer func() {
 		if !ready {
 			c.Close()
 		}
 	}()
-	if err := verifyServer(c); err != nil {
-		return nil, err
-	}
 	if err := c.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
 		return nil, err
 	}
@@ -184,7 +189,7 @@ func Connect(opts tun.Options) (*Device, error) {
 	}
 	var response [1]byte
 	if _, err := io.ReadFull(c, response[:]); err != nil {
-		return nil, errors.New("TUN 服务响应失败，请用同版本安装包更新后台服务并确认安装账户")
+		return nil, errors.New("未收到虚拟网卡响应，请检查权限和 FlowLens 版本")
 	}
 	if response[0] != 1 {
 		return nil, errors.New("服务创建虚拟网卡失败，请检查是否有其他 TUN 占用")
@@ -193,7 +198,7 @@ func Connect(opts tun.Options) (*Device, error) {
 		return nil, err
 	}
 	ready = true
-	return &Device{conn: c, closed: make(chan struct{}), mtu: opts.MTU}, nil
+	return &Device{conn: c, closed: make(chan struct{}), mtu: mtu}, nil
 }
 
 type deviceFactory func(tun.Options) (tun.Tun, error)

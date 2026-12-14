@@ -119,7 +119,7 @@ $files = $files.Replace('..\build\flowlens-service.exe', 'fake\flowlens-service.
 $files = $files.Replace('..\dist\FlowLens-{#FlowLensVersion}-windows-x64\', 'fake\app\')
 $expectedFiles = @'
 Source: "fake\flowlens-service.exe"; DestDir: "{tmp}"; DestName: "flowlens-check.exe"; Flags: dontcopy
-Source: "fake\app\*"; Excludes: "\flowlens-core.exe,\procs.exe"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "fake\app\*"; Excludes: "\flowlens-core.exe,\flowlens-tun.exe,\procs.exe"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "fake\app\flowlens-core.exe"; DestDir: "{commonpf64}\FlowLens Runtime"; DestName: "flowlens-core.install"; Flags: ignoreversion deleteafterinstall
 Source: "fake\flowlens-service.exe"; DestDir: "{commonpf64}\FlowLens Runtime"; DestName: "flowlens-maintenance.exe"; Flags: ignoreversion
 '@
@@ -182,6 +182,7 @@ function New-TestInstaller([string]$Directory, [string]$Destination, [string]$Ex
     Write-TestFile "$app\FlowLens.exe" 'mock-app'
     Write-TestFile "$app\procs.exe" 'stale-runner'
     Write-TestFile "$app\flowlens-core.exe" 'mock-core'
+    Write-TestFile "$app\flowlens-tun.exe" 'portable-only'
     Write-TestFile "$app\data\sample.txt" 'mock-data'
     $digest = (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash
     $coreDigest = (Get-FileHash -LiteralPath "$app\flowlens-core.exe" -Algorithm SHA256).Hash
@@ -384,6 +385,7 @@ function Test-InstallerCase([string]$Name, [string]$Existing, [string]$Task, [st
         Assert-InstallerCheck ($result -eq 0) "$Name failed with exit $result."
         Assert-TestFile "$dest\FlowLens.exe" 'mock-app'
         Assert-TestFile "$dest\data\sample.txt" 'mock-data'
+        Assert-InstallerCheck (!(Test-Path -LiteralPath "$dest\flowlens-tun.exe")) 'Portable TUN helper leaked into installed application.'
         # A fake helper only records actions. No active binary may have been
         # copied over the old service by Inno itself, even on a repair.
         Assert-TestFile "$runtime\flowlens-maintenance.exe" 'mock-service'

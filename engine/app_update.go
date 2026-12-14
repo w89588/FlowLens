@@ -289,7 +289,7 @@ func verifyUpdateFile(path string, s appUpdateStatus) (bool, error) {
 	if s.Portable && s.Target == "windows-x64" && strings.HasSuffix(s.Name, ".zip") {
 		z, err := zip.NewReader(f, s.Size)
 		if err == nil {
-			var app, core bool
+			var app, core, helper bool
 			prefix := strings.TrimSuffix(s.Name, ".zip") + "/"
 			for _, entry := range z.File {
 				name := filepath.ToSlash(entry.Name)
@@ -302,12 +302,15 @@ func verifyUpdateFile(path string, s appUpdateStatus) (bool, error) {
 				if name == prefix+"flowlens-core.exe" {
 					core = true
 				}
+				if name == prefix+"flowlens-tun.exe" {
+					helper = true
+				}
 			}
-			if app && core {
+			if app && core && helper {
 				return false, nil
 			}
 		}
-		return false, errors.New("便携包缺少主程序或内核，请在发布页核对")
+		return false, errors.New("便携包缺少主程序、内核或 TUN 程序，请在发布页核对")
 	}
 	return verifyPlatformPackage(path, f, s.Size)
 }

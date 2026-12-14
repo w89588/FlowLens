@@ -5,6 +5,8 @@
 
 #include <commdlg.h>
 #include <shlobj.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 #include "utils.h"
@@ -116,6 +118,34 @@ bool FlutterWindow::OnCreate() {
           if (tray_) tray_->ApproveClose();
           PostMessageW(GetHandle(), WM_CLOSE, 0, 0);
           result->Success();
+          return;
+        }
+        if (call.method_name() == "chooseDataDirectory") {
+          Microsoft::WRL::ComPtr<IFileOpenDialog> picker;
+          Microsoft::WRL::ComPtr<IShellItem> folder;
+          FILEOPENDIALOGOPTIONS flags = 0;
+          HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr,
+                                        CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&picker));
+          if (SUCCEEDED(hr)) hr = picker->GetOptions(&flags);
+          if (SUCCEEDED(hr)) {
+            hr = picker->SetOptions(flags | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM |
+                                    FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR |
+                                    FOS_DONTADDTORECENT);
+          }
+          if (SUCCEEDED(hr)) hr = picker->Show(GetHandle());
+          if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
+            result->Success();
+            return;
+          }
+          if (SUCCEEDED(hr)) hr = picker->GetResult(&folder);
+          PWSTR path = nullptr;
+          if (SUCCEEDED(hr)) hr = folder->GetDisplayName(SIGDN_FILESYSPATH, &path);
+          if (FAILED(hr) || !path) {
+            result->Error("directory", "Cannot select data directory");
+          } else {
+            result->Success(flutter::EncodableValue(Utf8FromUtf16(path)));
+          }
+          CoTaskMemFree(path);
           return;
         }
         const bool adb = call.method_name() == "openAdb";

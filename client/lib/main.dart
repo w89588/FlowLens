@@ -32,6 +32,7 @@ part 'dns_trace.dart';
 part 'library.dart';
 part 'library_import.dart';
 part 'tun_service.dart';
+part 'data_directory.dart';
 part 'network_options.dart';
 part 'diagnostic_report.dart';
 part 'app_update.dart';
@@ -693,7 +694,12 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
   }
 
   Widget pageFrame(Widget body, List<Widget> actions) {
-    final warning = error.isNotEmpty ? error : status['warning'] ?? '';
+    final warning = error.isNotEmpty
+        ? error
+        : [status['warning'], status['storageWarning']]
+            .whereType<String>()
+            .where((s) => s.isNotEmpty)
+            .join('\n');
     return Column(
       children: [
         if (page == dashboardPage && !remote)

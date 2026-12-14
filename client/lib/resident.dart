@@ -365,7 +365,9 @@ extension _ResidentControls on _Desk {
         contentPadding: EdgeInsets.zero,
         title: const Text('记住代理运行状态'),
         subtitle: Text(
-          '恢复上次运行状态、端口和入口。手动停止后保持停止。局域网沿用已保存的开关，抓包和 HTTPS 解密不自动恢复。',
+          status['portable'] == true
+              ? '恢复上次代理状态、端口和系统代理。便携版普通权限启动后，需手动开启 TUN 并授权。'
+              : '恢复上次运行状态、端口和入口。手动停止后保持停止。局域网沿用已保存的开关，抓包和 HTTPS 解密不自动恢复。',
           style: context.fl.compact,
         ),
         value: residentInfo['remember'] == true,
@@ -375,7 +377,9 @@ extension _ResidentControls on _Desk {
                 if (v &&
                     !await confirm(
                       '允许自动恢复网络入口？',
-                      '以后打开 FlowLens、登录自启或内核重启时，将恢复本机代理、系统代理和 TUN 各自的运行状态。手动停止后，下次仍保持停止。Windows 代理设置变化时不会自动接管。',
+                      status['portable'] == true
+                          ? '将恢复本机代理和系统代理。普通权限启动时请手动开启 TUN。手动停止后，下次仍保持停止。Windows 代理设置变化时不会自动接管。'
+                          : '以后打开 FlowLens、登录自启或内核重启时，将恢复本机代理、系统代理和 TUN 各自的运行状态。手动停止后，下次仍保持停止。Windows 代理设置变化时不会自动接管。',
                       '允许恢复',
                     )) {
                   return;

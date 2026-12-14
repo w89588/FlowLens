@@ -19,7 +19,7 @@ func (e *Engine) handleTunService(w http.ResponseWriter, r *http.Request, inspec
 	case http.MethodGet:
 		s := inspect()
 		e.mu.Lock()
-		active, busy := e.tunActive(), e.managingService
+		active, busy := e.tunActive(), e.managingService || e.platform.prompt != nil
 		e.mu.Unlock()
 		send(w, map[string]any{"service": s, "tun": active, "busy": busy}, nil)
 	case http.MethodPost:
@@ -52,7 +52,7 @@ func (e *Engine) manageTunServiceUntil(action string, inspect func() winservice.
 	// Reserve the TUN entry before checking the service. Keep the other
 	// controls and proxy available while the user responds to Windows UAC.
 	e.mu.Lock()
-	if e.managingService || e.tunActive() {
+	if e.managingService || e.platform.prompt != nil || e.tunActive() {
 		e.mu.Unlock()
 		return errors.New("请先关闭 TUN，并等待其他服务操作完成")
 	}

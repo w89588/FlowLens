@@ -57,7 +57,7 @@
 | 平台 | 文件名末尾 | 安装方式 |
 | --- | --- | --- |
 | Windows x64 安装版 | `-windows-x64-setup.exe` | 运行安装向导。需要以普通用户身份启用 TUN 时，可选装系统服务。 |
-| Windows x64 便携版 | `-windows-x64.zip` | 完整解压后运行 `FlowLens.exe`。保留同目录内核和运行库，启用 TUN 需要管理员权限。 |
+| Windows x64 便携版 | `-windows-x64.zip` | 完整解压后运行 `FlowLens.exe`。普通权限启动，手动开启 TUN 时确认 Windows 管理员授权，无需安装服务。 |
 | Android 10+ · arm64 | `-android-arm64-test.apk` | 在设备上安装 APK，首次开启 TUN 时确认系统 VPN 授权。 |
 | Linux x64 桌面 | `-linux-x64.tar.gz` | 在带 GTK 3 的桌面环境完整解压，在解压目录运行 `./flowlens`。 |
 | HarmonyOS 5.0+ · arm64 | `-harmonyos-arm64-unsigned.hap` | 真机开发包，使用匹配包名和设备的调试证书与 Profile 签名后安装。 |
@@ -67,6 +67,16 @@
 Windows 包尚未做正式代码签名，Android 测试包使用开发签名。请用同一版本的 `SHA256SUMS.txt` 核对下载文件。升级前建议导出加密配置库。Windows 用户先关闭 TUN 并退出旧版，旧版便携包请手动下载并完整解压到新目录。
 
 **Windows TUN**　使用后台服务的用户请用安装版升级，保留勾选 TUN 服务。关闭分流配置「网络」中的 IPv6（顶层 `ipv6: false`）后，TUN 下次启动时仅接管 IPv4。若物理网络支持 IPv6，IPv6 流量可能经系统原有路由直连。`dns.ipv6` 仅控制 DNS 的 IPv6 解析。修改配置时 FlowLens 会保留现有连接，需等到方便中断网络时再重新开启 TUN。
+
+**便携版和 Scoop**　完整保留同一版本的 `FlowLens.exe`、`flowlens-core.exe`、`flowlens-tun.exe` 和运行库。在主窗口的「网络入口」选择「虚拟网卡 TUN」。Windows 将为临时网卡程序申请授权。取消会保留当前代理。关闭 TUN 或退出程序会释放网卡，最小化到托盘会继续运行。普通权限启动时，恢复上次状态和网络重试不会弹出授权，请手动开启 TUN。严格路由仍需要以管理员身份启动整个应用。
+
+### Windows 数据目录
+
+在「设置 → 备份与维护 → 数据目录」查看当前路径。先导出加密备份，再选择「复制到空目录并切换」或「使用已有数据」。从托盘退出并重新启动后生效。旧目录会保留，已有数据不会合并。切换前可在同一页面取消。
+
+- 安装版和普通 ZIP 默认使用 `%APPDATA%\FlowLens`。个人 Scoop 新装默认使用 `<Scoop 根目录>\persist\flowlens\userdata`。已有 Windows 数据会继续使用，点「填入 Scoop 持久化目录」即可选择迁移。通过 `scoop update flowlens` 更新。全局安装沿用每个 Windows 用户自己的目录。
+- 手动更改时，程序只将路径选择记录在 `%APPDATA%\FlowLens-location.json`，个人 Scoop 版则记录在 `persist\flowlens\location.json`。启动时可用 `FLOWLENS_DATA_DIR` 指定绝对路径，优先于以上设置，直接使用该目录，不自动复制数据或追加子目录。
+- 目录包含配置、证书私钥、插件、流量统计和更新包。开启会话存档后，加密记录保存在 `http-history`。最近 200 条操作日志只在内存中。导出文件由用户自行保存。请选择自己独享的本地目录，不要使用 Scoop 的版本目录。配置受 Windows 账户保护，换电脑请用加密备份导入。
 
 **Android 升级**　若旧版在系统安装器打开前误报「签名不一致」，请用浏览器从 [GitHub 发布页](https://github.com/w89588/FlowLens/releases/latest) 下载 ARM64 APK，核对后直接覆盖安装。若系统也提示签名冲突，请停止安装并核对来源，保留原应用和数据。
 

@@ -89,7 +89,7 @@ func TestPortableUpdates(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
-	for _, file := range []string{"FlowLens.exe", "flowlens-core.exe"} {
+	for _, file := range []string{"FlowLens.exe", "flowlens-core.exe", "flowlens-tun.exe"} {
 		f, err := z.Create(name + "/" + file)
 		if err != nil {
 			t.Fatal(err)

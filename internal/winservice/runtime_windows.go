@@ -26,7 +26,7 @@ const coreKey = "CoreSHA256"
 
 var errDigest = errors.New("运行文件与安装记录不符，请使用安装程序修复 FlowLens")
 var errInstall = errors.New("无法读取可信的 FlowLens 安装记录，请使用安装程序修复")
-var errPortable = errors.New("便携版不能管理或连接 TUN 服务，请使用完整安装版")
+var errPortable = errors.New("便携版按需申请管理员权限。请从网络入口开启 TUN，关闭后自动释放虚拟网卡，无需安装系统服务。")
 
 func runtimeDirectory() (string, error) {
 	base, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFilesX64, 0)

@@ -108,6 +108,7 @@ class Gateway {
             : {
                 (Platform.isLinux ? 'XDG_CONFIG_HOME' : 'APPDATA'):
                     isolatedHome.path,
+                if (Platform.isWindows) 'FLOWLENS_DATA_DIR': '',
               },
       );
       final ready = Completer<String>();
@@ -222,7 +223,10 @@ class Gateway {
     }
     final response = await call.close().timeout(
       Duration(
-        seconds: path == '/flowlens/tun-service' && method == 'POST' ? 150 : 55,
+        seconds: (path == '/flowlens/tun-service' || path == '/flowlens/tun') &&
+                method == 'POST'
+            ? 150
+            : 55,
       ),
     );
     final buf = BytesBuilder(copy: false);

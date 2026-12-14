@@ -74,6 +74,14 @@ func runElevated(dir, action string) error {
 	if err != nil {
 		return err
 	}
+	if err = launchElevated(info); err != nil {
+		return elevationError(err)
+	}
+	return awaitManagement(info.process)
+}
+
+func launchElevated(info *shellExecuteInfo) error {
+	var err error
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	// S_FALSE also means a successful initialization and must be balanced.
@@ -87,15 +95,19 @@ func runElevated(dir, action string) error {
 	ok, _, callErr := shellExecuteEx.Call(uintptr(unsafe.Pointer(info)))
 	runtime.KeepAlive(info)
 	if ok == 0 {
-		return elevationError(callErr)
+		return callErr
 	}
 	if info.process == 0 || info.process == windows.InvalidHandle {
-		return errors.New("无法获取服务管理程序状态，请刷新检查")
+		return errIdentity
 	}
-	defer windows.CloseHandle(info.process)
+	return nil
+}
+
+func awaitManagement(process windows.Handle) error {
+	defer windows.CloseHandle(process)
 	// The API response has a separate deadline. Never drop the process handle
 	// and unlock TUN while the elevated operation can still change the service.
-	wait, err := windows.WaitForSingleObject(info.process, windows.INFINITE)
+	wait, err := windows.WaitForSingleObject(process, windows.INFINITE)
 	if err != nil {
 		return errors.New("等待 TUN 服务管理程序失败，请刷新检查")
 	}
@@ -103,7 +115,7 @@ func runElevated(dir, action string) error {
 		return errors.New("服务管理程序未正常返回，请刷新检查")
 	}
 	var code uint32
-	if err = windows.GetExitCodeProcess(info.process, &code); err != nil {
+	if err = windows.GetExitCodeProcess(process, &code); err != nil {
 		return errors.New("无法确认服务管理程序退出状态，请刷新检查")
 	}
 	return managementResult(code)

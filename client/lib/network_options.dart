@@ -258,7 +258,7 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('严格路由'),
                 subtitle: Text(
-                  '需以管理员身份运行，服务模式不支持。可能影响局域网访问。',
+                  '需以管理员身份运行整个应用，临时授权和服务模式不支持。可能影响局域网访问。',
                   style: context.fl.compact,
                 ),
                 value: strict,

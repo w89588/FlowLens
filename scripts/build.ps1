@@ -44,7 +44,11 @@ if ($Target -ne 'android') {
     $name = $release.Windows
     $dir = "$root\dist\$name"
     New-Item -ItemType Directory -Force $dir | Out-Null
-    go build -tags=with_gvisor -trimpath -ldflags '-s -w' -o "$dir\flowlens-core.exe" ./cmd/flowlens
+    # Pin the single-purpose, portable-only UAC helper in this exact core.
+    go build -trimpath -ldflags '-s -w -H=windowsgui' -o "$dir\flowlens-tun.exe" ./cmd/flowlens-tun
+    Assert-FlowLensSuccess
+    $tunHash = (Get-FileHash -LiteralPath "$dir\flowlens-tun.exe" -Algorithm SHA256).Hash
+    go build -tags=with_gvisor -trimpath -ldflags "-s -w -X github.com/mintfog/sniffy/flowlens/internal/winservice.portableDigest=$tunHash" -o "$dir\flowlens-core.exe" ./cmd/flowlens
     Assert-FlowLensSuccess
     # The service is optional and belongs to the installer only.
     $service = "$root\build\flowlens-service.exe"

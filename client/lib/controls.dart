@@ -592,9 +592,27 @@ extension _Controls on _Desk {
     box([
       if (Platform.isWindows && local != null && !local!.remote) ...[
         ListTile(
+          leading: const Icon(Icons.folder_outlined),
+          title: const Text('数据目录'),
+          subtitle: Text(
+            status['dataDirectory'] ?? '查看或更改配置、证书和存档的位置',
+            style: context.fl.compact,
+          ),
+          onTap: () => Navigator.push<void>(
+            context,
+            MaterialPageRoute(builder: (_) => DataDirectoryPage(gateway: local!)),
+          ),
+        ),
+        const Divider(),
+        ListTile(
           leading: const Icon(Icons.admin_panel_settings_outlined),
-          title: const Text('TUN 系统服务'),
-          subtitle: Text('查看服务状态，安装、修复或卸载服务', style: context.fl.compact),
+          title: Text(status['portable'] == true ? 'TUN 临时授权' : 'TUN 系统服务'),
+          subtitle: Text(
+            status['portable'] == true
+                ? '开启时申请管理员权限，关闭后释放网卡，不安装服务'
+                : '查看服务状态，安装、修复或卸载服务',
+            style: context.fl.compact,
+          ),
           onTap: () => Navigator.push<void>(
             context,
             MaterialPageRoute(builder: (_) => TunServicePage(gateway: local!)),

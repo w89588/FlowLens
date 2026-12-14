@@ -57,7 +57,7 @@ Open **Assets** on the [latest GitHub release](https://github.com/w89588/FlowLen
 | Platform | File suffix | Installation |
 | --- | --- | --- |
 | Windows x64 installer | `-windows-x64-setup.exe` | Run the installer. The optional system service lets you start TUN as a standard user. |
-| Windows x64 portable | `-windows-x64.zip` | Extract the entire archive and run `FlowLens.exe` alongside the bundled engine and libraries. TUN requires administrator privileges. |
+| Windows x64 portable | `-windows-x64.zip` | Extract the archive and start `FlowLens.exe` normally. Approve the Windows prompt when enabling TUN. No service is required. |
 | Android 10+ · arm64 | `-android-arm64-test.apk` | Install the APK. Approve the system VPN prompt the first time you enable TUN. |
 | Linux x64 desktop | `-linux-x64.tar.gz` | Extract the full archive and run `./flowlens` on a GTK 3 desktop. |
 | HarmonyOS 5.0+ · arm64 | `-harmonyos-arm64-unsigned.hap` | Sign with a debug certificate and profile for the bundle and target device before installation. |
@@ -67,6 +67,16 @@ Open **Assets** on the [latest GitHub release](https://github.com/w89588/FlowLen
 Windows binaries are unsigned. The Android test build uses a development key. Verify downloads against `SHA256SUMS.txt` from the same release. Export an encrypted backup before upgrading. On Windows, turn off TUN and exit the previous version first. For older portable builds, download and extract the complete ZIP into a new directory.
 
 **Windows TUN**　If you use the background service, keep it selected in the installer when upgrading. With the top-level profile setting `ipv6: false`, TUN handles only IPv4 on its next start. IPv6 traffic may still use a physical network's own IPv6 route. The separate `dns.ipv6` setting controls IPv6 resolution. Changing the profile leaves the adapter running until you restart TUN at a convenient time.
+
+**Portable and Scoop**　Keep `FlowLens.exe`, `flowlens-core.exe`, `flowlens-tun.exe` and the runtime libraries from the same release together. Select TUN in the network menu and approve the temporary adapter process. Cancelling preserves the current proxy. Turning TUN off or exiting releases the adapter. Minimizing to the tray keeps it running. Normal startup and network retries never launch the prompt. Enable TUN manually after restarting. Strict routing still requires running the entire app as administrator.
+
+### Windows data directory
+
+Open Settings → Backup and maintenance → Data directory. Export an encrypted backup first. Copy to an empty directory or choose an existing FlowLens data directory. Exit from the tray and reopen to apply. The original remains intact. You can cancel a pending switch before restarting.
+
+- Windows setup and ZIP default to `%APPDATA%\FlowLens`. A fresh per-user Scoop install uses `<Scoop root>\persist\flowlens\userdata`. If Windows settings already exist, FlowLens keeps using them until you choose to migrate. Global installs retain separate per-user settings. Use `scoop update flowlens` for Scoop updates.
+- Manual switches store just the location choice in `%APPDATA%\FlowLens-location.json` or, for personal Scoop installs, `persist\flowlens\location.json`. An absolute `FLOWLENS_DATA_DIR` overrides this choice at startup. It uses the directory as supplied without copying data or appending a subdirectory.
+- The folder includes settings, private keys, plugins, statistics, downloaded updates and optional encrypted captures under `http-history`. The last 200 diagnostic events live in memory. Use a private local directory outside versioned application folders. Encrypted settings are bound to the Windows account. Use encrypted backup and restore to transfer settings across machines.
 
 **Android updates**　If an older build reports a signature mismatch before the system installer opens, download the ARM64 APK from [GitHub Releases](https://github.com/w89588/FlowLens/releases/latest) in your browser. Verify the download and install it over the existing app. If Android itself reports a signing conflict, stop and check the source. Keep the existing app and its data.
 

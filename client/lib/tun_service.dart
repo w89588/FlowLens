@@ -94,11 +94,14 @@ class _TunServiceState extends State<TunServicePage> {
   @override
   Widget build(BuildContext context) {
     final s = service;
+    final portable = s?['portable'] == true;
     final installed = s?['installed'] == true;
     final manageable = s?['manageable'] == true;
     final ready = s?['running'] == true && s?['authorized'] == true;
     final blocked = loading || active || occupied || !manageable;
-    final status = !installed
+    final status = portable
+        ? (active ? 'TUN 运行中' : '按需授权')
+        : !installed
         ? (manageable ? '未安装' : '暂不可用')
         : s?['running'] != true
         ? '已停止'
@@ -107,7 +110,7 @@ class _TunServiceState extends State<TunServicePage> {
         : '当前账户未授权';
     return Scaffold(
       appBar: AppBar(
-        title: const Text('TUN 系统服务'),
+        title: Text(portable ? 'TUN 临时授权' : 'TUN 系统服务'),
         actions: [
           if (!widget.gateway.remote)
             IconButton(
@@ -155,7 +158,7 @@ class _TunServiceState extends State<TunServicePage> {
                 ),
                 space,
                 Text(s['message'] ?? ''),
-                if (active || occupied) ...[
+                if (!portable && (active || occupied)) ...[
                   space,
                   Text(
                     active
@@ -195,19 +198,36 @@ class _TunServiceState extends State<TunServicePage> {
                   ),
                 ],
               ]),
-            box([
-              const Text(
-                '何时需要这个服务？',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-              space,
-              const Text('希望日常以普通权限开启 TUN 时，可以安装此服务。只用系统代理或手动代理时无需安装。'),
-              space,
-              Text(
-                '安装版的内核和服务文件位于系统 Program Files 下的 FlowLens Runtime 目录。服务只负责创建虚拟网卡。管理服务不会自动切换网络入口。',
-                style: context.fl.compact,
-              ),
-            ]),
+            if (portable)
+              box([
+                const Text(
+                  '如何开启 TUN？',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                space,
+                const Text(
+                  '在主窗口的网络入口勾选「虚拟网卡 TUN」，确认 Windows 管理员授权。取消授权会保留当前代理。',
+                ),
+                space,
+                Text(
+                  '每次手动开启时授权。关闭 TUN 或退出 FlowLens 后，临时进程会退出。开机自启和断线重试不会弹出授权。',
+                  style: context.fl.compact,
+                ),
+              ])
+            else
+              box([
+                const Text(
+                  '何时需要这个服务？',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                space,
+                const Text('希望日常以普通权限开启 TUN 时，可以安装此服务。只用系统代理或手动代理时无需安装。'),
+                space,
+                Text(
+                  '安装版的内核和服务文件位于系统 Program Files 下的 FlowLens Runtime 目录。服务只负责创建虚拟网卡。管理服务不会自动切换网络入口。',
+                  style: context.fl.compact,
+                ),
+              ]),
           ],
         ],
       ),

@@ -14,6 +14,7 @@ import (
 // Status is intended for local settings only. Never expose the installed
 // account, full executable paths or registry contents to paired devices.
 type Status struct {
+	Portable   bool   `json:"portable,omitempty"`
 	Installed  bool   `json:"installed"`
 	Manageable bool   `json:"manageable"`
 	Running    bool   `json:"running"`
@@ -99,7 +100,7 @@ func inspect() (string, Status) {
 		if errors.Is(err, errPortable) || errors.Is(err, errUnsafe) || errors.Is(err, errDigest) || errors.Is(err, errInstall) {
 			msg = err.Error()
 		}
-		return "", Status{Message: msg}
+		return "", Status{Message: msg, Portable: errors.Is(err, errPortable)}
 	}
 	owner, err := tokenOwner(windows.GetCurrentProcessToken())
 	if err != nil {

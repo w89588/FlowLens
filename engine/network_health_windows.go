@@ -171,6 +171,13 @@ func (e *Engine) entryHealth(s *entryReport) {
 	switch {
 	case windows.GetCurrentProcessToken().IsElevated():
 		s.Service = "管理员直接运行"
+	case winservice.Portable():
+		s.Service = "便携版 · 开启 TUN 时临时授权"
+		if e.platform.prompt != nil {
+			s.Service = "等待管理员授权"
+		} else if e.tunActive() {
+			s.Service = "便携版 · 临时授权运行中"
+		}
 	case winservice.CheckAvailable() == nil:
 		s.Service = "后台服务已运行"
 	default:

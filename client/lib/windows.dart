@@ -177,7 +177,9 @@ extension _WindowControls on _Desk {
               'tun',
               '虚拟网卡 TUN',
               Platform.isWindows
-                  ? '按路由接管 TCP 和 UDP。需要 TUN 系统服务或管理员权限。'
+                  ? status['portable'] == true
+                        ? '开启时 Windows 会请求管理员授权，关闭后释放网卡，无需安装服务。'
+                        : '按路由接管 TCP 和 UDP。需要 TUN 系统服务或管理员权限。'
                   : Platform.isLinux
                   ? '需要 /dev/net/tun 和内核的 CAP_NET_ADMIN 权限。'
                   : '使用系统 VPN，需在手机上确认授权。',
