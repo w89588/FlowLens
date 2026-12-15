@@ -79,7 +79,11 @@ Future<void> main(List<String> args) async {
   if (kIsWeb) {
     final loader = FontLoader('Noto Sans CJK SC')
       ..addFont(rootBundle.load('NotoSansSC.ttf'));
-    await loader.load();
+    try {
+      await loader.load();
+    } catch (error) {
+      debugPrint('fnOS 字体加载失败，使用备用字体。$error');
+    }
   }
   runApp(
     FlowLensApp(

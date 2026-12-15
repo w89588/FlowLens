@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -24,7 +23,7 @@ const fnRoot = "/app/flowlens"
 // FnOS is mounted only on the private gateway socket. The desktop API's
 // bearer credential must never be returned to the browser.
 func (e *Engine) FnOS(webDir string) http.Handler {
-	assets := http.FileServer(http.FS(os.DirFS(webDir)))
+	assets := fnAssets(webDir)
 	var phones sync.Map
 	go func() {
 		<-e.lifecycle.Done()

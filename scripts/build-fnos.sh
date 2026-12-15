@@ -48,6 +48,7 @@ font_asset() {
 }
 font_asset NotoSansSC.ttf 'NotoSansSC%5Bwght%5D.ttf' a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da
 font_asset OFL.txt OFL.txt 1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9
+python3 scripts/fnos/assets.py "$web" "$version"
 cp -r LICENSE LICENSES NOTICE.md "$pkg/app/"
 install -m755 scripts/fnos/main.sh "$pkg/cmd/main"
 cp scripts/fnos/config.json "$pkg/app/ui/config"

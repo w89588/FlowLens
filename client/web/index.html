@@ -5,10 +5,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FlowLens</title>
-<style>body{background:#f4f7fa;color:#253855;font:16px system-ui}#loading{margin:35vh auto;text-align:center}</style>
+<style>
+body{margin:0;background:#f4f7fa;color:#253855;font:16px system-ui}
+#loading{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:14px}
+#loading strong{font-size:22px}#loading progress{width:230px;accent-color:#1764e8}
+#loading small{color:#51637b;text-align:center;max-width:32em;margin:0 16px}
+#loading a{color:#1764e8;font-size:14px}
+</style>
 </head>
 <body>
-<div id="loading">正在加载 FlowLens 工作台…</div>
+<div id="loading" role="status">
+<strong>FlowLens</strong>
+<progress id="progress" max="4"></progress>
+<span id="stage">正在加载工作台启动脚本…</span>
+<small id="hint">首次打开需要下载资源。若长时间没有进展，请检查与 NAS 的连接。</small>
+<a href="/app/flowlens">重新加载</a>
+</div>
 <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

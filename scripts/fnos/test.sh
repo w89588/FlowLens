@@ -17,7 +17,20 @@ http=(curl -sS --noproxy '*' --unix-socket target/app.sock)
 http+=(-H 'X-Trim-Userid: 1000')
 [[ $("${http[@]}" -H 'X-Trim-Isadmin: false' -o /dev/null -w '%{http_code}' "$url/rpc/flowlens/status") == 403 ]]
 http+=(-H 'X-Trim-Isadmin: true')
-"${http[@]}" -f "$url" | grep -q 'FlowLens'
+version=$(awk '$1=="version" {print $3}' manifest)
+[[ -n "$version" ]]
+"${http[@]}" -fD headers "$url" -o page
+grep -Fiq 'Cache-Control: no-store' headers
+grep -Fq "<base href=\"/app/flowlens/v$version/\">" page
+for asset in main.dart.js canvaskit/chromium/canvaskit.wasm assets/NotoSansSC.ttf; do
+    "${http[@]}" -fD headers --compressed -H 'Accept-Encoding: gzip' "$url/v$version/$asset" -o decoded
+    grep -Fiq 'Content-Encoding: gzip' headers
+    grep -Fiq 'Cache-Control: private, max-age=31536000, immutable' headers
+    cmp "target/web/$asset" decoded
+done
+"${http[@]}" -fD headers -H 'Accept-Encoding: gzip;q=0' "$url/v$version/main.dart.js" -o decoded
+cmp target/web/main.dart.js decoded
+[[ $("${http[@]}" -o /dev/null -w '%{http_code}' "$url/v0.0.0/main.dart.js") == 404 ]]
 [[ $("${http[@]}" -d '{}' -o /dev/null -w '%{http_code}' "$url/rpc/flowlens/status") == 403 ]]
 http+=(-H 'X-FlowLens: 1')
 post() { "${http[@]}" -f -H 'Content-Type: application/json' -d "$2" "$url/rpc/flowlens/$1"; }
@@ -25,7 +38,8 @@ post profile '{"profile":{"yaml":"mode: direct\nrules:\n  - MATCH,DIRECT\n"}}'
 cmd/main stop
 if cmd/main status; then exit 1; else [[ $? == 3 ]]; fi
 cmd/main start
-"${http[@]}" -f "$url/rpc/flowlens/status" | tee status
+"${http[@]}" -fD headers "$url/rpc/flowlens/status" | tee status
+grep -Fiq 'Cache-Control: no-store' headers
 grep -qi '"mode":"direct"' status
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 post port "{\"port\":$port}"

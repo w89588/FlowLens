@@ -128,9 +128,12 @@ go test -c -mod=readonly -tags=with_gvisor -o engine-android-arm64.test ./engine
 在 Linux x86-64 上准备本项目的 Go、Flutter（含 Web SDK）、PowerShell 和上游依赖构建环境，另需 Python 3、curl 和[官方 fnpack](https://developer.fnnas.com/docs/cli/fnpack/)（实测 1.3.4）。将 fnpack 加入 PATH 或用 FNPACK 指定路径。首次构建会从 Google Fonts 下载 Noto Sans SC 与 OFL 许可证并核对 SHA-256。请在干净的源码目录以普通用户执行以下命令。
 
 ```bash
+python3 -m pip install fonttools==4.59.1
 bash scripts/build-fnos.sh
 bash scripts/fnos/test.sh dist/FlowLens-*-fnos-x64-unsigned.fpk
 ```
+
+构建时用 FontTools 保留界面用字和 GB2312 字符，部分生僻字可能无法显示。工作台脚本、渲染引擎和字体支持 gzip 并按版本缓存。入口和管理接口不缓存。修改静态资源后请更新版本号，或在本地测试时禁用浏览器缓存。
 
 本地包及独立 SHA-256 文件输出到 dist，未签名包仅供本地测试，不随 GitHub Release 分发。已按[飞牛签名流程](https://developer.fnnas.com/docs/quick-started/app-signing/)导入开发者证书时，可使用 `FNOS_SIGN=1 bash scripts/build-fnos.sh` 生成签名包。
 
