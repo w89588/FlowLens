@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "dev.procs.flowlens",
     "vendor": "FlowLens",
-    "versionCode": 32,
-    "versionName": "0.21.1",
+    "versionCode": 33,
+    "versionName": "0.21.2",
     "icon": "$media:logo",
     "label": "$string:app_name"
   }

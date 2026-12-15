@@ -57,7 +57,7 @@
 | 平台 | 文件名末尾 | 安装方式 |
 | --- | --- | --- |
 | Windows x64 安装版 | `-windows-x64-setup.exe` | 运行安装向导。需要以普通用户身份启用 TUN 时，可选装系统服务。 |
-| Windows x64 便携版 | `-windows-x64.zip` | 完整解压后运行 `FlowLens.exe`。普通权限启动，手动开启 TUN 时确认 Windows 管理员授权，无需安装服务。 |
+| Windows x64 便携版 | `-windows-x64.zip` | 完整解压后运行 `FlowLens.exe`。普通权限启动，开启或恢复 TUN 时确认 Windows 管理员授权，无需安装服务。 |
 | Android 10+ · arm64 | `-android-arm64-test.apk` | 在设备上安装 APK，首次开启 TUN 时确认系统 VPN 授权。 |
 | Linux x64 桌面 | `-linux-x64.tar.gz` | 在带 GTK 3 的桌面环境完整解压，在解压目录运行 `./flowlens`。 |
 | HarmonyOS 5.0+ · arm64 | `-harmonyos-arm64-unsigned.hap` | 真机开发包，使用匹配包名和设备的调试证书与 Profile 签名后安装。 |
@@ -68,7 +68,7 @@ Windows 包尚未做正式代码签名，Android 测试包使用开发签名。�
 
 **Windows TUN**　使用后台服务的用户请用安装版升级，保留勾选 TUN 服务。关闭分流配置「网络」中的 IPv6（顶层 `ipv6: false`）后，TUN 下次启动时仅接管 IPv4。若物理网络支持 IPv6，IPv6 流量可能经系统原有路由直连。`dns.ipv6` 仅控制 DNS 的 IPv6 解析。修改配置时 FlowLens 会保留现有连接，需等到方便中断网络时再重新开启 TUN。
 
-**便携版和 Scoop**　完整保留同一版本的 `FlowLens.exe`、`flowlens-core.exe`、`flowlens-tun.exe` 和运行库。在主窗口的「网络入口」选择「虚拟网卡 TUN」。Windows 将为临时网卡程序申请授权。取消会保留当前代理。关闭 TUN 或退出程序会释放网卡，最小化到托盘会继续运行。普通权限启动时，恢复上次状态和网络重试不会弹出授权，请手动开启 TUN。严格路由仍需要以管理员身份启动整个应用。
+**便携版和 Scoop**　完整保留同一版本的 `FlowLens.exe`、`flowlens-core.exe`、`flowlens-tun.exe` 和运行库。在主窗口的「网络入口」选择「虚拟网卡 TUN」。Windows 将为临时网卡程序申请授权。取消会保留当前代理。关闭 TUN 或退出程序会释放网卡，最小化到托盘会继续运行。启用「记住代理运行状态」且退出前 TUN 仍在运行时，下次启动会主动申请一次管理员授权，确认后自动恢复 TUN。若启动时断网，首次恢复网络入口时再申请。取消后不会循环弹窗，可点「重试」。如需免弹窗恢复，请使用安装版并启用 TUN 服务。严格路由仍需要以管理员身份启动整个应用。
 
 ### Windows 数据目录
 

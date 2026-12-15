@@ -1,15 +1,19 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/mintfog/sniffy/flowlens/internal/winservice"
 )
 
 const residentFile = "resident.json"
@@ -159,6 +163,8 @@ func (e *Engine) forgetInterruptedEntry() {
 }
 
 func (e *Engine) recoverNetwork() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	// A damaged journal never constitutes consent to resume a remembered entry.
 	if e.resident.quarantined {
 		e.forgetInterruptedEntry()
@@ -212,6 +218,13 @@ func (e *Engine) rememberedEndpoint() (int, bool) {
 }
 
 func (e *Engine) resumeRemembered() error {
+	if needsPortablePrompt() {
+		return e.resumeWithAuthorization(winservice.Authorize)
+	}
+	return e.resumeWithAuthorization(nil)
+}
+
+func (e *Engine) resumeWithAuthorization(authorize func(context.Context) (net.Conn, error)) error {
 	p := e.resident.prefs
 	if !p.Remember || !p.Running {
 		return nil
@@ -227,12 +240,7 @@ func (e *Engine) resumeRemembered() error {
 				return errors.New("网络入口已变化，请手动选择入口")
 			}
 		}
-		if active.system {
-			owned, err := e.checkSystemOwnership()
-			if err != nil || !owned || p.Fingerprint == "" || p.Fingerprint != e.resident.systemFingerprint {
-				return errors.New("无法确认 Windows 系统代理仍由 FlowLens 管理，已暂停恢复 TUN")
-			}
-		} else if err := e.verifySystemResume(p); err != nil {
+		if err := e.verifyResumeOwnership(p); err != nil {
 			return err
 		}
 	}
@@ -256,7 +264,11 @@ func (e *Engine) resumeRemembered() error {
 				return errors.Join(systemErr, err)
 			}
 		}
-		tunErr = e.setEntryEnabled("tun", true)
+		if authorize != nil {
+			tunErr = e.resumePortableTun(authorize, systemErr)
+		} else {
+			tunErr = e.setEntryEnabled("tun", true)
+		}
 	}
 	if tunErr != nil && e.platform.system {
 		return fmt.Errorf("系统代理仍在运行，TUN 恢复失败。%w", tunErr)
@@ -265,6 +277,17 @@ func (e *Engine) resumeRemembered() error {
 		return fmt.Errorf("TUN 仍在运行，系统代理恢复失败。%w", systemErr)
 	}
 	return errors.Join(systemErr, tunErr)
+}
+
+func (e *Engine) verifyResumeOwnership(p residentPrefs) error {
+	if !e.platform.system {
+		return e.verifySystemResume(p)
+	}
+	owned, err := e.checkSystemOwnership()
+	if err != nil || !owned || p.Fingerprint == "" || p.Fingerprint != e.resident.systemFingerprint {
+		return errors.New("无法确认 Windows 系统代理仍由 FlowLens 管理，已暂停恢复 TUN")
+	}
+	return nil
 }
 
 func (e *Engine) verifySystemResume(p residentPrefs) error {

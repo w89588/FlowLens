@@ -68,7 +68,7 @@ Windows binaries are unsigned. The Android test build uses a development key. Ve
 
 **Windows TUN**　If you use the background service, keep it selected in the installer when upgrading. With the top-level profile setting `ipv6: false`, TUN handles only IPv4 on its next start. IPv6 traffic may still use a physical network's own IPv6 route. The separate `dns.ipv6` setting controls IPv6 resolution. Changing the profile leaves the adapter running until you restart TUN at a convenient time.
 
-**Portable and Scoop**　Keep `FlowLens.exe`, `flowlens-core.exe`, `flowlens-tun.exe` and the runtime libraries from the same release together. Select TUN in the network menu and approve the temporary adapter process. Cancelling preserves the current proxy. Turning TUN off or exiting releases the adapter. Minimizing to the tray keeps it running. Normal startup and network retries never launch the prompt. Enable TUN manually after restarting. Strict routing still requires running the entire app as administrator.
+**Portable and Scoop**　Keep `FlowLens.exe`, `flowlens-core.exe`, `flowlens-tun.exe` and the runtime libraries from the same release together. Select TUN in the network menu and approve the temporary adapter process. Cancelling preserves the current proxy. Turning TUN off or exiting releases the adapter. Minimizing to the tray keeps it running. If state restoration is enabled and TUN was running at exit, startup requests approval once when the network is ready. Approve to resume TUN or cancel and retry later. For unattended restoration, use the installer with the TUN service. Strict routing still requires running the entire app as administrator.
 
 ### Windows data directory
 

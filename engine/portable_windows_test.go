@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http/httptest"
 	"strings"
@@ -73,5 +74,95 @@ func TestPortableStopDuringPrompt(t *testing.T) {
 	helper.SetReadDeadline(time.Now().Add(time.Second))
 	if n, err := helper.Read(make([]byte, 4)); n != 0 || err == nil {
 		t.Fatal("late helper was used")
+	}
+}
+
+func TestRememberedPortableTun(t *testing.T) {
+	for _, action := range []string{"cancel", "stop", "proxyChanged", "tunOnly", "systemOnly", "forgotten"} {
+		t.Run(action, func(t *testing.T) {
+			e, store, prior := fakeWindowsEngine(t)
+			p := residentPrefs{Remember: action != "forgotten", Running: true, Entry: "both", Port: 17891, Fingerprint: prior.fingerprint()}
+			if action == "tunOnly" {
+				p.Entry = "tun"
+			}
+			if action == "systemOnly" {
+				p.Entry = "system"
+			}
+			e.resident.prefs = p
+			ask := make(chan context.Context, 1)
+			release := make(chan struct{})
+			core, helper := net.Pipe()
+			defer helper.Close()
+			defer core.Close()
+			authorize := func(ctx context.Context) (net.Conn, error) {
+				ask <- ctx
+				<-release
+				if action == "cancel" || action == "tunOnly" {
+					return nil, errors.New("已取消管理员授权")
+				}
+				return core, nil
+			}
+			e.mu.Lock()
+			err := e.resumeWithAuthorization(authorize)
+			pending := e.platform.prompt != nil
+			system := e.platform.system
+			e.mu.Unlock()
+			if err != nil || system != (action != "tunOnly" && action != "forgotten") {
+				t.Fatal("unexpected synchronous result", err, system)
+			}
+			if action == "systemOnly" || action == "forgotten" {
+				close(release)
+				if pending {
+					t.Fatal("prompt without remembered TUN")
+				}
+				return
+			}
+			if !pending {
+				t.Fatal("missing startup prompt")
+			}
+			var wait context.Context
+			select {
+			case wait = <-ask:
+			case <-time.After(3 * time.Second):
+				t.Fatal("no authorization request")
+			}
+			e.mu.Lock()
+			if e.resumeWithAuthorization(authorize) == nil {
+				t.Error("duplicate prompt")
+			}
+			if action == "stop" {
+				_ = e.setTun(false)
+				_ = e.trackResident("/flowlens/tun", nil)
+			}
+			if action == "proxyChanged" {
+				other := "other.invalid:8181"
+				store.state.Values["ProxyServer"] = &other
+			}
+			e.mu.Unlock()
+			close(release)
+			if action == "stop" || action == "proxyChanged" {
+				helper.SetReadDeadline(time.Now().Add(3 * time.Second))
+				if _, err := helper.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+					t.Fatal("late session not closed", err)
+				}
+			}
+			select {
+			case <-wait.Done():
+			case <-time.After(3 * time.Second):
+				t.Fatal("prompt did not finish")
+			}
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			if e.platform.prompt != nil || e.tunActive() || e.platform.system != system {
+				t.Fatal("unexpected network change")
+			}
+			if action == "stop" {
+				if e.resident.retry || e.resident.message != "" || e.resident.prefs.Entry != "system" {
+					t.Fatal("late prompt overrode stop")
+				}
+			} else if !e.resident.retry || e.resident.message == "" || e.resident.prefs != p || e.health.link.timer.armed() {
+				t.Fatal("expected manual retry only", e.resident)
+			}
+		})
 	}
 }

@@ -210,7 +210,7 @@ class _TunServiceState extends State<TunServicePage> {
                 ),
                 space,
                 Text(
-                  '每次手动开启时授权。关闭 TUN 或退出 FlowLens 后，临时进程会退出。开机自启和断线重试不会弹出授权。',
+                  '关闭 TUN 或退出 FlowLens 后，临时进程会退出。启用「记住代理运行状态」且退出前 TUN 仍在运行时，下次启动会申请一次授权。取消后可点「重试」。',
                   style: context.fl.compact,
                 ),
               ])

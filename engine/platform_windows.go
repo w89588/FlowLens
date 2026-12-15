@@ -43,10 +43,12 @@ func (e *Engine) tunRouteNotice() string {
 	return "TUN 目前仅接管 IPv4。请在方便中断连接时重新开启 TUN，启用 IPv6。"
 }
 
-// Only an explicit local UI/tray request may prompt. Startup recovery, scene
-// changes and reconnects use setTun directly and cannot request elevation.
+func needsPortablePrompt() bool {
+	return !windows.GetCurrentProcessToken().IsElevated() && winservice.Portable()
+}
+
 func (e *Engine) manualTun(ctx context.Context, on bool) error {
-	if !on || e.tunActive() || windows.GetCurrentProcessToken().IsElevated() || !winservice.Portable() {
+	if !on || e.tunActive() || !needsPortablePrompt() {
 		return e.setEntryEnabled("tun", on)
 	}
 	return e.promptTun(ctx, winservice.Authorize)
@@ -55,41 +57,92 @@ func (e *Engine) manualTun(ctx context.Context, on bool) error {
 // Called with mu held. Do not stall the proxy, local status requests or
 // shutdown while the user is responding on the Windows secure desktop.
 func (e *Engine) promptTun(ctx context.Context, authorize func(context.Context) (net.Conn, error)) error {
-	if e.platform.prompt != nil || e.managingService {
-		return errors.New("正在等待管理员授权，请勿重复开启 TUN")
-	}
-	if e.listener == nil || e.resident.recovery {
-		return errors.New("请先恢复系统代理并启动本地代理")
-	}
-	if e.tunPrefs.Strict {
-		return errors.New("严格路由需要以管理员身份运行 FlowLens。使用临时授权前请先关闭严格路由。")
-	}
-	wait, cancel := context.WithTimeout(ctx, 100*time.Second)
-	defer cancel()
-	if e.lifecycle != nil {
-		stop := context.AfterFunc(e.lifecycle, cancel)
-		defer stop()
-	}
-	e.platform.prompt = cancel
-	e.mu.Unlock()
-	conn, err := authorize(wait)
-	e.mu.Lock()
-	e.platform.prompt = nil
+	wait, finish, err := e.beginTunPrompt(ctx)
 	if err != nil {
 		return err
 	}
-	if wait.Err() != nil || e.lifecycle != nil && e.lifecycle.Err() != nil || e.listener == nil || e.tunActive() {
-		conn.Close()
-		return errors.New("已取消本次 TUN 请求")
+	e.mu.Unlock()
+	conn, err := authorize(wait)
+	e.mu.Lock()
+	return finish(conn, err)
+}
+
+// Reserve the single prompt before releasing mu. The caller must also hold
+// mu when finishing, including after cancellation or a failed authorization.
+func (e *Engine) beginTunPrompt(ctx context.Context) (context.Context, func(net.Conn, error) error, error) {
+	if e.platform.prompt != nil || e.managingService {
+		return nil, nil, errors.New("正在等待管理员授权，请勿重复开启 TUN")
 	}
-	e.platform.session = conn
-	defer func() {
-		if e.platform.session != nil {
-			e.platform.session.Close()
-			e.platform.session = nil
+	if e.listener == nil || e.resident.recovery {
+		return nil, nil, errors.New("请先恢复系统代理并启动本地代理")
+	}
+	if e.tunPrefs.Strict {
+		return nil, nil, errors.New("严格路由需要以管理员身份运行 FlowLens。使用临时授权前请先关闭严格路由。")
+	}
+	wait, cancel := context.WithTimeout(ctx, 100*time.Second)
+	stop := func() bool { return false }
+	if e.lifecycle != nil {
+		stop = context.AfterFunc(e.lifecycle, cancel)
+	}
+	e.platform.prompt = cancel
+	return wait, func(conn net.Conn, err error) error {
+		defer cancel()
+		defer stop()
+		e.platform.prompt = nil
+		if err != nil {
+			return err
+		}
+		if wait.Err() != nil || e.lifecycle != nil && e.lifecycle.Err() != nil || e.listener == nil || e.tunActive() {
+			conn.Close()
+			return errors.New("已取消本次 TUN 请求")
+		}
+		e.platform.session = conn
+		defer func() {
+			if e.platform.session != nil {
+				e.platform.session.Close()
+				e.platform.session = nil
+			}
+		}()
+		return e.setEntryEnabled("tun", true)
+	}, nil
+}
+
+// Startup must publish its API without waiting for the secure desktop.
+// Only the initial restore (possibly deferred until online) or a local
+// retry can get here. Route notifications alone never re-arm the prompt.
+func (e *Engine) resumePortableTun(authorize func(context.Context) (net.Conn, error), systemErr error) error {
+	wait, finish, err := e.beginTunPrompt(context.Background())
+	if err != nil {
+		return err
+	}
+	r := &e.resident
+	p, listener, system := r.prefs, e.listener, e.platform.system
+	go func() {
+		conn, err := authorize(wait)
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if wait.Err() == context.Canceled || e.listener != listener || r.stopPending || r.recovery || r.displaced ||
+			!r.prefs.Remember || !r.prefs.Running || r.prefs.Entry != p.Entry || r.prefs.Port != p.Port ||
+			r.prefs.Fingerprint != p.Fingerprint || e.platform.system != system {
+			e.platform.prompt()
+			_ = finish(conn, err)
+			return
+		}
+		if err == nil {
+			err = e.verifyResumeOwnership(p)
+			if err == nil {
+				err = e.checkResumeLink(readLink(false))
+			}
+			if err != nil {
+				conn.Close()
+			}
+		}
+		if err = finish(conn, err); err != nil {
+			r.recordError(errors.Join(systemErr, err))
+			r.retry = !r.displaced
 		}
 	}()
-	return e.setEntryEnabled("tun", true)
+	return nil
 }
 
 // Both privileged brokers return only a device. Routing policy, capture
