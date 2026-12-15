@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "flowlens.Application": {
+      "title": "FlowLens",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/flowlens",
+      "gatewaySocket": "app.sock",
+      "url": "/app/flowlens",
+      "allUsers": false
+    }
+  }
+}

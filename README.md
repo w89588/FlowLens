@@ -60,6 +60,7 @@
 | Windows x64 便携版 | `-windows-x64.zip` | 完整解压后运行 `FlowLens.exe`。普通权限启动，开启或恢复 TUN 时确认 Windows 管理员授权，无需安装服务。 |
 | Android 10+ · arm64 | `-android-arm64-test.apk` | 在设备上安装 APK，首次开启 TUN 时确认系统 VPN 授权。 |
 | Linux x64 桌面 | `-linux-x64.tar.gz` | 在带 GTK 3 的桌面环境完整解压，在解压目录运行 `./flowlens`。 |
+| 飞牛 fnOS x86-64 | 本地构建 [未签名 FPK](CONTRIBUTING.md#fnos) | 需要支持统一网关的 fnOS，管理员在应用中心手动安装测试。仅含代理管理页。 |
 | HarmonyOS 5.0+ · arm64 | `-harmonyos-arm64-unsigned.hap` | 真机开发包，使用匹配包名和设备的调试证书与 Profile 签名后安装。 |
 | HarmonyOS · x64 模拟器 | `-harmonyos-x64-emulator.hap` | 在 DevEco Studio 的 x86_64 模拟器安装未签名调试包。 |
 | 源码 | `-source.zip` | 包含项目源码、上游版本信息、补丁和构建脚本。 |

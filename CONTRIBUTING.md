@@ -120,3 +120,20 @@ $env:CGO_ENABLED = '1'
 $env:CC = "$env:ANDROID_HOME\ndk\28.2.13676358\toolchains\llvm\prebuilt\windows-x86_64\bin\aarch64-linux-android29-clang.cmd"
 go test -c -mod=readonly -tags=with_gvisor -o engine-android-arm64.test ./engine
 ```
+
+## fnOS
+
+飞牛 x86-64 版运行独立 Go 服务，使用[统一网关](https://developer.fnnas.com/docs/core-concepts/gateway-registration/)和应用专属账号，无需 Docker 或 GTK。管理页仅供管理员使用，提供 Clash YAML 导入、HTTP/SOCKS5 混合代理启停和实时速率。桌面端抓包界面、系统代理和 TUN 不在此包内。
+
+在 Linux x86-64 上准备本项目的 Go、PowerShell 和上游依赖构建环境，另需 Python 3、curl 和[官方 fnpack](https://developer.fnnas.com/docs/cli/fnpack/)（实测 1.3.4）。将 fnpack 加入 PATH 或用 FNPACK 指定路径。在干净的源码目录执行以下命令。
+
+```bash
+bash scripts/build-fnos.sh
+bash scripts/fnos/test.sh dist/FlowLens-*-fnos-x64-unsigned.fpk
+```
+
+本地包及独立 SHA-256 文件输出到 dist，未签名包仅供本地测试，不随 GitHub Release 分发。已按[飞牛签名流程](https://developer.fnnas.com/docs/quick-started/app-signing/)导入开发者证书时，可使用 `FNOS_SIGN=1 bash scripts/build-fnos.sh` 生成签名包。
+
+测试时在支持统一网关的飞牛系统中打开「应用中心 → 手动安装」，选择 FPK 并启动应用。从桌面打开 FlowLens，可先导入可信配置，再启动代理。默认仅监听本机，其他设备需要勾选「允许局域网连接」，使用 NAS 地址及页面所示端口。代理本身无需密码，请限制在可信网络。配置保存在应用数据目录，重启应用后需手动启动代理。
+
+For local testing on x86-64 fnOS with Unified Gateway, install fnpack 1.3.4, Python 3 and curl alongside the Go build prerequisites. Run the commands above and manually install the unsigned FPK in App Center. Open FlowLens as an administrator, import trusted Clash YAML and start the proxy. LAN access is unauthenticated and opt-in. Restart the proxy manually after restarting the app.
