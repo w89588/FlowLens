@@ -12,7 +12,8 @@ chmod 755 .
 tar xf "$1"
 mkdir target data
 tar xf app.tgz -C target
-export TRIM_APPDEST="$t/target" TRIM_PKGVAR="$t/data"
+ln -s "$t/data" var
+export TRIM_APPDEST="$t/target" TRIM_PKGVAR="$t/var"
 grep -q '"run-as":"root"' config/privilege
 if ! id flowlens 2>/dev/null; then
     cp /etc/passwd passwd
@@ -22,6 +23,14 @@ if ! id flowlens 2>/dev/null; then
     mount --bind passwd /etc/passwd
     mount --bind group /etc/group
 fi
+# Reproduce the ownership reset seen when upgrading from package to root.
+mkdir -p data/FlowLens/plugins/example
+touch data/service.log data/FlowLens/plugins/example/state.json
+echo true >data/FlowLens/lan.json
+chmod -R 700 data
+touch outside shared
+ln -s "$t/outside" data/FlowLens/link
+ln shared data/FlowLens/hardlink
 ip link set lo up
 for nic in uplink NodeBabyLink docker0; do
     ip link add "$nic" type dummy
@@ -34,6 +43,11 @@ ip route add default via 10.31.0.1 dev uplink
 ip -6 addr add 2001:db8:1::1/64 dev uplink nodad
 ip -6 route add default dev uplink
 cmd/main start || { cat data/service.log; exit 1; }
+test "$(stat -c %u outside)" = 0
+test "$(stat -c %u shared)" = 0
+test "$(stat -c %U data/service.log)" = flowlens
+test "$(stat -c %U data/FlowLens/plugins/example/state.json)" = flowlens
+test "$(cat data/FlowLens/lan.json)" = true
 pid=$(cat /run/flowlens-fnos.pid)
 grep -E '^(Uid|CapEff|CapAmb)' /proc/"$pid"/status
 test "$(awk '/^Uid:/{print $2}' /proc/"$pid"/status)" = "$(id -u flowlens)"

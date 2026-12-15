@@ -24,7 +24,20 @@ case "${1:-}" in
             [[ $(id -u flowlens) != 0 ]]
             chgrp flowlens "$bin"
             chmod 750 "$bin"
-            chown -h flowlens:flowlens . "$HOME"
+            chown -h flowlens:flowlens .
+            # fnOS can reset the entire data tree to root:root (0700) on
+            # upgrade. Restore our private files before dropping privileges.
+            # TRIM_PKGVAR itself may be a gateway symlink. Never follow links
+            # below it or transfer ownership of a shared hard link.
+            (
+                cd -P "$HOME"
+                chown -h flowlens:flowlens .
+                for item in ./FlowLens ./service.log; do
+                    [[ -e "$item" ]] || continue
+                    find -P "$item" -xdev -uid 0 \( -type d -o \( -type f -links 1 \) \) \
+                        -execdir chown -h --from=0 flowlens:flowlens -- {} +
+                done
+            )
             setcap cap_net_admin=ep "$bin" || echo 'TUN unavailable: setcap failed' >&2
             nohup setpriv --reuid=flowlens --regid=flowlens --clear-groups \
                 /bin/bash -c 'exec "$1" >"$HOME/service.log" 2>&1' bash "$bin" </dev/null >/dev/null 2>&1 &
