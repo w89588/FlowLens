@@ -101,7 +101,7 @@ extension _QuickActions on _Desk {
         _QuickItem(
           '代理',
           '管理网络入口',
-          Platform.isWindows ? '系统代理和 TUN 可同时开启' : '手动代理或 TUN',
+          Gateway.windows ? '系统代理和 TUN 可同时开启' : '手动代理或 TUN',
           Icons.lan_outlined,
           networkEntry,
         ),
@@ -113,7 +113,13 @@ extension _QuickActions on _Desk {
             Icons.copy_rounded,
             copyProxyAddress,
           ),
-        _QuickItem('工具', '打开抓包工作台', '独立调试窗口', Icons.open_in_new, openCapture),
+        _QuickItem(
+          '工具',
+          '打开抓包工作台',
+          kIsWeb ? '进入调试界面' : '独立调试窗口',
+          Icons.open_in_new,
+          openCapture,
+        ),
         _QuickItem(
           '工具',
           '流量统计',

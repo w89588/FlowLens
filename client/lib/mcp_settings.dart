@@ -200,7 +200,7 @@ class _McpConfigState extends State<McpConfigPage> with WidgetsBindingObserver {
   Widget connection() => box([
     SwitchListTile(
       contentPadding: EdgeInsets.zero,
-      title: const Text('本机 MCP'),
+      title: const Text(kIsWeb ? 'NAS 本机 MCP' : '本机 MCP'),
       value: enabled,
       onChanged: busy || issue.isNotEmpty ? null : (v) => load(enable: v),
       subtitle: Text(
@@ -526,7 +526,7 @@ extension _McpApproval on _Desk {
       mcpRequestId = id;
       mcpDialog = dialog;
       unawaited(resolveMcp(g, dialog, id));
-      if (Platform.isWindows && widget.gateway == null) await _showResident();
+      if (Gateway.windows && widget.gateway == null) await _showResident();
     } catch (_) {
       /* A missing desktop or an unreachable core never grants access. */
     } finally {

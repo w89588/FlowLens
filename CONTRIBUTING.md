@@ -123,9 +123,9 @@ go test -c -mod=readonly -tags=with_gvisor -o engine-android-arm64.test ./engine
 
 ## fnOS
 
-飞牛 x86-64 版运行独立 Go 服务，使用[统一网关](https://developer.fnnas.com/docs/core-concepts/gateway-registration/)和应用专属账号，无需 Docker 或 GTK。管理页仅供管理员使用，提供 Clash YAML 导入、HTTP/SOCKS5 混合代理启停和实时速率。桌面端抓包界面、系统代理和 TUN 不在此包内。
+飞牛 x86-64 版运行独立 Go 服务，使用[统一网关](https://developer.fnnas.com/docs/core-concepts/gateway-registration/)和应用专属账号，无需 Docker 或 GTK。管理员从飞牛桌面打开与 Windows 共用的 Flutter 工作台。支持仪表盘、节点、配置库、订阅、规则与 DNS、拓扑、流量统计、健康检查、抓包、HTTPS 调试、断点、重放、插件、设备联动和 MCP。工作台、CanvasKit 和中文字体随包安装。
 
-在 Linux x86-64 上准备本项目的 Go、PowerShell 和上游依赖构建环境，另需 Python 3、curl 和[官方 fnpack](https://developer.fnnas.com/docs/cli/fnpack/)（实测 1.3.4）。将 fnpack 加入 PATH 或用 FNPACK 指定路径。在干净的源码目录执行以下命令。
+在 Linux x86-64 上准备本项目的 Go、Flutter（含 Web SDK）、PowerShell 和上游依赖构建环境，另需 Python 3、curl 和[官方 fnpack](https://developer.fnnas.com/docs/cli/fnpack/)（实测 1.3.4）。将 fnpack 加入 PATH 或用 FNPACK 指定路径。首次构建会从 Google Fonts 下载 Noto Sans SC 与 OFL 许可证并核对 SHA-256。请在干净的源码目录以普通用户执行以下命令。
 
 ```bash
 bash scripts/build-fnos.sh
@@ -134,6 +134,18 @@ bash scripts/fnos/test.sh dist/FlowLens-*-fnos-x64-unsigned.fpk
 
 本地包及独立 SHA-256 文件输出到 dist，未签名包仅供本地测试，不随 GitHub Release 分发。已按[飞牛签名流程](https://developer.fnnas.com/docs/quick-started/app-signing/)导入开发者证书时，可使用 `FNOS_SIGN=1 bash scripts/build-fnos.sh` 生成签名包。
 
-测试时在支持统一网关的飞牛系统中打开「应用中心 → 手动安装」，选择 FPK 并启动应用。从桌面打开 FlowLens，可先导入可信配置，再启动代理。默认仅监听本机，其他设备需要勾选「允许局域网连接」，使用 NAS 地址及页面所示端口。代理本身无需密码，请限制在可信网络。配置保存在应用数据目录，重启应用后需手动启动代理。
+测试时在支持统一网关的飞牛系统中打开「应用中心 → 手动安装」，选择 FPK 并启动应用。从桌面打开 FlowLens，可先导入可信配置，再启动代理。默认仅监听本机，其他设备需要勾选「允许局域网连接」，使用 NAS 地址及页面所示端口。代理本身无需密码，请限制在可信网络。可在设置中开启「记住代理运行状态」。升级旧版时先备份配置，使用应用中心覆盖升级，避免卸载时删除数据。升级后重新打开应用窗口。
 
-For local testing on x86-64 fnOS with Unified Gateway, install fnpack 1.3.4, Python 3 and curl alongside the Go build prerequisites. Run the commands above and manually install the unsigned FPK in App Center. Open FlowLens as an administrator, import trusted Clash YAML and start the proxy. LAN access is unauthenticated and opt-in. Restart the proxy manually after restarting the app.
+| Windows 功能 | 飞牛使用方法及限制 |
+| --- | --- |
+| 系统代理 | 在设置中复制 NAS 本机代理环境变量，配置给目标程序。无法更改访问浏览器所在电脑的系统代理。 |
+| TUN 服务、临时授权 | 使用 Linux TUN，要求宿主机开放 /dev/net/tun 且进程拥有 CAP_NET_ADMIN。默认应用用户不提权。启用前检查管理网段排除项，避免 NAS 失联。 |
+| 开机启动、托盘、快捷键 | 使用应用中心管理服务，关闭页面后服务继续运行。Ctrl+K 等快捷键在页面内生效。抓包工作台在应用内打开。 |
+| 数据目录和更新 | 数据由飞牛应用中心管理，支持加密备份与恢复。通过应用中心手动升级 FPK。 |
+| 证书与文件 | 使用浏览器选择文件和下载，公开 CA 需在授权测试设备上手动安装。建议通过 HTTPS 访问飞牛，以便浏览器允许剪贴板等能力。 |
+| 手机配对 | 扫码时手机与 NAS 在同一私网。USB 设备接入 NAS，需要 NAS 安装 adb 或 hdc，应用账号能访问设备且手机已授权。 |
+| MCP | 仅监听 NAS 本机，管理页生成的 127.0.0.1 地址供 NAS 上的 MCP 客户端使用。 |
+
+测试脚本会在临时目录中展开本地构建包，用回环请求验证网关鉴权、配置持久化、代理转发、抓包记录、实时事件、MCP 开关及重启恢复。它不会安装到飞牛或开启 TUN。
+
+For local testing on x86-64 fnOS with Unified Gateway, install fnpack 1.3.4, Python 3 and curl alongside Flutter Web and the Go build prerequisites. Run the commands above and manually install the unsigned FPK in App Center. Open FlowLens as an administrator, import trusted Clash YAML and start the proxy. LAN access is unauthenticated and opt-in. Enable state restoration in Settings if needed. The app shares the desktop workbench. TUN requires Linux device and network privileges. App Center manages startup and storage. System proxy settings, Windows drivers and tray integration remain host-specific. USB tools and MCP clients run on the NAS.

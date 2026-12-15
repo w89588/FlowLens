@@ -15,20 +15,24 @@ url=http://localhost/app/flowlens
 http=(curl -sS --noproxy '*' --unix-socket target/app.sock)
 [[ $("${http[@]}" -o /dev/null -w '%{http_code}' "$url") == 403 ]]
 http+=(-H 'X-Trim-Userid: 1000')
-[[ $("${http[@]}" -H 'X-Trim-Isadmin: false' -o /dev/null -w '%{http_code}' "$url/api") == 403 ]]
+[[ $("${http[@]}" -H 'X-Trim-Isadmin: false' -o /dev/null -w '%{http_code}' "$url/rpc/flowlens/status") == 403 ]]
 http+=(-H 'X-Trim-Isadmin: true')
 "${http[@]}" -f "$url" | grep -q 'FlowLens'
-[[ $("${http[@]}" -d '{}' -o /dev/null -w '%{http_code}' "$url/api") == 403 ]]
-post() { "${http[@]}" -f -H 'X-FlowLens: 1' -H 'Content-Type: application/json' -d "$1" "$url/api"; }
-post '{"action":"apply","yaml":"mode: direct\nrules:\n  - MATCH,DIRECT\n"}'
+[[ $("${http[@]}" -d '{}' -o /dev/null -w '%{http_code}' "$url/rpc/flowlens/status") == 403 ]]
+http+=(-H 'X-FlowLens: 1')
+post() { "${http[@]}" -f -H 'Content-Type: application/json' -d "$2" "$url/rpc/flowlens/$1"; }
+post profile '{"profile":{"yaml":"mode: direct\nrules:\n  - MATCH,DIRECT\n"}}'
 cmd/main stop
 if cmd/main status; then exit 1; else [[ $? == 3 ]]; fi
 cmd/main start
-"${http[@]}" -f "$url/api" | tee status
+"${http[@]}" -f "$url/rpc/flowlens/status" | tee status
 grep -qi '"mode":"direct"' status
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
-post "{\"action\":\"start\",\"port\":$port}"
-"${http[@]}" -f "$url/api" | grep -q '"lan":false'
+post port "{\"port\":$port}"
+post startup '{"enabled":true}'
+post start "{\"port\":$port}"
+"${http[@]}" -f "$url/rpc/flowlens/status" | grep -q '"lan":false'
+post capture '{"capture":{"mode":"all"}}'
 python3 - "$port" <<'PY'
 import http.server, threading, subprocess, sys
 with http.server.HTTPServer(('127.0.0.1',0),http.server.SimpleHTTPRequestHandler) as server:
@@ -38,6 +42,18 @@ with http.server.HTTPServer(('127.0.0.1',0),http.server.SimpleHTTPRequestHandler
         assert response == open('status','rb').read()
     server.shutdown()
 PY
-post '{"action":"stop"}'
-"${http[@]}" -f "$url/api" | grep -q '"port":0'
+"${http[@]}" -f "$url/rpc/api/sessions" > sessions.json
+python3 -c "import json; assert any('/status' in str(s) for s in json.load(open('sessions.json'))['data'])"
+post capture '{"capture":{"mode":"off"}}'
+post mcp '{"enabled":true}' | grep -q '"enabled":true'
+post mcp '{"enabled":false}' | grep -q '"enabled":false'
+"${http[@]}" -fN --max-time 1 "$url/rpc/flowlens/changes" > changes 2>/dev/null || [[ $? == 28 ]]
+grep -q '"kind":"ready"' changes
+cmd/main stop
+cmd/main start
+"${http[@]}" -f "$url/rpc/flowlens/status" | grep -q "\"port\":$port"
+post stop '{}'
+cmd/main stop
+cmd/main start
+"${http[@]}" -f "$url/rpc/flowlens/status" | grep -q '"port":0'
 echo 'FPK smoke test passed'

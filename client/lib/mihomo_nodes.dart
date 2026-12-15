@@ -90,6 +90,10 @@ extension _NodeActions on _MihomoState {
   }
 
   Future<String?> _nodeQr() async {
+    if (kIsWeb) {
+      final file = await browser.pick('image/*', 4 << 20);
+      return file == null ? null : 'qr-image:${base64Encode(file.bytes)}';
+    }
     if (Gateway.harmony) {
       try {
         return await Gateway.platform.invokeMethod<String>('scanQr');
@@ -98,7 +102,7 @@ extension _NodeActions on _MihomoState {
         return null;
       }
     }
-    if (!Platform.isAndroid) {
+    if (!Gateway.android) {
       try {
         final path = await Gateway.platform.invokeMethod<String>('openNodeQr');
         if (path == null) return null;
@@ -184,7 +188,10 @@ extension _NodeActions on _MihomoState {
         'checkOnly': true,
         'changes': {'node-import': text},
       };
-      final Json result = await widget.gateway.post('/flowlens/config', request);
+      final Json result = await widget.gateway.post(
+        '/flowlens/config',
+        request,
+      );
       preview = _maps(result['local-proxies']).skip(localNodes.length).toList();
     });
     if (!mounted || preview == null || request == null || preview!.isEmpty) {
@@ -204,7 +211,10 @@ extension _NodeActions on _MihomoState {
     }
     await task(() async {
       request!['checkOnly'] = false;
-      final Json applied = await widget.gateway.post('/flowlens/config', request);
+      final Json applied = await widget.gateway.post(
+        '/flowlens/config',
+        request,
+      );
       draft.replace(applied);
       if (!mounted) return;
       widget.notify('已导入 ${preview!.length} 个节点');

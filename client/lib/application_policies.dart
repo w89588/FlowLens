@@ -303,7 +303,7 @@ class _ApplicationEditorState extends State<_ApplicationEditor> {
                 labelText: Gateway.mobileHost ? '应用包名' : '进程名或包名',
                 hintText: Gateway.mobileHost
                     ? 'com.example.demo'
-                    : Platform.isLinux
+                    : Gateway.linux
                     ? 'firefox'
                     : 'demo.exe',
                 helperText: editing ? null : '可直接输入多个名称，用逗号分隔',

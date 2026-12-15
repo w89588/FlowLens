@@ -80,7 +80,11 @@ extension _Navigation on _Desk {
         color: context.fl.muted,
       ),
     );
-    final device = remote ? '远程手机' : '本机';
+    final device = remote
+        ? '远程手机'
+        : kIsWeb
+        ? '飞牛 NAS'
+        : '本机';
     final deviceIcon = Icon(
       remote || Gateway.mobileHost
           ? Icons.smartphone
@@ -91,7 +95,7 @@ extension _Navigation on _Desk {
     final version = remote
         ? '加密连接'
         : (status['version'] == null
-              ? Platform.operatingSystem
+              ? (kIsWeb ? 'fnOS' : Platform.operatingSystem)
               : "v${status['version']}");
     return Material(
       color: context.fl.nav,

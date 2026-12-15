@@ -82,7 +82,7 @@ class _CaptureWindow {
 extension _WindowControls on _Desk {
   Future<void> openCapture() async {
     if (!mounted || local == null || widget.captureOnly) return;
-    if (Gateway.desktop && widget.gateway == null) {
+    if (!kIsWeb && Gateway.desktop && widget.gateway == null) {
       try {
         await captureWindow.open(local!, device);
       } catch (_) {
@@ -142,7 +142,9 @@ extension _WindowControls on _Desk {
     if (running && Gateway.mobileHost && status['tun'] == true) {
       await Gateway.platform.invokeMethod('vpn', false);
     }
-    await api.post(running ? '/flowlens/stop' : '/flowlens/start', {'port': port});
+    await api.post(running ? '/flowlens/stop' : '/flowlens/start', {
+      'port': port,
+    });
   });
 
   bool entryActive(String name) => name == 'manual'
@@ -171,16 +173,16 @@ extension _WindowControls on _Desk {
         children: [
           for (final option in [
             ('manual', '仅代理端口', '关闭网络接管，保留 HTTP / SOCKS 端口和局域网设置。'),
-            if (Platform.isWindows)
+            if (Gateway.windows)
               ('system', '系统代理', '让使用 Windows 系统代理的应用通过 FlowLens 连接。'),
             (
               'tun',
               '虚拟网卡 TUN',
-              Platform.isWindows
+              Gateway.windows
                   ? status['portable'] == true
                         ? '开启时 Windows 会请求管理员授权，关闭后释放网卡，无需安装服务。'
                         : '按路由接管 TCP 和 UDP。需要 TUN 系统服务或管理员权限。'
-                  : Platform.isLinux
+                  : Gateway.linux
                   ? '需要 /dev/net/tun 和内核的 CAP_NET_ADMIN 权限。'
                   : '使用系统 VPN，需在手机上确认授权。',
             ),
@@ -196,7 +198,7 @@ extension _WindowControls on _Desk {
               subtitle: Text(option.$3, style: context.fl.compact),
               onTap: () => Navigator.pop(c, option.$1),
             ),
-          if (Platform.isWindows)
+          if (Gateway.windows)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
               child: Text(
@@ -213,6 +215,20 @@ extension _WindowControls on _Desk {
 
   Future<void> changeEntry(String choice, bool enabled) async {
     if (!mounted || remote || working || entryActive(choice) == enabled) return;
+    if (kIsWeb && choice == 'tun' && enabled) {
+      if (status['tunUnavailable'] != null) {
+        notify(status['tunUnavailable']);
+        return;
+      }
+      if (!await confirm(
+            '开启 NAS TUN',
+            '这会改变 NAS 路由，可能中断当前连接。请先确认已排除管理网段并可从本机恢复。',
+            '继续',
+          ) ||
+          !mounted) {
+        return;
+      }
+    }
     if (choice == 'manual' && !enabled) return;
     if (!running && enabled && choice != 'manual') {
       if (!await confirm(

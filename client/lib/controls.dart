@@ -573,7 +573,49 @@ extension _Controls on _Desk {
         value: lan,
         onChanged: working ? null : changeLan,
       ),
-      if (Platform.isWindows)
+      if (kIsWeb) ...[
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('记住代理运行状态'),
+          subtitle: Text(
+            '飞牛应用重启时恢复代理端口和已启用的 TUN。主动停止代理后不再恢复。',
+            style: context.fl.compact,
+          ),
+          value: status['fnRemember'] == true,
+          onChanged: working
+              ? null
+              : (value) => command('/flowlens/startup', {'enabled': value}),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('NAS 应用代理'),
+          subtitle: Text(
+            '为读取代理环境变量的 NAS 应用复制配置。仅在目标应用的启动环境中生效。',
+            style: context.fl.compact,
+          ),
+          trailing: const Icon(Icons.copy),
+          onTap: () async {
+            final addr = 'http://127.0.0.1:$actualPort';
+            await Clipboard.setData(
+              ClipboardData(
+                text:
+                    'export http_proxy=$addr https_proxy=$addr all_proxy=socks5h://127.0.0.1:$actualPort no_proxy=localhost,127.0.0.1,::1',
+              ),
+            );
+            if (mounted) notify('已复制 NAS 本机代理环境变量');
+          },
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('虚拟网卡 TUN'),
+          subtitle: Text(
+            status['tunUnavailable'] ?? 'TUN 设备和网络管理权限可用',
+            style: context.fl.compact,
+          ),
+          onTap: networkEntry,
+        ),
+      ],
+      if (Gateway.windows)
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('开机自启'),
@@ -587,10 +629,16 @@ extension _Controls on _Desk {
               : (b) => command('/flowlens/startup', {'enabled': b}),
         ),
     ]),
-    if (Platform.isWindows) ...residentSettings(),
+    if (Gateway.windows) ...residentSettings(),
     heading('备份与维护'),
     box([
-      if (Platform.isWindows && local != null && !local!.remote) ...[
+      if (kIsWeb)
+        ListTile(
+          leading: const Icon(Icons.folder_outlined),
+          title: const Text('飞牛应用数据目录'),
+          subtitle: SelectableText(status['dataDirectory'] ?? '由应用中心管理'),
+        ),
+      if (Gateway.windows && local != null && !local!.remote) ...[
         ListTile(
           leading: const Icon(Icons.folder_outlined),
           title: const Text('数据目录'),
@@ -600,7 +648,9 @@ extension _Controls on _Desk {
           ),
           onTap: () => Navigator.push<void>(
             context,
-            MaterialPageRoute(builder: (_) => DataDirectoryPage(gateway: local!)),
+            MaterialPageRoute(
+              builder: (_) => DataDirectoryPage(gateway: local!),
+            ),
           ),
         ),
         const Divider(),
@@ -649,7 +699,9 @@ extension _Controls on _Desk {
         subtitle: Text(
           Gateway.harmony
               ? '打开发布页下载鸿蒙 HAP，真机安装需使用相同签名'
-              : Platform.isLinux
+              : kIsWeb
+              ? '查看发布说明和 FPK 构建方法，升级请在飞牛应用中心操作'
+              : Gateway.linux
               ? '在浏览器中打开 GitHub 发布页，手动下载 Linux x64 包'
               : availableVersion.isEmpty
               ? '自动检查 GitHub Release、校验安装包'
@@ -694,10 +746,7 @@ extension _Controls on _Desk {
         ListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('MCP 客户端配置'),
-          subtitle: Text(
-            '管理权限、查询调用历史，为客户端生成连接配置',
-            style: context.fl.compact,
-          ),
+          subtitle: Text('管理权限、查询调用历史，为客户端生成连接配置', style: context.fl.compact),
           trailing: const Icon(Icons.chevron_right),
           onTap: working ? null : openMcp,
         ),

@@ -1821,7 +1821,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
         for (final pair in [
           (
             'ipv6',
-            Platform.isWindows
+            Gateway.windows
                 ? '关闭后，TUN 只接管 IPv4。若 TUN 正在运行，路由变更将在下次开启时生效。'
                 : '允许使用 IPv6 网络。请确认所在网络和代理节点支持 IPv6。',
           ),
@@ -1839,7 +1839,7 @@ class _MihomoState extends State<_Mihomo> with SingleTickerProviderStateMixin {
         ],
       ]),
       Text(
-        Platform.isWindows
+        Gateway.windows
             ? '在仪表盘分别开关系统代理和 TUN，可同时使用。在设置中管理端口与局域网访问。'
             : '在仪表盘开启 TUN，在设置中管理端口与局域网访问。',
         style: context.fl.compact,

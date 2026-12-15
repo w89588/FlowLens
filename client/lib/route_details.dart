@@ -65,7 +65,7 @@ extension _RouteDetails on _Desk {
     final route = _linkedRoute(item) ?? <String, dynamic>{};
     final host = _targetHost(item, route);
     final process = _owner(item, route);
-    final domain = host.isNotEmpty && InternetAddress.tryParse(host) == null;
+    final domain = host.isNotEmpty && !isCaptureIP(host);
     final source = api;
     final snapshot = generation;
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
@@ -591,7 +591,7 @@ class _RouteDialog extends StatelessWidget {
                 if (editable &&
                     route.isNotEmpty &&
                     host.isNotEmpty &&
-                    InternetAddress.tryParse(host) == null)
+                    !isCaptureIP(host))
                   OutlinedButton(
                     onPressed: () => Navigator.pop(context, 'domain'),
                     child: const Text('模拟域名直连'),
@@ -599,7 +599,7 @@ class _RouteDialog extends StatelessWidget {
                 if (editable &&
                     route.isNotEmpty &&
                     host.isNotEmpty &&
-                    InternetAddress.tryParse(host) == null)
+                    !isCaptureIP(host))
                   OutlinedButton(
                     onPressed: () => Navigator.pop(context, 'group'),
                     child: const Text('选择域名策略组'),
@@ -609,9 +609,7 @@ class _RouteDialog extends StatelessWidget {
                     onPressed: () => Navigator.pop(context, 'trace'),
                     child: const Text('按当前规则模拟'),
                   ),
-                if (editable &&
-                    host.isNotEmpty &&
-                    InternetAddress.tryParse(host) == null)
+                if (editable && host.isNotEmpty && !isCaptureIP(host))
                   OutlinedButton(
                     onPressed: () => Navigator.pop(context, 'compare'),
                     child: const Text('对比节点'),

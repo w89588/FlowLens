@@ -60,7 +60,7 @@ Open **Assets** on the [latest GitHub release](https://github.com/w89588/FlowLen
 | Windows x64 portable | `-windows-x64.zip` | Extract the archive and start `FlowLens.exe` normally. Approve the Windows prompt when enabling TUN. No service is required. |
 | Android 10+ · arm64 | `-android-arm64-test.apk` | Install the APK. Approve the system VPN prompt the first time you enable TUN. |
 | Linux x64 desktop | `-linux-x64.tar.gz` | Extract the full archive and run `./flowlens` on a GTK 3 desktop. |
-| fnOS x86-64 | [Build an unsigned FPK locally](CONTRIBUTING.md#fnos) | For manual testing on fnOS with Unified Gateway support. Admin-only proxy dashboard. |
+| fnOS x86-64 | [Build an unsigned FPK locally](CONTRIBUTING.md#fnos) | For manual testing on fnOS with Unified Gateway support. Admin-only Flutter workbench with the shared Go engine. See platform requirements below. |
 | HarmonyOS 5.0+ · arm64 | `-harmonyos-arm64-unsigned.hap` | Sign with a debug certificate and profile for the bundle and target device before installation. |
 | HarmonyOS · x64 emulator | `-harmonyos-x64-emulator.hap` | Install the unsigned debug HAP on an x86_64 DevEco Studio emulator. |
 | Source | `-source.zip` | Includes the project source, upstream revision pins, patches and build scripts. |

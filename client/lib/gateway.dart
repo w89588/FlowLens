@@ -4,7 +4,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
+
+import 'browser_stub.dart'
+    if (dart.library.js_interop) 'browser_web.dart'
+    as browser;
 
 typedef Json = Map<String, dynamic>;
 
@@ -52,6 +57,7 @@ class Gateway {
     this.worker,
     this.legacyPeer = false,
   }) {
+    if (kIsWeb) return;
     client = HttpClient(context: SecurityContext(withTrustedRoots: false))
       ..findProxy = ((_) => 'DIRECT')
       ..connectionTimeout = const Duration(seconds: 6);
@@ -73,16 +79,25 @@ class Gateway {
       : path;
   late final HttpClient client;
   bool get remote => pin.isNotEmpty;
-  bool get supportsMcp => Platform.isWindows && !remote;
-  static bool get harmony => Platform.operatingSystem == 'ohos';
-  static bool get mobileHost => Platform.isAndroid || harmony;
-  bool get manualUpdates => Platform.isLinux;
-  static bool get desktop => Platform.isWindows || Platform.isLinux;
+  static bool get windows => !kIsWeb && Platform.isWindows;
+  static bool get linux => kIsWeb || Platform.isLinux;
+  static bool get android => !kIsWeb && Platform.isAndroid;
+  bool get supportsMcp => (kIsWeb || Platform.isWindows) && !remote;
+  static bool get harmony => !kIsWeb && Platform.operatingSystem == 'ohos';
+  static bool get mobileHost => !kIsWeb && (Platform.isAndroid || harmony);
+  bool get manualUpdates => kIsWeb || Platform.isLinux;
+  static bool get desktop => kIsWeb || Platform.isWindows || Platform.isLinux;
   static const platform = MethodChannel('dev.flowlens/core');
   static Future<Gateway> start({
     Directory? executableDir,
     Directory? isolatedHome,
   }) async {
+    if (kIsWeb) {
+      final meta = jsonDecode(
+        utf8.decode(await browser.request('/flowlens/host', 'GET', null, '')),
+      );
+      return Gateway(Uri.parse(meta['base']), '');
+    }
     Process? worker;
     String info;
     if (desktop) {
@@ -190,6 +205,10 @@ class Gateway {
     );
   }
   Stream<Json> liveEvents() async* {
+    if (kIsWeb) {
+      yield* browser.events(token);
+      return;
+    }
     final req = await client.getUrl(base.resolve(_route('/flowlens/changes')));
     req.followRedirects = false;
     req.headers.set('Authorization', 'Bearer $token');
@@ -212,6 +231,18 @@ class Gateway {
     String method = 'GET',
     Object? body,
   }) async {
+    if (kIsWeb) {
+      return browser.request(
+        _route(path),
+        method,
+        body == null
+            ? null
+            : body is Uint8List
+            ? body
+            : utf8.encode(jsonEncode(body)),
+        token,
+      );
+    }
     final uri = base.resolve(_route(path));
     if (uri.origin != base.origin) throw const FormatException('地址无效');
     final call = await client.openUrl(method, uri);
@@ -223,7 +254,8 @@ class Gateway {
     }
     final response = await call.close().timeout(
       Duration(
-        seconds: (path == '/flowlens/tun-service' || path == '/flowlens/tun') &&
+        seconds:
+            (path == '/flowlens/tun-service' || path == '/flowlens/tun') &&
                 method == 'POST'
             ? 150
             : 55,
@@ -265,7 +297,8 @@ class Gateway {
       ((await read(path)) as List? ?? []).cast<Json>();
 
   void _requireLocal() {
-    if (remote || !base.isScheme('http') || base.host != '127.0.0.1') {
+    if (remote ||
+        !kIsWeb && (!base.isScheme('http') || base.host != '127.0.0.1')) {
       throw StateError('请在本机管理证书');
     }
   }
@@ -285,6 +318,10 @@ class Gateway {
 
   Future<String> installCA(Json ca) async {
     _requireLocal();
+    if (kIsWeb) {
+      await save(har: false);
+      return '已下载公开证书，请在测试设备上手动安装。';
+    }
     if (mobileHost) {
       return await platform.invokeMethod<String>('installCA', {
             'der': base64Decode(ca['der']),
@@ -298,6 +335,7 @@ class Gateway {
   Future<Uint8List?> _readPem() async {
     _requireLocal();
     const limit = 2 * 1024 * 1024;
+    if (kIsWeb) return (await browser.pick('.crt,.pem,.key', limit))?.bytes;
     const tooLarge = '单个 PEM 文件不能超过 2 MiB。';
     final Uint8List? data;
     if (desktop) {
@@ -349,7 +387,9 @@ class Gateway {
   Future<Json?> importArchive() async {
     if (remote) throw StateError('请在本机导入');
     final Uint8List? data;
-    if (desktop) {
+    if (kIsWeb) {
+      data = (await browser.pick('.har,.json', 20 << 20))?.bytes;
+    } else if (desktop) {
       final path = await platform.invokeMethod<String>('openArchive');
       if (path == null) return null;
       final file = File(path);
@@ -391,10 +431,20 @@ class Gateway {
   // There is deliberately no path argument. Desktop hosts supply only the
   // interactive picker's result and Android supplies one granted document.
   Future<ProfileDocument?> pickProfile() async {
-    if (remote || !base.isScheme('http') || base.host != '127.0.0.1') {
+    if (remote ||
+        !kIsWeb && (!base.isScheme('http') || base.host != '127.0.0.1')) {
       throw StateError('请在本机导入配置文件');
     }
     try {
+      if (kIsWeb) {
+        final file = await browser.pick(
+          '.yaml,.yml,.json',
+          ProfileDocument.maxSize,
+        );
+        return file == null
+            ? null
+            : ProfileDocument.decode(file.name, file.bytes);
+      }
       final selected = await platform.invokeMethod<Object>('openProfile');
       if (selected == null) return null;
       if (selected is Map &&
@@ -442,6 +492,7 @@ class Gateway {
 
   Future<Uint8List?> openBackup() async {
     _requireLocal();
+    if (kIsWeb) return (await browser.pick('', 64 << 20))?.bytes;
     if (mobileHost) {
       return platform.invokeMethod<Uint8List>('openBackup');
     }
@@ -457,6 +508,10 @@ class Gateway {
   Future<String> saveDownload(String name, Uint8List out) async {
     if (!RegExp(r'^[a-zA-Z0-9_.-]+$').hasMatch(name) || name.startsWith('.')) {
       throw const FormatException('文件名无效');
+    }
+    if (kIsWeb) {
+      browser.download(name, out);
+      return name;
     }
     if (mobileHost) {
       return (await platform.invokeMethod<String>('save', {
@@ -479,6 +534,15 @@ class Gateway {
   }
 
   void close() {
+    if (kIsWeb) {
+      if (remote) {
+        unawaited(
+          post('/flowlens/disconnect')
+              .then<void>((_) {}, onError: (Object _) {}),
+        );
+      }
+      return;
+    }
     client.close(force: true);
     worker?.stdin.close();
   }

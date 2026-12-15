@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'capture_endpoint.dart';
 
@@ -88,10 +87,10 @@ class CaptureFilter {
         final plain = CaptureEndpoint.normalizeHost(
           wildcard ? value.substring(2) : value,
         );
-        final ip = InternetAddress.tryParse(plain);
+        final ip = isCaptureIP(plain);
         if (plain.isEmpty ||
-            wildcard && ip != null ||
-            ip == null &&
+            wildcard && ip ||
+            !ip &&
                 !RegExp(
                   r'^[a-z0-9_\u0080-\uffff-]+(?:\.[a-z0-9_\u0080-\uffff-]+)*$',
                 ).hasMatch(plain)) {

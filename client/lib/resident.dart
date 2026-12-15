@@ -39,7 +39,7 @@ extension _ResidentControls on _Desk {
   Json get residentInfo =>
       status['resident'] is Json ? status['resident'] : <String, dynamic>{};
   void initResident() {
-    if (!Platform.isWindows ||
+    if (!Gateway.windows ||
         widget.captureOnly ||
         widget.gateway != null ||
         !mounted) {

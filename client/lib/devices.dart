@@ -15,7 +15,9 @@ extension _Devices on _Desk {
       box([
         heading('同一局域网'),
         Text(
-          '在电脑上生成二维码，打开手机的 FlowLens 设备联动页扫码。二维码两分钟内有效。',
+          kIsWeb
+              ? '在 NAS 上生成二维码，在同一局域网内用手机 FlowLens 扫码，两分钟内有效。'
+              : '在电脑上生成二维码，打开手机的 FlowLens 设备联动页扫码。二维码两分钟内有效。',
           style: context.fl.compact,
         ),
         space,
@@ -28,7 +30,9 @@ extension _Devices on _Desk {
       box([
         heading('USB 调试'),
         Text(
-          '打开手机系统的 USB 调试并授权此电脑，再在手机的 FlowLens 中开启 USB 联动。电脑会自动查找 ADB 或 HDC，也可以手动选择。',
+          kIsWeb
+              ? '将手机用 USB 接入 NAS，开启 USB 调试并授权。飞牛需已安装 ADB 或 HDC，应用用户需有设备访问权限。'
+              : '打开手机系统的 USB 调试并授权此电脑，再在手机的 FlowLens 中开启 USB 联动。电脑会自动查找 ADB 或 HDC，也可以手动选择。',
           style: context.fl.compact,
         ),
         space,
@@ -102,7 +106,7 @@ extension _Devices on _Desk {
 
   Future<String?> chooseAddress() async {
     final addresses = [
-      if (Gateway.mobileHost) ...[
+      if (kIsWeb || Gateway.mobileHost) ...[
         for (final ip in await local!.read('/flowlens/pair-addresses') as List)
           if (ip is String && privateIP(ip)) ('本机局域网', ip),
       ] else
@@ -275,6 +279,24 @@ extension _Devices on _Desk {
 
   Future<void> connectUSB({bool harmony = false}) async {
     if (working) return;
+    if (kIsWeb) {
+      final values = await form(
+        '使用 NAS 的 USB 连接',
+        {'手机上的配对码': '', '设备序列号（可选）': ''},
+        action: '配对',
+        hint: '多台设备请填写目标序列号。断开时会移除本次转发。',
+      );
+      if (values == null || !mounted) return;
+      await perform(() async {
+        final info = await local!.post('/flowlens/usb', {
+          'harmony': harmony,
+          'serial': values['设备序列号（可选）'].trim(),
+          'code': values['手机上的配对码'].trim(),
+        });
+        await pairDevice(Gateway.paired(jsonEncode(info)));
+      });
+      return;
+    }
     final bridge = UsbBridge(harmony: harmony);
     final toolLabel = '${bridge.label} 路径';
     final detected = await bridge.locate(input: usbTools[bridge.tool] ?? '');
@@ -341,9 +363,8 @@ extension _Devices on _Desk {
 }
 
 bool privateIP(String host) {
-  final ip = InternetAddress.tryParse(host);
-  if (ip == null || ip.type != InternetAddressType.IPv4) return false;
-  final v = ip.rawAddress;
+  if (host.contains(':') || !isCaptureIP(host)) return false;
+  final v = Uri.parseIPv4Address(host);
   return v[0] == 10 ||
       v[0] == 172 && v[1] >= 16 && v[1] < 32 ||
       v[0] == 192 && v[1] == 168;

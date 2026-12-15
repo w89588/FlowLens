@@ -1,5 +1,22 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
+bool isCaptureIP(String host) {
+  if (!kIsWeb) return InternetAddress.tryParse(host) != null;
+  if (!host.contains(':') && !host.contains('.')) return false;
+  try {
+    if (host.contains(':')) {
+      Uri.parseIPv6Address(host);
+    } else {
+      Uri.parseIPv4Address(host);
+    }
+    return true;
+  } on FormatException {
+    return false;
+  }
+}
+
 /// Only use addresses recorded on this connection. An IP can serve many
 /// unrelated domains, so never look up a name in another connection.
 class CaptureEndpoint {
@@ -24,6 +41,7 @@ class CaptureEndpoint {
       host = host.substring(1, host.length - 1);
     }
     if (!host.contains(':')) return host;
+    if (kIsWeb) return !isCaptureIP(host) ? '' : Uri(host: host).host;
     final ip = InternetAddress.tryParse(host);
     return ip == null
         ? ''
@@ -51,9 +69,7 @@ class CaptureEndpoint {
     final identified = _parse(route['host']);
     final ip = hostOf(route['ip']);
     final aliases = {identified.host, target.host, ip}..remove('');
-    final domain = aliases
-        .where((h) => InternetAddress.tryParse(h) == null)
-        .firstOrNull;
+    final domain = aliases.where((h) => !isCaptureIP(h)).firstOrNull;
     final host = domain ?? aliases.firstOrNull ?? '';
     final port = target.port ?? identified.port;
     final primary = host.isEmpty

@@ -78,7 +78,11 @@ class _Palette {
       dividerColor: border,
       dividerTheme: DividerThemeData(color: border, thickness: 1),
       iconTheme: IconThemeData(color: text, size: 21),
-      fontFamily: Platform.isWindows ? 'Segoe UI' : null,
+      fontFamily: Gateway.windows
+          ? 'Segoe UI'
+          : kIsWeb
+          ? 'Noto Sans CJK SC'
+          : null,
       fontFamilyFallback: const [
         'Microsoft YaHei UI',
         'Noto Sans CJK SC',
@@ -195,7 +199,7 @@ class _FlowLensAppState extends State<FlowLensApp> {
     themeAnimationDuration: Duration.zero,
     builder: (context, child) {
       final colors = context.fl;
-      if (Platform.isWindows && nativeDark != colors.dark) {
+      if (Gateway.windows && nativeDark != colors.dark) {
         nativeDark = colors.dark;
         unawaited(_windowFrame(colors.dark));
       }

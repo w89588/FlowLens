@@ -59,7 +59,11 @@ func run() error {
 	if err = os.Chmod(path, 0600); err != nil {
 		return err
 	}
-	srv := http.Server{Handler: http.HandlerFunc(core.FnOS), ReadTimeout: 30 * time.Second, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	srv := http.Server{
+		Handler:     core.FnOS(filepath.Join(target, "web")),
+		BaseContext: func(net.Listener) context.Context { return ctx },
+		ReadTimeout: 30 * time.Second, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second,
+	}
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
 	select {

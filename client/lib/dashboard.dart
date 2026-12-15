@@ -194,7 +194,7 @@ extension _Dashboard on _Desk {
         _speed(false, summary, cellWidth),
         stack: one,
       );
-      final entries = Platform.isWindows
+      final entries = Gateway.windows
           ? split(_entry(false, cellWidth), _entry(true, cellWidth), stack: one)
           : _entry(true, cellWidth);
       final local = split(_localIP(summary), _profile(summary), stack: one);
@@ -233,7 +233,7 @@ extension _Dashboard on _Desk {
                 split(
                   _outbound(),
                   entries,
-                  stack: !four && (Platform.isWindows || narrow || large),
+                  stack: !four && (Gateway.windows || narrow || large),
                 ),
                 chunk,
                 split(local, resources, stack: !four),
@@ -645,7 +645,9 @@ extension _Dashboard on _Desk {
                                 notify('请先处理 Mihomo 配置中的未应用草稿。');
                                 return;
                               }
-                              await command('/flowlens/mode', {'mode': option.$1});
+                              await command('/flowlens/mode', {
+                                'mode': option.$1,
+                              });
                             },
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(minHeight: 48),

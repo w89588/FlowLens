@@ -113,7 +113,10 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
       final g = widget.gateway;
       final Json reply = action == null
           ? await g.read('/flowlens/geo')
-          : await g.post('/flowlens/geo', {'action': action, 'enabled': ?enabled});
+          : await g.post('/flowlens/geo', {
+              'action': action,
+              'enabled': ?enabled,
+            });
       if (!mounted) return;
       geo = reply['config'];
       checking = reply['busy'] == true;
@@ -253,7 +256,7 @@ class _NetworkOptionsState extends State<NetworkOptionsPage> {
               value: hijack,
               onChanged: locked ? null : (v) => setState(() => hijack = v),
             ),
-            if (Platform.isWindows && !android)
+            if (Gateway.windows && !android)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('严格路由'),

@@ -3,11 +3,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import 'browser_stub.dart'
+    if (dart.library.js_interop) 'browser_web.dart'
+    as browser;
 import 'gateway.dart';
 import 'usb_bridge.dart';
 import 'capture_endpoint.dart';
@@ -63,15 +67,20 @@ const mono = TextStyle(
   fontSize: 13,
   height: 1.55,
   fontFamily: 'Consolas',
-  fontFamilyFallback: ['monospace', 'Microsoft YaHei UI'],
+  fontFamilyFallback: ['monospace', 'Microsoft YaHei UI', 'Noto Sans CJK SC'],
 );
 const gap = SizedBox(width: 10), space = SizedBox(height: 12);
 const divider = Divider(height: 1);
 const edge = VerticalDivider(width: 1);
 const pretty = JsonEncoder.withIndent('  ');
 
-void main(List<String> args) {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (kIsWeb) {
+    final loader = FontLoader('Noto Sans CJK SC')
+      ..addFont(rootBundle.load('NotoSansSC.ttf'));
+    await loader.load();
+  }
   runApp(
     FlowLensApp(
       captureOnly:
@@ -181,6 +190,10 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
     if (remote || local == null || widget.captureOnly) return;
     if (local!.manualUpdates) {
       try {
+        if (kIsWeb) {
+          browser.releasePage();
+          return;
+        }
         await Gateway.platform.invokeMethod<void>('openReleasePage');
       } catch (_) {
         notify('无法打开浏览器，请在 GitHub 的 w89588/FlowLens 发布页下载新版。');
@@ -703,17 +716,17 @@ class _Desk extends State<Workbench> with WidgetsBindingObserver {
   Widget pageFrame(Widget body, List<Widget> actions) {
     final warning = error.isNotEmpty
         ? error
-        : [status['warning'], status['storageWarning']]
-            .whereType<String>()
-            .where((s) => s.isNotEmpty)
-            .join('\n');
+        : [
+            status['warning'],
+            status['storageWarning'],
+          ].whereType<String>().where((s) => s.isNotEmpty).join('\n');
     return Column(
       children: [
         if (page == dashboardPage && !remote)
           overviewHeader()
         else
           header(actions: actions),
-        if (Platform.isWindows && !widget.captureOnly) residentBanner(),
+        if (Gateway.windows && !widget.captureOnly) residentBanner(),
         if (page != dashboardPage || remote) divider,
         if (!widget.captureOnly &&
             !remote &&

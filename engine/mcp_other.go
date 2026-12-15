@@ -1,10 +1,10 @@
-//go:build android || linux
+//go:build android || (linux && !fnos)
 
 package engine
 
 import "net/http"
 
-// Non-Windows clients do not link the server, publish capabilities or claim any routes.
+// Builds without the local MCP integration do not link the server, publish capabilities or claim any routes.
 type mcpState struct{}
 
 func (*Engine) closeMCP()                                         {}

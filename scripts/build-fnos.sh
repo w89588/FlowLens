@@ -15,6 +15,7 @@ mkdir -p "$pkg"/{app/ui/images,config,cmd}
 case "$#" in
   0)
     pwsh -NoProfile -File scripts/prepare.ps1
+    (cd client && flutter pub get --enforce-lockfile && flutter build web --release --no-pub --no-web-resources-cdn --no-wasm-dry-run)
     export GOOS=linux GOARCH=amd64 CGO_ENABLED=0 GOTOOLCHAIN=go1.27.3
     go build -mod=readonly -tags=fnos,with_gvisor -trimpath -ldflags '-s -w' -o build/flowlens-fnos ./cmd/flowlens-fnos
     binary=build/flowlens-fnos ;;
@@ -23,6 +24,30 @@ case "$#" in
 esac
 [[ $(od -An -tx1 -N5 "$binary" | tr -d ' ') == 7f454c4602 && $(od -An -tu2 -j18 -N2 "$binary" | tr -d ' ') == 62 ]]
 install -m755 "$binary" "$pkg/app/flowlens-fnos"
+web="$pkg/app/web"
+mkdir -p "$web/assets"
+python3 - "$version" <<'PY'
+import json, sys
+with open('client/build/web/version.json') as f:
+    if json.load(f)['version'] != sys.argv[1]:
+        raise SystemExit('Flutter web version does not match')
+PY
+cp -r client/build/web/{assets,canvaskit,index.html,flutter_bootstrap.js,main.dart.js,version.json} "$web/"
+# Bundle Chinese glyphs for offline use. Verify the font and its license.
+font_dir=build/fnos-font
+mkdir -p "$font_dir"
+font_asset() {
+  local dest="$font_dir/$1"
+  if [[ ! -f "$dest" ]]; then
+    curl -fLsS --retry 3 "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/$2" -o "$stage/$1"
+    echo "$3  $stage/$1" | sha256sum -c -
+    cp "$stage/$1" "$dest"
+  fi
+  echo "$3  $dest" | sha256sum -c -
+  cp "$dest" "$web/assets/"
+}
+font_asset NotoSansSC.ttf 'NotoSansSC%5Bwght%5D.ttf' a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da
+font_asset OFL.txt OFL.txt 1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9
 cp -r LICENSE LICENSES NOTICE.md "$pkg/app/"
 install -m755 scripts/fnos/main.sh "$pkg/cmd/main"
 cp scripts/fnos/config.json "$pkg/app/ui/config"
@@ -39,7 +64,7 @@ cat > "$pkg/manifest" <<EOF
 appname = flowlens
 version = $version
 display_name = FlowLens
-desc = 通过飞牛统一网关管理 HTTP 和 SOCKS5 代理、导入 Clash YAML、查看实时流量。仅限管理员。
+desc = FlowLens 网络与抓包工作台，支持代理、订阅、节点、分流、流量分析、HTTPS 调试、断点与重放。仅限管理员。
 platform = x86
 source = thirdparty
 maintainer = w89588
