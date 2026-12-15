@@ -182,6 +182,8 @@ extension _WindowControls on _Desk {
                   ? status['portable'] == true
                         ? '开启时 Windows 会请求管理员授权，关闭后释放网卡，无需安装服务。'
                         : '按路由接管 TCP 和 UDP。需要 TUN 系统服务或管理员权限。'
+                  : kIsWeb
+                  ? '绕过局域网、节点小宝及 root 服务，保留 NAS 管理连接。'
                   : Gateway.linux
                   ? '需要 /dev/net/tun 和内核的 CAP_NET_ADMIN 权限。'
                   : '使用系统 VPN，需在手机上确认授权。',

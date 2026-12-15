@@ -142,7 +142,7 @@ bash scripts/fnos/test.sh dist/FlowLens-*-fnos-x64-unsigned.fpk
 | Windows 功能 | 飞牛使用方法及限制 |
 | --- | --- |
 | 系统代理 | 在设置中复制 NAS 本机代理环境变量，配置给目标程序。无法更改访问浏览器所在电脑的系统代理。 |
-| TUN 服务、临时授权 | 使用 Linux TUN，要求宿主机开放 /dev/net/tun 且进程拥有 CAP_NET_ADMIN。默认应用用户不提权。启用前检查管理网段排除项，避免 NAS 失联。 |
+| TUN 服务、临时授权 | 使用 root 生命周期脚本，启动时给 root 管理的内核授予 CAP_NET_ADMIN，再用 setpriv 切换到 flowlens 用户。要求宿主机支持文件能力、setcap 和 /dev/net/tun。 |
 | 开机启动、托盘、快捷键 | 使用应用中心管理服务，关闭页面后服务继续运行。Ctrl+K 等快捷键在页面内生效。抓包工作台在应用内打开。 |
 | 数据目录和更新 | 数据由飞牛应用中心管理，支持加密备份与恢复。通过应用中心手动升级 FPK。 |
 | 证书与文件 | 使用浏览器选择文件和下载，公开 CA 需在授权测试设备上手动安装。建议通过 HTTPS 访问飞牛，以便浏览器允许剪贴板等能力。 |
@@ -151,4 +151,6 @@ bash scripts/fnos/test.sh dist/FlowLens-*-fnos-x64-unsigned.fpk
 
 测试脚本会在临时目录中展开本地构建包，用回环请求验证网关鉴权、配置持久化、代理转发、抓包记录、实时事件、MCP 开关及重启恢复。它不会安装到飞牛或开启 TUN。
 
-For local testing on x86-64 fnOS with Unified Gateway, install fnpack 1.3.4, Python 3 and curl alongside Flutter Web and the Go build prerequisites. Run the commands above and manually install the unsigned FPK in App Center. Open FlowLens as an administrator, import trusted Clash YAML and start the proxy. LAN access is unauthenticated and opt-in. Enable state restoration in Settings if needed. The app shares the desktop workbench. TUN requires Linux device and network privileges. App Center manages startup and storage. System proxy settings, Windows drivers and tray integration remain host-specific. USB tools and MCP clients run on the NAS.
+飞牛 TUN 每次启动合并用户排除项、私网和直连网段，绕过 NodeBabyLink 入站、root 和 FlowLens 账户的流量及源端口 22、5666、5667 的管理响应。此策略也让其他 root 服务直连。节点小宝使用其他账户或接口时请先核对路由。远程启用前请准备备用管理通道。升级沿用原有代理恢复设置。
+
+For local testing on x86-64 fnOS with Unified Gateway, install fnpack 1.3.4, Python 3 and curl alongside Flutter Web and the Go build prerequisites. Run the commands above and manually install the unsigned FPK in App Center. Open FlowLens as an administrator, import trusted Clash YAML and start the proxy. LAN access is unauthenticated and opt-in. Enable state restoration in Settings if needed. Root lifecycle scripts grant CAP_NET_ADMIN to the root-owned core before launching it as flowlens. TUN bypasses LAN routes, NodeBabyLink ingress, root and app traffic, and management replies. App Center manages startup and storage. System proxy settings, Windows drivers and tray integration remain host-specific. USB tools and MCP clients run on the NAS.

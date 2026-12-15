@@ -609,7 +609,7 @@ extension _Controls on _Desk {
           contentPadding: EdgeInsets.zero,
           title: const Text('虚拟网卡 TUN'),
           subtitle: Text(
-            status['tunUnavailable'] ?? 'TUN 设备和网络管理权限可用',
+            status['tunUnavailable'] ?? '权限可用。局域网、节点小宝和 root 服务直连。',
             style: context.fl.compact,
           ),
           onTap: networkEntry,

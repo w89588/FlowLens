@@ -66,7 +66,11 @@ func (e *Engine) setTun(on bool) error {
 	if err := checkTunAccess(); err != nil {
 		return err
 	}
-	l, err := sing_tun.New(e.tunOptions(), tunnel.Tunnel)
+	opts, err := e.linuxTunOptions()
+	if err != nil {
+		return err
+	}
+	l, err := sing_tun.New(opts, tunnel.Tunnel)
 	if err != nil {
 		return fmt.Errorf("Linux TUN 启动失败 %w", err)
 	}

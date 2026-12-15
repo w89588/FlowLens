@@ -23,7 +23,9 @@ case "$#" in
   *) exit 2 ;;
 esac
 [[ $(od -An -tx1 -N5 "$binary" | tr -d ' ') == 7f454c4602 && $(od -An -tu2 -j18 -N2 "$binary" | tr -d ' ') == 62 ]]
-install -m755 "$binary" "$pkg/app/flowlens-fnos"
+# cmd is managed by root. Never grant capabilities to a binary in the
+# application-writable web/socket directory.
+install -m755 "$binary" "$pkg/cmd/flowlens-fnos"
 web="$pkg/app/web"
 mkdir -p "$web/assets"
 python3 - "$version" <<'PY'
@@ -59,7 +61,7 @@ for phase in install uninstall upgrade config; do
     chmod 755 "$script"
   done
 done
-echo '{"defaults":{"run-as":"package"}}' > "$pkg/config/privilege"
+echo '{"defaults":{"run-as":"root"},"username":"flowlens","groupname":"flowlens"}' > "$pkg/config/privilege"
 echo '{}' > "$pkg/config/resource"
 cat > "$pkg/manifest" <<EOF
 appname = flowlens
