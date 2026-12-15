@@ -154,3 +154,14 @@ bash scripts/fnos/test.sh dist/FlowLens-*-fnos-x64-unsigned.fpk
 飞牛 TUN 每次启动合并用户排除项、私网和直连网段，绕过 NodeBabyLink 入站、root 和 FlowLens 账户的流量及源端口 22、5666、5667 的管理响应。此策略也让其他 root 服务直连。节点小宝使用其他账户或接口时请先核对路由。远程启用前请准备备用管理通道。升级沿用原有代理恢复设置。
 
 For local testing on x86-64 fnOS with Unified Gateway, install fnpack 1.3.4, Python 3 and curl alongside Flutter Web and the Go build prerequisites. Run the commands above and manually install the unsigned FPK in App Center. Open FlowLens as an administrator, import trusted Clash YAML and start the proxy. LAN access is unauthenticated and opt-in. Enable state restoration in Settings if needed. Root lifecycle scripts grant CAP_NET_ADMIN to the root-owned core before launching it as flowlens. TUN bypasses LAN routes, NodeBabyLink ingress, root and app traffic, and management replies. App Center manages startup and storage. System proxy settings, Windows drivers and tray integration remain host-specific. USB tools and MCP clients run on the NAS.
+
+## 发布正式版并同步 Scoop
+
+在 master 和注释标签已推送、七个包及 SHA256SUMS.txt 已上传到 GitHub 草稿后，统一用以下命令公开正式版。需要 Python 3.11+、curl 和已登录的 gh，账号应能写入 FlowLens 和私有 scoop-bucket。
+
+```powershell
+. ./scripts/version.ps1
+python -B scripts/publish.py "v$((Get-FlowLensVersion).Version)"
+```
+
+脚本核对 dist 与草稿附件，发布后从公开地址验证 Windows 便携包，更新 w89588/scoop-bucket 的 main 分支并回读 bucket/flowlens.json。出现 Verified Scoop 才算同步成功。失败时保留 dist，排除报错原因后重跑同一命令。已公开的最新正式版会跳过发布步骤，清单一致时不会重复提交。手动在网页发布会绕过本地脚本，需要执行同一命令补同步。
